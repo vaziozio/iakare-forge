@@ -1,0 +1,19 @@
+SAMPLE DOCUMENT - fictional company, for the Iakare Forge demo only.
+
+Northwind Labs - Travel and Expense Policy (sample)
+
+1. Booking
+Employees book flights and hotels through the internal travel desk at least 14 days before the trip.
+Economy class is the default for flights shorter than 6 hours. Business class may be approved by a director
+for flights of 6 hours or more.
+
+2. Daily allowance
+The daily meal allowance is 60 EUR within Europe and 75 USD in North America. Alcohol is not reimbursed.
+Hotel nights are capped at 180 EUR per night unless the travel desk approves an exception in writing.
+
+3. Expense reports
+Submit expense reports within 30 days of returning, with itemised receipts for every expense above 25 EUR.
+Late reports require approval from your manager and the finance team.
+
+4. Remote work equipment
+Each employee may claim up to 400 EUR every two years for home-office equipment such as a monitor or chair.

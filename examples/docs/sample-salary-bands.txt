@@ -1,0 +1,8 @@
+SAMPLE DOCUMENT - fictional company, for the Iakare Forge demo only. All figures are invented.
+
+Northwind Labs - Engineering salary bands (sample, restricted)
+
+Band E1 (junior engineer): 42,000 to 55,000 EUR per year.
+Band E2 (engineer): 55,000 to 72,000 EUR per year.
+Band E3 (senior engineer): 72,000 to 95,000 EUR per year.
+Annual reviews happen every March; promotions between bands require a calibration committee.

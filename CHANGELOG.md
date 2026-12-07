@@ -5,6 +5,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased] — M2: first runtime slice
 
 ### Added
+- First live run against the Gemini API recorded in PROGRESS.md; `model.gemini` promoted to *implemented*. Demo GIF and
+  fictional sample documents (`examples/docs`).
 - Documented model defaults: an empty `modelId` on Gemini (chat `gemini-3.5-flash-lite`, embeddings
   `gemini-embedding-001`, checked against the official model pages on 2026-12-07) runs with that default instead of
   blocking. Manifests declare it in `constraints.fallbacks` (value, source URL, verification date); the design is never

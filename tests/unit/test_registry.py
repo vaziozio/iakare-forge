@@ -14,13 +14,17 @@ def test_every_example_ref_resolves(registry, stack_doc, legacy_doc):
             assert registry.get(node["componentRef"]) is not None, node["componentRef"]
 
 
+VERIFIED_LIVE = {"model.gemini@0.1.0"}  # live run on 2026-12-07, see PROGRESS.md
+
+
 def test_only_registered_adapters_are_executable(registry):
     comps = registry.components()
     assert len(comps) >= 20
     assert {c.ref for c in comps if c.executable} == set(REGISTERED_ADAPTERS)
-    # Experimental until a live smoke test passes; nothing is claimed as implemented.
-    assert all(c.status.value == "experimental" for c in comps if c.executable)
-    assert registry.summary()["implemented"] == 0
+    # Experimental until verified against the live provider (recorded in PROGRESS.md); only then implemented.
+    assert {c.ref for c in comps if c.status.value == "implemented"} == VERIFIED_LIVE
+    assert all(c.status.value == "experimental" for c in comps if c.executable and c.ref not in VERIFIED_LIVE)
+    assert registry.summary()["implemented"] == len(VERIFIED_LIVE)
 
 
 def test_model_providers_present(registry):

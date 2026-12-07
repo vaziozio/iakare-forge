@@ -18,11 +18,17 @@ The approach, in three layers:
 3. **Run** — a saved, immutable version executes with real providers: your documents are indexed, answers cite their
    sources and respect per-document access. What cannot run yet is listed, never faked.
 
+![Demo: a saved design runs against the live Gemini API, answers cite the passage, and a private document is never retrieved for another principal](docs/assets/demo.gif)
+
+<sub>Recorded on 2026-12-07 against the live Gemini API (`gemini-3.5-flash-lite`, `gemini-embedding-001`) with two
+fictional sample documents from [`examples/docs`](examples/docs).</sub>
+
 ![Wizard: three validated designs to choose from](docs/media/wizard-designs.png)
 
 > **Status: pre-alpha.** Design, validation and versioning work; **M2 adds a first
 > runtime slice** — a saved design with a model, document ingestion and vector search really runs, answers cite your
-> documents and respect per-document access lists. Those 15 components are *experimental*; guardrails, MCP tools and
+> documents and respect per-document access lists. The Gemini adapter is verified against the live API (*implemented*);
+> the other 14 runnable components are *experimental*; guardrails, MCP tools and
 > evaluation are still design-only, and no infrastructure is provisioned. **Local use only**: there is no login yet, so
 > do not expose it on a network. See [roadmap](#roadmap-and-next-steps).
 
@@ -119,12 +125,13 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 | M5 | Login, roles, multi-tenant isolation | planned |
 
 **Next (M2.5 — make it easy and private to try)**
-- [ ] Record a run against the live Gemini API, then promote verified adapters from *experimental* to *implemented*.
+- [x] Record a run against the live Gemini API and promote the verified adapter (`model.gemini`) to *implemented*.
+- [ ] Live runs for OpenAI, Anthropic and OpenAI-compatible endpoints before promoting them.
 - [ ] Fully local profile: an optional Compose service for a self-hosted model server (OpenAI-compatible chat and
       embeddings) so the demo runs with **no API key and no data leaving the machine**. Versions and endpoints to be
       verified before pinning.
 - [ ] Browser end-to-end test (Playwright): wizard → run panel → upload → ask, in CI against the local profile.
-- [ ] Screenshot/GIF of a cited answer; CI badge once the workflow runs on GitHub.
+- [x] GIF of a cited answer; CI badge.
 - [ ] Re-chunk on reindex when the chunker settings change; streaming answers.
 - [ ] Close the DNS-rebinding window for custom endpoints (pin the resolved address per request).
 

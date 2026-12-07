@@ -28,11 +28,12 @@ def test_health(client):
 
 def test_registry_endpoints(client):
     info = client.get("/api/v1/registry").json()
-    assert info["statusCounts"]["implemented"] == 0
+    assert info["statusCounts"]["implemented"] == 1  # model.gemini, verified live
     comps = client.get("/api/v1/registry/components").json()
     executable = {f"{c['id']}@{c['version']}" for c in comps if c["executable"]}
     assert executable == set(REGISTERED_ADAPTERS)  # only components with a runtime adapter (M2)
-    assert all(c["status"] == "experimental" for c in comps if c["executable"])
+    assert {c["id"] for c in comps if c["status"] == "implemented"} == {"model.gemini"}
+    assert all(c["status"] == "experimental" for c in comps if c["executable"] and c["id"] != "model.gemini")
     one = client.get("/api/v1/registry/components/model.gemini/0.1.0")
     assert one.status_code == 200 and one.json()["category"] == "model"
     assert client.get("/api/v1/registry/components/model.gemini/9.0.0").status_code == 404

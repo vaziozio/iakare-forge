@@ -3,10 +3,13 @@
 Status as of 2026-12-07 (M0, M1, M2).
 
 ## Product limitations (by design at this milestone)
-- **Partial execution (M2).** 15 components have runtime adapters and are `experimental`: HTTP entrypoint, bounded agent
-  (no tools), response, session memory, Gemini/OpenAI/Anthropic/OpenAI-compatible models, embedding provider, Qdrant,
-  dense retrieval, upload, PDF/TXT parser, recursive chunker, indexer. None is `implemented` until a live provider run is
-  recorded. Guardrails, MCP tools, rerankers, evaluation and telemetry export are design-only (M3/M4) and block a run if
+- **Partial execution (M2).** 15 components have runtime adapters: HTTP entrypoint, bounded agent (no tools), response,
+  session memory, Gemini/OpenAI/Anthropic/OpenAI-compatible models, embedding provider, Qdrant, dense retrieval, upload,
+  PDF/TXT parser, recursive chunker, indexer. Only `model.gemini` is `implemented` (live run recorded in PROGRESS.md);
+  the others stay `experimental` until a live run is recorded for them.
+- **Default model IDs can age.** Empty Gemini `modelId`s run with defaults checked on 2026-12-07; a run records the
+  effective model, but a saved version without a pinned ID follows the default of the installed release. Pin a model
+  for reproducible runs. Guardrails, MCP tools, rerankers, evaluation and telemetry export are design-only (M3/M4) and block a run if
   they sit on the request path. Plan/Apply (provisioning) is not available.
 - Only **saved revisions** execute; drafts never do. The serving path must be `runtime.http → agent.bounded →
   runtime.response`.

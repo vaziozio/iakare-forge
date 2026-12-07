@@ -1,5 +1,20 @@
 # Progress
 
+## 2026-12-07 — Live Gemini run; documented default models
+
+| Check | Evidence |
+|---|---|
+| Model IDs | Official Gemini model and embedding pages read on 2026-12-07: `gemini-3.5-flash-lite` (stable; recommended for new projects) and `gemini-embedding-001` (text-only). Both returned by model discovery with the owner's key (28 models listed) |
+| Ingestion (live) | Two fictional sample documents (`examples/docs`, one private) parsed, embedded with `gemini-embedding-001` and indexed in Qdrant 1.20.3: 2 chunks, fingerprint `gemini:gemini-embedding-001:native` |
+| Answers (live) | Revision v1, `gemini-3.5-flash-lite`, models taken from the documented defaults (design left empty). Hotel cap and expense deadline answered with `[1]` citing `sample-travel-policy.txt`; latency 6.9–11 s; 468–472 input / 18–34 output tokens reported by the provider |
+| ACL (live) | Same salary question: owner `local-user` → answered from the private `sample-salary-bands.txt` with a citation; `guest` → "I could not find this in the documents available to you", no citation, private chunk not in the prompt |
+| Run records | `/stacks/{id}/runs`: status, revision, principal, effective model, tokens, latency and spans (`embed.query`, `retrieve`, `model.generate`); no question or answer text stored |
+| Promotion | `model.gemini` → `implemented`. `embedding.provider` stays `experimental` (only its Gemini path was run live); other providers unverified |
+| GIF | `docs/assets/demo.gif`, frames captured from this run in the built-in browser |
+| Gates | ruff, mypy, pytest (all passed, coverage 94%), eslint, tsc, vitest 16, build |
+
+The key was entered by the owner in the Run panel; the agent never handled it.
+
 ## 2026-12-07 — M2: first runtime slice (documents → index → retrieval with ACL → model → cited answer)
 
 | Check | Evidence |
@@ -16,8 +31,7 @@
 
 **GitHub:** published at github.com/vaziozio/iakare-forge. The first CI run failed (tests imported `tests.runtime`, which plain `pytest` could not resolve on Linux); fixed with `pythonpath` in pytest config — second run green on all jobs (python incl. PostgreSQL and Qdrant server, web, docker smoke, gitleaks).
 
-**Not verified yet:** a run against the live Gemini API. It needs the owner's key entered in the UI (never by the
-agent). Until that run is recorded here, every adapter stays `experimental`.
+**Live Gemini run:** recorded in the entry above.
 
 ## 2026-12-07 — v0.1.0: public-repo readiness and rename to Iakare Forge
 

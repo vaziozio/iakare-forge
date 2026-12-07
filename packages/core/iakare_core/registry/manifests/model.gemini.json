@@ -95,7 +95,7 @@
   },
   "targetMilestone": "M2",
   "license": "Apache-2.0",
-  "status": "experimental",
+  "status": "implemented",
   "executable": true,
   "compatibilityVersion": "v2alpha1"
 }
