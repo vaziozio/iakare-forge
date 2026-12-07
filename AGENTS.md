@@ -1,6 +1,6 @@
 # Instruções para o agente de código
 
-Você é responsável por construir um produto utilizável, não um mockup. Leia README, 01–18 e exemplos. Antes de implementar, registre plano de tarefas, versões verificadas das dependências, riscos e ADRs. Se houver repositório existente, inspecione-o e preserve código útil. Não faça alterações destrutivas nem publique nada sem autorização.
+Você é responsável por construir um produto utilizável, não um mockup. Leia `docs/spec/README.md`, `docs/spec/01`–`18` e exemplos. Antes de implementar, registre plano de tarefas, versões verificadas das dependências, riscos e ADRs. Se houver repositório existente, inspecione-o e preserve código útil. Não faça alterações destrutivas nem publique nada sem autorização.
 
 ## Regras não negociáveis
 - Architecture IR versionada é a fonte de verdade; canvas, wizard, YAML e compiler operam sobre a mesma estrutura.
