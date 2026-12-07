@@ -1,5 +1,17 @@
 # Progress
 
+## 2026-12-07 — Local mode (no API key), streaming answers, Playwright flow
+
+| Check | Evidence |
+|---|---|
+| Versions verified | Ollama v0.40.21 (MIT; GitHub latest release, Docker tag `0.40.21`, 3.23 GB amd64), Playwright 1.65.2 and Prettier 3.10.2 (npm registry); model licences Apache-2.0 for `qwen3:1.7b` and `all-minilm:22m` (`ollama show --license`, Hugging Face model cards) |
+| Compose `local` profile | `ollama` healthy with `cap_drop: ALL`; `ollama-pull` pulled both models; `/api/v1/local-models` → configured, reachable, nothing missing |
+| Model choice (measured, 4 sample questions, CPU) | `qwen3:0.6b`: 2/4 correct with thinking. `qwen3:1.7b`: 4/4 with thinking (4–13 s), 3/4 with `reasoningEffort: none` (~1 s). `qwen3:4b`: reasoning leaked into the answer, 10–22 s. Default: `qwen3:1.7b`, thinking on |
+| Found while testing | SSRF guard rejected the local port 11435 (only the configured local port is now added); `all-minilm` has a 256-token window, so local designs use 204-token chunks; the save toast covered the Ask button |
+| Streaming | Contract tests for OpenAI/compatible SSE (incl. a server rejecting `stream_options`) and Gemini through the SDK; API tests for `invoke/stream` (deltas → done, 404/409, error event). Through nginx on Compose: 49 deltas, then `done` with the citation |
+| Playwright | `e2e/local-demo.spec.ts` passed against the Vite dev server and against the full Compose stack (nginx, PostgreSQL, Qdrant, Ollama in Docker): wizard → Lean → Save v1 → upload → indexed → answer with `[1] sample-travel-policy.txt` (7–11 s) |
+| Gates | ruff, ruff format, mypy (64 files), pytest **249 passed, 2 opt-in skipped** (coverage 94%), eslint, Prettier check, tsc, vitest 18, vite build, npm audit 0, gitleaks 0 findings |
+
 ## 2026-12-07 — Live Gemini run; documented default models
 
 | Check | Evidence |

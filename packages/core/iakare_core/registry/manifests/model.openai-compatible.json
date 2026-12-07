@@ -74,6 +74,15 @@
       "verifyTls": {
         "type": "boolean",
         "default": true
+      },
+      "reasoningEffort": {
+        "enum": [
+          "none",
+          "low",
+          "medium",
+          "high"
+        ],
+        "description": "Sent as reasoning_effort when set. 'none' turns off the thinking phase of reasoning models (checked on Ollama 0.40.21); servers that do not support it may reject the request."
       }
     }
   },

@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import Request
 
 from iakare_api.config import Settings
 from iakare_runtime.factory import SecretLookup, provider_for
+from iakare_runtime.netguard import DEFAULT_ALLOWED_PORTS
 from iakare_runtime.providers.base import Provider
 from iakare_runtime.secrets import SecretBackendUnavailable, SecretCipher
 from iakare_runtime.vector import QdrantIndex
@@ -47,8 +50,15 @@ def build_runtime(settings: Settings) -> RuntimeDeps:
     except SecretBackendUnavailable as exc:
         error = str(exc)
 
+    # The local model server the operator configured is trusted by port too (the SSRF guard still checks the address).
+    ports = DEFAULT_ALLOWED_PORTS
+    if settings.local_model_url:
+        local = urlsplit(settings.local_model_url)
+        with contextlib.suppress(ValueError):
+            ports = ports | {local.port or (443 if local.scheme == "https" else 80)}
+
     def providers(kind: str, config: dict[str, Any], refs: dict[str, str], secrets: SecretLookup) -> Provider:
-        return provider_for(kind, config, refs, secrets, allow_private_endpoints=settings.allow_private_endpoints)
+        return provider_for(kind, config, refs, secrets, allow_private_endpoints=settings.allow_private_endpoints, allowed_ports=ports)
 
     def index() -> QdrantIndex:
         key = settings.qdrant_api_key.get_secret_value() if settings.qdrant_api_key else None

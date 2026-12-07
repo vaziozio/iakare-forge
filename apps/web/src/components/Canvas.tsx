@@ -179,7 +179,14 @@ export function Canvas() {
   );
 
   const onConnectEnd = useCallback(
-    (_: unknown, state: { isValid: boolean | null; fromHandle: { nodeId: string; id?: string | null; type: string } | null; toHandle: { nodeId: string; id?: string | null } | null }) => {
+    (
+      _: unknown,
+      state: {
+        isValid: boolean | null;
+        fromHandle: { nodeId: string; id?: string | null; type: string } | null;
+        toHandle: { nodeId: string; id?: string | null } | null;
+      },
+    ) => {
       if (!container || state.isValid || !state.fromHandle || !state.toHandle?.id || !state.fromHandle.id) return;
       const from = { node: state.fromHandle.nodeId, port: state.fromHandle.id };
       const to = { node: state.toHandle.nodeId, port: state.toHandle.id };

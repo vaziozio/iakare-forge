@@ -99,7 +99,10 @@ export const ComponentNode = memo(function ComponentNode({ data, selected }: Nod
         <div className="badges">
           <StateBadge state={state} diagnostics={diagnostics} />
           {manifest && !manifest.executable && (
-            <span className="badge planned" title={`No runtime adapter yet${manifest.targetMilestone ? ` (target ${manifest.targetMilestone})` : ""}`}>
+            <span
+              className="badge planned"
+              title={`No runtime adapter yet${manifest.targetMilestone ? ` (target ${manifest.targetMilestone})` : ""}`}
+            >
               {manifest.status}
             </span>
           )}

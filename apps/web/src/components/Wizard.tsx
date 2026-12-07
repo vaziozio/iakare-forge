@@ -13,7 +13,7 @@ export const DEFAULT_INPUT: WizardInput = {
   expectedDailyUsers: null,
 };
 
-/** The one-click demo: a support assistant over help-center docs with an order-lookup tool. */
+/** The one-click demo: a policy assistant that answers from uploaded documents with citations (Gemini). */
 export const DEMO_INPUT: WizardInput = {
   ...DEFAULT_INPUT,
   name: "demo-policy-assistant",
@@ -22,6 +22,9 @@ export const DEMO_INPUT: WizardInput = {
   priority: "cost",
   expectedDailyUsers: 50,
 };
+
+/** The same demo on the local model server (no API key; documents and questions stay on this machine). */
+export const DEMO_LOCAL_INPUT: WizardInput = { ...DEMO_INPUT, name: "demo-local-assistant", modelProvider: "self_hosted" };
 
 interface Choice<T extends string> {
   value: T;
@@ -32,8 +35,18 @@ interface Choice<T extends string> {
 
 const USE_CASES: Choice<WizardInput["useCase"]>[] = [
   { value: "chat", icon: "💬", title: "Chat assistant", text: "A conversational assistant that answers from the model's own knowledge." },
-  { value: "docs_qa", icon: "📄", title: "Answer questions from documents", text: "Upload PDFs or text; answers cite the passages they came from (RAG)." },
-  { value: "support_agent", icon: "🎧", title: "Customer support agent", text: "Answers from your help docs and looks up orders through tools (MCP)." },
+  {
+    value: "docs_qa",
+    icon: "📄",
+    title: "Answer questions from documents",
+    text: "Upload PDFs or text; answers cite the passages they came from (RAG).",
+  },
+  {
+    value: "support_agent",
+    icon: "🎧",
+    title: "Customer support agent",
+    text: "Answers from your help docs and looks up orders through tools (MCP).",
+  },
 ];
 const SENSITIVITY: Choice<WizardInput["dataSensitivity"]>[] = [
   { value: "public", title: "Public", text: "Nothing sensitive." },
@@ -56,7 +69,12 @@ const STEPS = ["What", "Data & model", "Priorities", "Choose a design"];
 
 function Choices<T extends string>(props: { items: Choice<T>[]; value: T; onChange: (v: T) => void; columns?: number; name: string }) {
   return (
-    <div className="choices" role="radiogroup" aria-label={props.name} style={{ gridTemplateColumns: `repeat(${props.columns ?? props.items.length}, 1fr)` }}>
+    <div
+      className="choices"
+      role="radiogroup"
+      aria-label={props.name}
+      style={{ gridTemplateColumns: `repeat(${props.columns ?? props.items.length}, 1fr)` }}
+    >
       {props.items.map((c) => (
         <button
           key={c.value}
@@ -146,13 +164,26 @@ export function Wizard(props: {
           <>
             <h2>Your data and model</h2>
             <h3>How sensitive is the data users send or the documents you index?</h3>
-            <Choices name="Data sensitivity" items={SENSITIVITY} value={input.dataSensitivity} onChange={(v) => set("dataSensitivity", v)} />
+            <Choices
+              name="Data sensitivity"
+              items={SENSITIVITY}
+              value={input.dataSensitivity}
+              onChange={(v) => set("dataSensitivity", v)}
+            />
             <h3>Which model provider?</h3>
-            <Choices name="Model provider" items={PROVIDERS} value={input.modelProvider} onChange={(v) => set("modelProvider", v)} columns={4} />
+            <Choices
+              name="Model provider"
+              items={PROVIDERS}
+              value={input.modelProvider}
+              onChange={(v) => set("modelProvider", v)}
+              columns={4}
+            />
             {input.dataSensitivity === "confidential" && input.modelProvider !== "self_hosted" && (
               <p className="hint warn">Confidential data would be sent to an external provider. The design will record this trade-off.</p>
             )}
-            <p className="muted small">You will not enter API keys here. The design only stores a reference like secret://app/gemini-api-key.</p>
+            <p className="muted small">
+              You will not enter API keys here. The design only stores a reference like secret://app/gemini-api-key.
+            </p>
           </>
         )}
         {step === 2 && (
@@ -226,7 +257,9 @@ function CandidateCard({ c, busy, onUse }: { c: Candidate; busy: boolean; onUse:
       <div className="facts">
         <span>{c.components.length} components</span>
         <span className="ok">✓ structurally valid</span>
-        <span className={c.dataLeavesNetwork ? "warn" : "ok"}>{c.dataLeavesNetwork ? "Data sent to provider" : "Data stays in your network"}</span>
+        <span className={c.dataLeavesNetwork ? "warn" : "ok"}>
+          {c.dataLeavesNetwork ? "Data sent to provider" : "Data stays in your network"}
+        </span>
         {c.execution && (
           <span
             className={c.execution.canRun ? "ok" : "warn"}

@@ -216,7 +216,18 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 const json = (body: unknown) => JSON.stringify(body);
 
+/** Local mode: a model server on this machine configured by the operator (probe result, not a catalog). */
+export interface LocalModels {
+  configured: boolean;
+  reachable?: boolean;
+  chatModel?: string;
+  embedModel?: string;
+  missing?: string[];
+  error?: string | null;
+}
+
 export const api = {
+  localModels: () => request<LocalModels>("/api/v1/local-models"),
   components: () => request<ComponentManifest[]>("/api/v1/registry/components"),
   templates: () => request<SubgraphTemplate[]>("/api/v1/registry/templates"),
   projects: () => request<Project[]>("/api/v1/projects"),
@@ -225,8 +236,7 @@ export const api = {
   stack: (id: string) => request<StackOut>(`/api/v1/stacks/${encodeURIComponent(id)}`),
   createStack: (projectId: string, name: string, document?: StackSpec) =>
     request<StackOut>("/api/v1/stacks", { method: "POST", body: json({ projectId, name, document }) }),
-  recommend: (input: WizardInput) =>
-    request<Recommendation>("/api/v1/wizard/recommendations", { method: "POST", body: json(input) }),
+  recommend: (input: WizardInput) => request<Recommendation>("/api/v1/wizard/recommendations", { method: "POST", body: json(input) }),
   saveDraft: (id: string, document: StackSpec, draftVersion: number) =>
     request<StackOut>(`/api/v1/stacks/${encodeURIComponent(id)}/draft`, {
       method: "PUT",
@@ -242,9 +252,7 @@ export const api = {
       body: json({ projectId, content }),
     }),
   exportStack: (id: string, format: "yaml" | "json", revision?: number) =>
-    request<string | object>(
-      `/api/v1/stacks/${encodeURIComponent(id)}/export?format=${format}${revision ? `&revision=${revision}` : ""}`,
-    ),
+    request<string | object>(`/api/v1/stacks/${encodeURIComponent(id)}/export?format=${format}${revision ? `&revision=${revision}` : ""}`),
   validateDocument: (document: StackSpec) =>
     request<{ report: ValidationReport }>("/api/v1/validations", { method: "POST", body: json({ document }) }),
   validateStack: (stackId: string) =>
@@ -292,7 +300,66 @@ export const api = {
       body: json({ question, sessionId }),
       headers: { "X-Iakare-Principal": principal },
     }),
+  invokeStream,
 };
+
+/** Parse one server-sent event block ("event: x" and "data: {...}" lines). */
+export function parseSse(block: string): { event: string; data: unknown } | null {
+  let event = "message";
+  const data: string[] = [];
+  for (const line of block.split("\n")) {
+    if (line.startsWith("event:")) event = line.slice(6).trim();
+    else if (line.startsWith("data:")) data.push(line.slice(5).trim());
+  }
+  if (!data.length) return null;
+  return { event, data: JSON.parse(data.join("\n")) as unknown };
+}
+
+/** Ask with streaming: onDelta receives answer text as it is generated; resolves with the full result. */
+async function invokeStream(
+  stackId: string,
+  question: string,
+  principal: string,
+  onDelta: (text: string) => void,
+  sessionId?: string,
+): Promise<InvokeResult> {
+  let res: Response;
+  try {
+    res = await fetch(`/runtime/v1/apps/${encodeURIComponent(stackId)}/invoke/stream`, {
+      method: "POST",
+      body: json({ question, sessionId }),
+      headers: { "Content-Type": "application/json", "X-Iakare-Principal": principal },
+    });
+  } catch {
+    throw new ApiError({ ...API_UNREACHABLE, detail: "The web server stopped responding. Restart it and reload the page." });
+  }
+  if (!res.ok || !res.body) {
+    let problem: Problem;
+    try {
+      problem = (await res.json()) as Problem;
+    } catch {
+      problem = { type: "about:blank", title: res.statusText || "Request failed", status: res.status };
+    }
+    throw new ApiError(problem);
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (value) buffer += value.replaceAll("\r\n", "\n");
+    let cut: number;
+    while ((cut = buffer.indexOf("\n\n")) >= 0) {
+      const parsed = parseSse(buffer.slice(0, cut));
+      buffer = buffer.slice(cut + 2);
+      if (!parsed) continue;
+      if (parsed.event === "delta") onDelta((parsed.data as { text: string }).text);
+      else if (parsed.event === "done") return parsed.data as InvokeResult;
+      else if (parsed.event === "error") throw new ApiError(parsed.data as Problem);
+    }
+    if (done) break;
+  }
+  throw new ApiError({ type: "about:blank", title: "The answer stream ended unexpectedly", status: 502 });
+}
 
 /** Turn a 422 problem (schema error / inline secret) into diagnostics so the panel can show it. */
 export function problemDiagnostics(err: unknown): Diagnostic[] {

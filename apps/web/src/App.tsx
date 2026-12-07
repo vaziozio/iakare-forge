@@ -8,7 +8,7 @@ import { Inspector } from "./components/Inspector";
 import { Palette } from "./components/Palette";
 import { RunPanel } from "./components/RunPanel";
 import { TopBar } from "./components/TopBar";
-import { DEMO_INPUT, Wizard } from "./components/Wizard";
+import { DEMO_INPUT, DEMO_LOCAL_INPUT, Wizard } from "./components/Wizard";
 import type { StackSpec } from "./ir/types";
 import { editorStore, useEditor } from "./store";
 
@@ -45,7 +45,8 @@ export function App() {
   );
 }
 
-type View = { name: "home" } | { name: "wizard"; demo: boolean } | { name: "editor" };
+type Demo = false | "gemini" | "local";
+type View = { name: "home" } | { name: "wizard"; demo: Demo } | { name: "editor" };
 
 function Studio() {
   const doc = useEditor((s) => s.doc);
@@ -124,7 +125,8 @@ function Studio() {
         // Deep links for docs and demos: #demo opens the one-click demo, #stack=<id> opens an architecture.
         const hash = window.location.hash;
         const linked = /^#stack=([\w-]+)$/.exec(hash)?.[1];
-        if (hash === "#demo") setView({ name: "wizard", demo: true });
+        if (hash === "#demo") setView({ name: "wizard", demo: "gemini" });
+        else if (hash === "#demo-local") setView({ name: "wizard", demo: "local" });
         else if (linked && list.some((s) => s.id === linked)) await openStack(linked);
       } catch (err) {
         setBootError(err instanceof Error ? err.message : String(err));
@@ -179,23 +181,29 @@ function Studio() {
     }
   }, [stackId, draftVersion, projectId, refreshStacks]);
 
-  const commit = useCallback(async (fixedMessage?: string) => {
-    if (!stackId || !(await save())) return;
-    const message = fixedMessage ?? window.prompt("Revision message (optional)") ?? null;
-    setBusy(true);
-    try {
-      const rev = await api.commitRevision(stackId, message || null);
-      setLatestRevision(rev.revision);
-      const s = await api.stack(stackId);
-      setDraftVersion(s.draftVersion);
-      editorStore.getState().markSaved(s.draft);
-      notify("info", rev.created ? `Revision r${rev.revision} created (${rev.semanticHash.slice(0, 19)}…).` : `No changes since r${rev.revision}.`);
-    } catch (err) {
-      notify("error", err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  }, [stackId, save]);
+  const commit = useCallback(
+    async (fixedMessage?: string) => {
+      if (!stackId || !(await save())) return;
+      const message = fixedMessage ?? window.prompt("Revision message (optional)") ?? null;
+      setBusy(true);
+      try {
+        const rev = await api.commitRevision(stackId, message || null);
+        setLatestRevision(rev.revision);
+        const s = await api.stack(stackId);
+        setDraftVersion(s.draftVersion);
+        editorStore.getState().markSaved(s.draft);
+        notify(
+          "info",
+          rev.created ? `Revision r${rev.revision} created (${rev.semanticHash.slice(0, 19)}…).` : `No changes since r${rev.revision}.`,
+        );
+      } catch (err) {
+        notify("error", err instanceof Error ? err.message : String(err));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [stackId, save],
+  );
 
   const validatePersisted = useCallback(async () => {
     if (!stackId || !(await save())) return;
@@ -214,7 +222,11 @@ function Studio() {
       try {
         const body = await api.exportStack(stackId, format);
         const text = typeof body === "string" ? body : JSON.stringify(body, null, 2);
-        download(`${editorStore.getState().doc.metadata.name}.${format}`, text, format === "json" ? "application/json" : "application/yaml");
+        download(
+          `${editorStore.getState().doc.metadata.name}.${format}`,
+          text,
+          format === "json" ? "application/json" : "application/yaml",
+        );
       } catch (err) {
         notify("error", err instanceof Error ? err.message : String(err));
       }
@@ -312,7 +324,8 @@ function Studio() {
       <div className="app">
         <Home
           stacks={stacks}
-          onDemo={() => setView({ name: "wizard", demo: true })}
+          onDemo={() => setView({ name: "wizard", demo: "gemini" })}
+          onLocalDemo={() => setView({ name: "wizard", demo: "local" })}
           onWizard={() => setView({ name: "wizard", demo: false })}
           onBlank={() => void newStack()}
           onImport={(f) => void importFile(f)}
@@ -331,9 +344,9 @@ function Studio() {
     return (
       <div className="app">
         <Wizard
-          key={view.demo ? "demo" : "wizard"}
-          initial={view.demo ? DEMO_INPUT : undefined}
-          startAtResults={view.demo}
+          key={view.demo || "wizard"}
+          initial={view.demo === "local" ? DEMO_LOCAL_INPUT : view.demo ? DEMO_INPUT : undefined}
+          startAtResults={Boolean(view.demo)}
           onCancel={goHome}
           onUse={useCandidate}
         />
@@ -368,15 +381,17 @@ function Studio() {
       {conflict && (
         <div className="banner error" role="alert">
           This draft was changed elsewhere. Your local changes are kept in autosave.
-          <button onClick={() => stackId && (localStorage.removeItem(LOCAL_KEY(stackId)), void openStack(stackId))}>Load server version</button>
+          <button onClick={() => stackId && (localStorage.removeItem(LOCAL_KEY(stackId)), void openStack(stackId))}>
+            Load server version
+          </button>
         </div>
       )}
       {fromWizard && !wizardNoteHidden && (
         <div className="banner info" role="note">
           <span>
-            <strong>Generated by the wizard.</strong> Click any box to see and edit its settings. <span className="pill warn">Yellow</span> boxes
-            still need a value you must choose. Model IDs you leave empty run with the provider&apos;s documented default (shown on the box) —
-            pick one to pin it. Open <strong>▶ Run</strong> to add your API key and documents and ask questions.
+            <strong>Generated by the wizard.</strong> Click any box to see and edit its settings. <span className="pill warn">Yellow</span>{" "}
+            boxes still need a value you must choose. Model IDs you leave empty run with the provider&apos;s documented default (shown on
+            the box) — pick one to pin it. Open <strong>▶ Run</strong> to add your API key and documents and ask questions.
           </span>
           <button className="link" onClick={() => setWizardNoteHidden(true)}>
             Got it

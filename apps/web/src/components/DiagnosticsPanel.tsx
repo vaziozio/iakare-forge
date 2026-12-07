@@ -55,7 +55,9 @@ export function DiagnosticsPanel({ validating, open, onToggle }: { validating: b
     <section className="diagnostics" aria-label="Diagnostics">
       <header>
         <strong>Checks</strong>
-        <span className={`status status-${extra.length ? "blocked" : (report?.status ?? "none")}`}>{validating ? "validating…" : statusLabel}</span>
+        <span className={`status status-${extra.length ? "blocked" : (report?.status ?? "none")}`}>
+          {validating ? "validating…" : statusLabel}
+        </span>
         {(["blocker", "warning", "info"] as Severity[]).map((s) => (
           <label key={s} className={`sev-toggle sev-${s}`}>
             <input type="checkbox" checked={show[s]} onChange={(e) => setShow({ ...show, [s]: e.target.checked })} />

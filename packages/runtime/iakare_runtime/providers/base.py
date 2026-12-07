@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-from typing import Literal, Protocol
+from typing import Literal, Protocol, runtime_checkable
 
 Purpose = Literal["generate", "embed", "unknown"]
 
@@ -20,6 +21,7 @@ class ChatRequest:
     max_output_tokens: int | None = None
     temperature: float | None = None
     timeout_s: float = 30.0
+    reasoning_effort: str | None = None  # OpenAI-compatible only; None = not sent
 
 
 @dataclass(frozen=True)
@@ -46,3 +48,10 @@ class Provider(Protocol):
     async def embed(self, model: str, texts: list[str], *, dimensions: int | None, timeout_s: float) -> list[list[float]]: ...
 
     async def list_models(self, *, timeout_s: float) -> list[ModelInfo]: ...
+
+
+@runtime_checkable
+class StreamingProvider(Protocol):
+    """Optional capability: yields text deltas, then exactly one final Completion (full text and usage)."""
+
+    def generate_stream(self, request: ChatRequest) -> AsyncIterator[str | Completion]: ...

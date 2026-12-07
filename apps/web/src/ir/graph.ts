@@ -264,8 +264,15 @@ export function addEdge(container: Container, source: Endpoint, target: Endpoint
   return edge;
 }
 
-const SECRET_KEY = /^(api[_-]?key|apikey|secret|client[_-]?secret|password|passwd|access[_-]?token|auth[_-]?token|bearer[_-]?token|token|private[_-]?key|secret[_-]?key|signing[_-]?key)$/i;
-const SECRET_VALUE = [/sk-[A-Za-z0-9_-]{20,}/, /AIza[0-9A-Za-z_-]{35}/, /gh[pousr]_[A-Za-z0-9]{36,}/, /AKIA[0-9A-Z]{16}/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/];
+const SECRET_KEY =
+  /^(api[_-]?key|apikey|secret|client[_-]?secret|password|passwd|access[_-]?token|auth[_-]?token|bearer[_-]?token|token|private[_-]?key|secret[_-]?key|signing[_-]?key)$/i;
+const SECRET_VALUE = [
+  /sk-[A-Za-z0-9_-]{20,}/,
+  /AIza[0-9A-Za-z_-]{35}/,
+  /gh[pousr]_[A-Za-z0-9]{36,}/,
+  /AKIA[0-9A-Z]{16}/,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+];
 
 /** Mirror of iakare_core.security.secrets: block obvious secrets before they leave the browser state. */
 export function looksLikeSecret(key: string, value: unknown): boolean {
@@ -281,7 +288,12 @@ export function normalizeManifest(m: ComponentManifest): ComponentManifest {
   return {
     ...m,
     capabilities: m.capabilities ?? [],
-    ports: (m.ports ?? []).map((p) => ({ ...p, kind: p.kind ?? "data", cardinality: p.cardinality ?? "many", required: p.required ?? false })),
+    ports: (m.ports ?? []).map((p) => ({
+      ...p,
+      kind: p.kind ?? "data",
+      cardinality: p.cardinality ?? "many",
+      required: p.required ?? false,
+    })),
     configSchema: m.configSchema ?? { type: "object" },
     credentialSchema: m.credentialSchema ?? { type: "object", properties: {} },
     constraints: {

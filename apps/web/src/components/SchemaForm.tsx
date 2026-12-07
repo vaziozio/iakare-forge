@@ -63,7 +63,11 @@ function Field({
 
   if (schema.enum) {
     control = (
-      <select id={id} value={value === undefined || value === null ? "" : String(value)} onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value)}>
+      <select
+        id={id}
+        value={value === undefined || value === null ? "" : String(value)}
+        onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value)}
+      >
         <option value="">—</option>
         {schema.enum.map((opt) => (
           <option key={String(opt)} value={String(opt)}>

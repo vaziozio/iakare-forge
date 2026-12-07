@@ -49,9 +49,9 @@ cost is unsupported (no verified prices), cancellation = deadline · M2-8: 15 co
 ## M2.5 — Local, private and easy to try
 | ID | Item | Priority | Acceptance |
 |---|---|---|---|
-| M25-1 | Live Gemini run recorded in PROGRESS; promote verified adapters to `implemented` | P0 | Owner's key entered in the UI, never by the agent |
-| M25-2 | Optional Compose profile with a self-hosted, OpenAI-compatible model server (chat + embeddings); verify image version, licence and endpoints first | P0 | Demo answers with citations with no API key and no egress. Checked 2026-12-07: Ollama v0.40.21 (MIT) image is ~3.5 GB; llama.cpp server (MIT) is lighter but needs one server per model; embedding.provider also needs a `baseUrl` field for compatible endpoints |
-| M25-3 | Playwright flow on the local profile in CI (M2-F5) | P1 | Green on GitHub |
+| M25-1 ✅ | Live Gemini run recorded in PROGRESS; promote verified adapters to `implemented` | P0 | Owner's key entered in the UI, never by the agent |
+| M25-2 ✅ | Optional Compose profile with a self-hosted, OpenAI-compatible model server (chat + embeddings); verify image version, licence and endpoints first | P0 | Demo answers with citations with no API key and no egress. Checked 2026-12-07: Ollama v0.40.21 (MIT) image is ~3.5 GB; llama.cpp server (MIT) is lighter but needs one server per model; embedding.provider also needs a `baseUrl` field for compatible endpoints |
+| M25-3 ✅ | Playwright flow on the local profile (M2-F5) | P1 | On demand, not a CI gate: real models are slow and non-deterministic. A deterministic stub-provider variant could gate CI later |
 | M25-4 | First GitHub CI run, badge, cited-answer screenshot/GIF, tag v0.2.0 | P1 | Owner authorises the push |
 | M25-5 | PII redaction guardrail before egress (moved forward from M3 guardrails) | P2 | Tests with synthetic PII only |
 

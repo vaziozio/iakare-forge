@@ -7,7 +7,7 @@ from typing import Any
 
 from iakare_core.plugins.contracts import ErrorCode
 from iakare_runtime.errors import RuntimeFailure
-from iakare_runtime.netguard import check_endpoint
+from iakare_runtime.netguard import DEFAULT_ALLOWED_PORTS, check_endpoint
 from iakare_runtime.providers.base import Provider
 from iakare_runtime.providers.gemini import GeminiProvider
 from iakare_runtime.providers.http_providers import OPENAI_BASE, AnthropicProvider, OpenAIProvider
@@ -35,6 +35,7 @@ def provider_for(
     secrets: SecretLookup,
     *,
     allow_private_endpoints: bool,
+    allowed_ports: frozenset[int] = DEFAULT_ALLOWED_PORTS,
 ) -> Provider:
     """kind: gemini | openai | anthropic | openai-compatible."""
     if kind == "gemini":
@@ -47,7 +48,7 @@ def provider_for(
         base = config.get("baseUrl")
         if not base:
             raise RuntimeFailure(ErrorCode.invalid_input, "baseUrl is required for an OpenAI-compatible endpoint")
-        url = check_endpoint(str(base), allow_private=allow_private_endpoints)
+        url = check_endpoint(str(base), allow_private=allow_private_endpoints, allowed_ports=allowed_ports)
         return OpenAIProvider(url, _credential(credential_refs, secrets, required=False), compatible=True)
     raise RuntimeFailure(ErrorCode.unsupported, f"no provider adapter for {kind!r}")
 

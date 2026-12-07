@@ -92,7 +92,9 @@ export function RunPanel({ stackId, latestRevision, onSaveVersion }: Props) {
 
       {(status.revision === null || status.draftAhead) && (
         <div className="run-callout">
-          {status.revision === null ? "Save a version of this design to run it." : "The design has changes that are not in the saved version."}
+          {status.revision === null
+            ? "Save a version of this design to run it."
+            : "The design has changes that are not in the saved version."}
           <button className="primary" disabled={busy} onClick={() => void saveVersion()}>
             Save as v{(status.revision ?? 0) + 1}
           </button>
@@ -126,22 +128,18 @@ export function RunPanel({ stackId, latestRevision, onSaveVersion }: Props) {
       ))}
       {!status.secretBackend.configured && (
         <p className="warn-line">
-          Credentials cannot be stored: the API has no master key. Set <code>IAKARE_SECRETS_MASTER_KEY</code> (see .env.example) and restart the API.
+          Credentials cannot be stored: the API has no master key. Set <code>IAKARE_SECRETS_MASTER_KEY</code> (see .env.example) and restart
+          the API.
         </p>
       )}
       {status.vectorStore && !status.vectorStore.reachable && (
-        <p className="warn-line">Qdrant is not reachable (probe failed). Start it: docker compose … up -d qdrant (docs/getting-started.md).</p>
+        <p className="warn-line">
+          Qdrant is not reachable (probe failed). Start it: docker compose … up -d qdrant (docs/getting-started.md).
+        </p>
       )}
 
       {status.ingestion.present && (
-        <Knowledge
-          stackId={stackId}
-          status={status}
-          docs={docs}
-          hidden={hidden}
-          principal={principal}
-          onChange={refresh}
-        />
+        <Knowledge stackId={stackId} status={status} docs={docs} hidden={hidden} principal={principal} onChange={refresh} />
       )}
 
       <h4>Ask</h4>
@@ -173,7 +171,17 @@ function ReasonList({ reasons }: { reasons: Reason[] }) {
   );
 }
 
-function CredentialRow({ cref, set, disabled, onChange }: { cref: string; set: boolean; disabled: boolean; onChange: () => Promise<void> }) {
+function CredentialRow({
+  cref,
+  set,
+  disabled,
+  onChange,
+}: {
+  cref: string;
+  set: boolean;
+  disabled: boolean;
+  onChange: () => Promise<void>;
+}) {
   const [value, setValue] = useState("");
   const [replacing, setReplacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -270,8 +278,8 @@ function Knowledge(props: {
       ) : (
         <>
           <p className="muted small">
-            PDF (with a text layer) or plain text. Files are parsed, chunked, embedded with the embedding model of the saved version and stored in
-            Qdrant with an access list.
+            PDF (with a text layer) or plain text. Files are parsed, chunked, embedded with the embedding model of the saved version and
+            stored in Qdrant with an access list.
           </p>
           <div className="upload-row">
             <select value={visibility} onChange={(e) => setVisibility(e.target.value as "everyone" | "private")} aria-label="Visibility">
@@ -293,7 +301,9 @@ function Knowledge(props: {
               }}
             />
           </div>
-          {docs.length === 0 && <p className="muted small">No documents yet{hidden ? ` you can see (${hidden} private to others)` : ""}.</p>}
+          {docs.length === 0 && (
+            <p className="muted small">No documents yet{hidden ? ` you can see (${hidden} private to others)` : ""}.</p>
+          )}
           <ul className="docs">
             {docs.map((d) => (
               <li key={d.id}>
@@ -310,7 +320,9 @@ function Knowledge(props: {
                       {" · "}
                       <button
                         className="link small"
-                        onClick={() => void run(() => api.setVisibility(stackId, d.id, d.visibility === "everyone" ? "private" : "everyone", principal))}
+                        onClick={() =>
+                          void run(() => api.setVisibility(stackId, d.id, d.visibility === "everyone" ? "private" : "everyone", principal))
+                        }
                       >
                         make {d.visibility === "everyone" ? "private" : "visible to everyone"}
                       </button>
@@ -319,7 +331,10 @@ function Knowledge(props: {
                   {" · "}
                   <button
                     className="link small danger-link"
-                    onClick={() => window.confirm(`Remove ${d.filename} from the knowledge base?`) && void run(() => api.deleteDocument(stackId, d.id, principal))}
+                    onClick={() =>
+                      window.confirm(`Remove ${d.filename} from the knowledge base?`) &&
+                      void run(() => api.deleteDocument(stackId, d.id, principal))
+                    }
                   >
                     remove
                   </button>
@@ -359,19 +374,36 @@ function Knowledge(props: {
   );
 }
 
-function Ask({ stackId, principal, enabled, notExecuted, onRun }: { stackId: string; principal: string; enabled: boolean; notExecuted: Reason[]; onRun: () => Promise<void> }) {
+function Ask({
+  stackId,
+  principal,
+  enabled,
+  notExecuted,
+  onRun,
+}: {
+  stackId: string;
+  principal: string;
+  enabled: boolean;
+  notExecuted: Reason[];
+  onRun: () => Promise<void>;
+}) {
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState<InvokeResult | null>(null);
   const [error, setError] = useState<{ text: string; reasons: Reason[] } | null>(null);
   const [running, setRunning] = useState(false);
   const [open, setOpen] = useState<Citation | null>(null);
+  const [partial, setPartial] = useState("");
 
   const ask = async () => {
     setRunning(true);
     setError(null);
     setOpen(null);
+    setResult(null);
+    setPartial("");
     try {
-      setResult(await api.invoke(stackId, question, principal));
+      // Streamed: text appears as the model writes it; citations and the trace arrive with the final result.
+      setResult(await api.invokeStream(stackId, question, principal, (t) => setPartial((p) => p + t)));
+      setPartial("");
       void onRun();
     } catch (err) {
       setResult(null);
@@ -410,6 +442,11 @@ function Ask({ stackId, principal, enabled, notExecuted, onRun }: { stackId: str
           <ReasonList reasons={error.reasons} />
         </div>
       )}
+      {running && partial && (
+        <div className="answer" aria-live="polite">
+          <p className="answer-text streaming">{partial}</p>
+        </div>
+      )}
       {result && (
         <div className="answer">
           {result.noEvidence && <p className="warn-line">No supporting passage was found in the documents this principal can read.</p>}
@@ -434,11 +471,14 @@ function Ask({ stackId, principal, enabled, notExecuted, onRun }: { stackId: str
             </div>
           )}
           {result.invalidCitations.length > 0 && (
-            <p className="warn-line small">The model cited sources that were not provided: {result.invalidCitations.map((n) => `[${n}]`).join(" ")}</p>
+            <p className="warn-line small">
+              The model cited sources that were not provided: {result.invalidCitations.map((n) => `[${n}]`).join(" ")}
+            </p>
           )}
           <p className="muted small">
             v{result.revision} · {result.model} · {Math.round(result.latencyMs)} ms
-            {result.usage.inputTokens != null && ` · ${result.usage.inputTokens} in / ${result.usage.outputTokens ?? "?"} out tokens (provider-reported)`}
+            {result.usage.inputTokens != null &&
+              ` · ${result.usage.inputTokens} in / ${result.usage.outputTokens ?? "?"} out tokens (provider-reported)`}
           </p>
           <details>
             <summary className="muted small">Trace ({result.spans.length} steps)</summary>

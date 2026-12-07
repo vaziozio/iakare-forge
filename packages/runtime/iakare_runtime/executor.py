@@ -20,7 +20,7 @@ from iakare_core.registry.loader import Registry
 from iakare_runtime import rag
 from iakare_runtime.errors import RuntimeFailure
 from iakare_runtime.factory import component_id, embedding_fingerprint
-from iakare_runtime.providers.base import ChatMessage, ChatRequest, Provider
+from iakare_runtime.providers.base import ChatMessage, ChatRequest, Completion, Provider, StreamingProvider
 
 T = TypeVar("T")
 
@@ -139,6 +139,12 @@ def _check_config(g: _Graph, plan_node: PlanNode | None, keys: tuple[str, ...]) 
             g.reasons.append({"node": plan_node.qid, "reason": f"'{plan_node.qid}': '{key}' is not set"})
 
 
+def _embedder_keys(embedder: PlanNode | None) -> tuple[str, ...]:
+    if embedder is not None and embedder.config.get("provider") == "openai-compatible":
+        return ("provider", "modelId", "baseUrl")
+    return ("provider", "modelId")
+
+
 def compile_serving(stack: StackSpec, registry: Registry) -> ServingPlan:
     g = _Graph(stack, registry)
     if not stack.entrypoints:
@@ -178,8 +184,8 @@ def compile_serving(stack: StackSpec, registry: Registry) -> ServingPlan:
             embedder = g.require(g.dependency(r, "embedder"), ("embedding.provider",), "embedder")
         if (m := g.dependency(a, "memory")) is not None:
             memory = g.require(m, ("memory.session",), "memory")
-    _check_config(g, model, ("modelId",))
-    _check_config(g, embedder, ("provider", "modelId"))
+    _check_config(g, model, ("modelId", "baseUrl") if model and model.component == "model.openai-compatible" else ("modelId",))
+    _check_config(g, embedder, _embedder_keys(embedder))
     _check_config(g, vector, ("collection",))
     if g.reasons or not (entry and agent and response and model):
         raise NotRunnable(g.reasons or [{"node": "", "reason": "incomplete serving path"}])
@@ -212,7 +218,7 @@ def compile_ingestion(stack: StackSpec, registry: Registry) -> IngestionPlan:
     upload = g.require(upload_src[0] if upload_src else None, ("source.upload",), "upload source")
     embedder = g.require(g.dependency(ix, "embedder"), ("embedding.provider",), "embedder")
     vector = g.require(g.dependency(ix, "index"), ("vector.qdrant",), "vector index")
-    _check_config(g, embedder, ("provider", "modelId"))
+    _check_config(g, embedder, _embedder_keys(embedder))
     _check_config(g, vector, ("collection",))
     if g.reasons or not (indexer and chunker and parser and upload and embedder and vector):
         raise NotRunnable(g.reasons or [{"node": "", "reason": "incomplete ingestion pipeline"}])
@@ -299,6 +305,26 @@ def _timeout_s(node: PlanNode, deadline: float) -> float:
     return min(remaining, int(node.config.get("timeoutMs") or 30000) / 1000)
 
 
+OnDelta = Callable[[str], Awaitable[None]]
+
+
+async def _generate(provider: Provider, request: ChatRequest, on_delta: OnDelta | None) -> Completion:
+    if on_delta is None or not isinstance(provider, StreamingProvider):
+        completion = await provider.generate(request)
+        if on_delta:
+            await on_delta(completion.text)  # no streaming capability: one chunk with the whole answer
+        return completion
+    final: Completion | None = None
+    async for item in provider.generate_stream(request):
+        if isinstance(item, Completion):
+            final = item
+        else:
+            await on_delta(item)
+    if final is None:
+        raise RuntimeFailure(ErrorCode.internal, f"{provider.name}: stream ended without a final message")
+    return final
+
+
 async def invoke(
     plan: ServingPlan,
     question: str,
@@ -311,14 +337,27 @@ async def invoke(
     knowledge: Knowledge | None,
     memory: Memory | None,
     tracer: Tracer | None = None,
+    on_delta: OnDelta | None = None,
 ) -> InvokeResult:
+    """Run one request. With on_delta, answer text is pushed as it is generated (streaming providers) or once."""
     tracer = tracer or Tracer()
     deadline_ms = int(plan.agent.config.get("deadlineMs") or 30000)
     deadline = time.monotonic() + deadline_ms / 1000
     try:
         async with asyncio.timeout(deadline_ms / 1000):
             return await _run(
-                plan, question, principal, session_id, model_provider, embed_provider, retriever, knowledge, memory, tracer, deadline
+                plan,
+                question,
+                principal,
+                session_id,
+                model_provider,
+                embed_provider,
+                retriever,
+                knowledge,
+                memory,
+                tracer,
+                deadline,
+                on_delta,
             )
     except TimeoutError:
         raise RuntimeFailure(ErrorCode.timeout, f"deadline of {deadline_ms} ms exceeded") from None
@@ -336,6 +375,7 @@ async def _run(
     memory: Memory | None,
     tracer: Tracer,
     deadline: float,
+    on_delta: OnDelta | None = None,
 ) -> InvokeResult:
     history: list[ChatMessage] = []
     if plan.memory and memory and session_id:
@@ -381,6 +421,8 @@ async def _run(
         if not sources:
             # No evidence: answer honestly without calling the model.
             answer = rag.NO_EVIDENCE
+            if on_delta:
+                await on_delta(answer)
             if plan.memory and memory and session_id:
                 memory.append(session_id, [ChatMessage("user", question), ChatMessage("assistant", answer)])
             return InvokeResult(answer, [], [], True, str(plan.model.config.get("modelId")), None, None, tracer.spans)
@@ -395,8 +437,12 @@ async def _run(
         max_output_tokens=int(max_out),
         temperature=plan.model.config.get("temperature"),
         timeout_s=_timeout_s(plan.model, deadline),
+        reasoning_effort=plan.model.config.get("reasoningEffort"),
     )
-    completion = await tracer.span("model.generate", plan.model.qid, lambda: model_provider.generate(request), model=request.model)
+    completion = await tracer.span(
+        "model.generate", plan.model.qid, lambda: _generate(model_provider, request, on_delta), model=request.model
+    )
+    tracer.spans[-1].attributes["streamed"] = bool(on_delta and isinstance(model_provider, StreamingProvider))
     tracer.spans[-1].attributes.update(inputTokens=completion.input_tokens, outputTokens=completion.output_tokens)
     used, invalid = rag.cited(completion.text, sources)
     if plan.memory and memory and session_id:

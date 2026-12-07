@@ -1,5 +1,7 @@
 # Local stack: PostgreSQL + Qdrant + API + Web. Ports bind to 127.0.0.1 only (local mode has no auth yet).
 # Usage (from repo root):  cp .env.example .env  &&  docker compose --env-file .env -f infra/compose/docker-compose.yml up --build
+# Local mode (no API key, nothing leaves the machine): set IAKARE_LOCAL_MODEL_URL=http://ollama:11434/v1 in .env and add
+#   --profile local   (starts Ollama and pulls the two configured models once; ~3.2 GB image + ~1.5 GB of models)
 name: iakare
 
 services:
@@ -46,6 +48,11 @@ services:
       IAKARE_QDRANT_URL: http://qdrant:6333
       # Fernet key(s) for the secret store (ADR-0010). Empty -> credentials cannot be stored (explicit 503).
       IAKARE_SECRETS_MASTER_KEY: ${IAKARE_SECRETS_MASTER_KEY:-}
+      # Local mode (profile "local"): an OpenAI-compatible model server. Empty -> local mode off.
+      IAKARE_LOCAL_MODEL_URL: ${IAKARE_LOCAL_MODEL_URL:-}
+      IAKARE_LOCAL_CHAT_MODEL: ${IAKARE_LOCAL_CHAT_MODEL:-qwen3:1.7b}
+      IAKARE_LOCAL_EMBED_MODEL: ${IAKARE_LOCAL_EMBED_MODEL:-all-minilm:22m}
+      IAKARE_LOCAL_EMBED_MAX_TOKENS: ${IAKARE_LOCAL_EMBED_MAX_TOKENS:-256}
     depends_on:
       postgres:
         condition: service_healthy
@@ -72,6 +79,39 @@ services:
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
 
+  # ---- profile "local": self-hosted models (Ollama, MIT). Model weights have their own licences (see docs).
+  ollama:
+    profiles: ["local"]
+    image: ollama/ollama:0.40.21
+    volumes:
+      - ollama_models:/root/.ollama
+    ports:
+      - "127.0.0.1:${IAKARE_OLLAMA_PORT:-11434}:11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+
+  ollama-pull:
+    profiles: ["local"]
+    image: ollama/ollama:0.40.21
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["ollama pull \"$$CHAT\" && ollama pull \"$$EMBED\""]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      CHAT: ${IAKARE_LOCAL_CHAT_MODEL:-qwen3:1.7b}
+      EMBED: ${IAKARE_LOCAL_EMBED_MODEL:-all-minilm:22m}
+    depends_on:
+      ollama:
+        condition: service_healthy
+    restart: "no"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+
 volumes:
   pgdata:
   qdrant_data:
+  ollama_models:

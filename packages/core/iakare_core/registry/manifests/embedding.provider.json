@@ -54,6 +54,14 @@
         ],
         "minimum": 1,
         "maximum": 65536
+      },
+      "baseUrl": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "uri",
+        "description": "Only for provider openai-compatible. Validated against SSRF policy before use."
       }
     }
   },

@@ -46,9 +46,18 @@ describe("checkConnection", () => {
 
   it("enforces single-cardinality inputs and duplicates", () => {
     const doc = stackWith("model.gemini@0.1.0", "model.openai@0.1.0", "agent.bounded@0.1.0");
-    doc.edges.push({ id: "e1", source: { node: "gemini", port: "inference" }, target: { node: "bounded", port: "model" }, kind: "dependency" });
-    expect(checkConnection(doc, registry, { node: "openai", port: "inference" }, { node: "bounded", port: "model" }).reason).toMatch(/single/);
-    expect(checkConnection(doc, registry, { node: "gemini", port: "inference" }, { node: "bounded", port: "model" }).reason).toMatch(/Already/);
+    doc.edges.push({
+      id: "e1",
+      source: { node: "gemini", port: "inference" },
+      target: { node: "bounded", port: "model" },
+      kind: "dependency",
+    });
+    expect(checkConnection(doc, registry, { node: "openai", port: "inference" }, { node: "bounded", port: "model" }).reason).toMatch(
+      /single/,
+    );
+    expect(checkConnection(doc, registry, { node: "gemini", port: "inference" }, { node: "bounded", port: "model" }).reason).toMatch(
+      /Already/,
+    );
   });
 
   it("resolves subgraph public ports through the template", () => {
@@ -72,7 +81,12 @@ describe("helpers", () => {
 
   it("removes items with their edges", () => {
     const doc = stackWith("model.gemini@0.1.0", "agent.bounded@0.1.0");
-    doc.edges.push({ id: "e1", source: { node: "gemini", port: "inference" }, target: { node: "bounded", port: "model" }, kind: "dependency" });
+    doc.edges.push({
+      id: "e1",
+      source: { node: "gemini", port: "inference" },
+      target: { node: "bounded", port: "model" },
+      kind: "dependency",
+    });
     removeItem(doc, "gemini");
     expect(doc.edges).toHaveLength(0);
     expect(doc.nodes.map((n) => n.id)).toEqual(["bounded"]);
@@ -80,7 +94,12 @@ describe("helpers", () => {
 
   it("lays out deterministically by dependency rank", () => {
     const doc = stackWith("model.gemini@0.1.0", "agent.bounded@0.1.0");
-    doc.edges.push({ id: "e1", source: { node: "gemini", port: "inference" }, target: { node: "bounded", port: "model" }, kind: "dependency" });
+    doc.edges.push({
+      id: "e1",
+      source: { node: "gemini", port: "inference" },
+      target: { node: "bounded", port: "model" },
+      kind: "dependency",
+    });
     const a = autoLayout(doc);
     expect(a).toEqual(autoLayout(doc));
     expect(a.bounded!.x).toBeGreaterThan(a.gemini!.x);

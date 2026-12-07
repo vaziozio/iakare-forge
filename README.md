@@ -46,8 +46,10 @@ fictional sample documents from [`examples/docs`](examples/docs).</sub>
 - **Secrets by reference only** — the IR stores `secret://…` references; inline keys are rejected at the API boundary.
 - **Run a saved version (M2)** — paste your own API key once (encrypted, write-only), upload PDFs or text, ask questions:
   answers cite the retrieved passages (`[1]` → file and page), private documents are filtered per principal, and each
-  run shows its trace. Gemini, OpenAI, Anthropic or any OpenAI-compatible server; model IDs are picked from the
-  provider's own list, never guessed.
+  run shows its trace. Answers stream in as they are generated. Gemini, OpenAI, Anthropic or any OpenAI-compatible
+  server; model IDs come from the provider's own list or a documented default, never guessed.
+- **Local mode, no API key** — an optional Compose profile runs a local model server (Ollama) with small open models
+  (`qwen3:1.7b`, `all-minilm:22m`, Apache-2.0). The wizard fills them in and the whole flow runs on your machine.
 
 ![Editor with a wizard-generated support assistant](docs/media/editor.png)
 
@@ -60,7 +62,18 @@ docker compose --env-file .env -f infra/compose/docker-compose.yml up --build -d
 
 Open http://127.0.0.1:8080 and click **Try the demo** (or go straight to http://127.0.0.1:8080/#demo). Running the demo
 needs your own Gemini API key — steps in [getting-started](docs/getting-started.md#demo-in-five-minutes-needs-your-own-gemini-api-key).
-Local development without Docker: [docs/getting-started.md](docs/getting-started.md).
+
+**No API key? Run everything locally** (downloads ~3.2 GB for the model server image and ~1.5 GB of models, once; CPU is
+enough, answers take a few seconds):
+
+```bash
+# in .env:  IAKARE_LOCAL_MODEL_URL=http://ollama:11434/v1
+docker compose --env-file .env -f infra/compose/docker-compose.yml --profile local up --build -d --wait
+docker compose --env-file .env -f infra/compose/docker-compose.yml --profile local run --rm ollama-pull
+```
+
+Then **Try it locally — no API key** on the home page (or http://127.0.0.1:8080/#demo-local). Local development
+without Docker: [docs/getting-started.md](docs/getting-started.md).
 
 ## How it is built
 
@@ -92,10 +105,12 @@ All decisions: [docs/adr](docs/adr/README.md).
 
 ## Quality
 
-Lint (ruff, eslint), strict typing (mypy, tsc), 230+ Python tests (unit, provider contract fixtures, ACL against an
-in-memory and a real Qdrant, API end-to-end with test-only fake providers, migrations on SQLite and PostgreSQL),
-frontend tests, schema drift check, secret scanning (gitleaks) and dependency audits — see
-[.github/workflows/ci.yml](.github/workflows/ci.yml). CI runs on every push to `main`; detailed local results are recorded in [PROGRESS.md](PROGRESS.md).
+Lint (ruff, eslint, Prettier), strict typing (mypy, tsc), 250+ Python tests (unit, provider contract fixtures including
+streaming, ACL against an in-memory and a real Qdrant, API end-to-end with test-only fake providers, migrations on
+SQLite and PostgreSQL), frontend tests, schema drift check, secret scanning (gitleaks) and dependency audits — see
+[.github/workflows/ci.yml](.github/workflows/ci.yml). A **Playwright browser test of the whole flow on the local model
+profile** (wizard → saved version → upload → indexed → cited answer, real Ollama, no key) runs on demand, outside CI
+(see [docs/getting-started.md](docs/getting-started.md)). CI runs on every push to `main`; detailed local results are recorded in [PROGRESS.md](PROGRESS.md).
 
 ## Your keys, your data
 
@@ -119,7 +134,7 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 | M1 | Visual studio, import/export, subgraphs, diagnostics | done |
 | Demo | Guided wizard (deterministic) + simplified studio | done |
 | M2 | Model adapters, ingestion, vector search with ACL, answers with citations | done (experimental) |
-| M2.5 | Fully local mode, release hardening | next |
+| M2.5 | Fully local mode, browser tests, streaming, release hardening | in progress |
 | M3 | MCP tools, agent with tools, guardrails, LLM-assisted wizard | planned |
 | M4 | Traces, evaluation, CI quality gate, plan/apply | planned |
 | M5 | Login, roles, multi-tenant isolation | planned |
@@ -127,12 +142,13 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 **Next (M2.5 — make it easy and private to try)**
 - [x] Record a run against the live Gemini API and promote the verified adapter (`model.gemini`) to *implemented*.
 - [ ] Live runs for OpenAI, Anthropic and OpenAI-compatible endpoints before promoting them.
-- [ ] Fully local profile: an optional Compose service for a self-hosted model server (OpenAI-compatible chat and
-      embeddings) so the demo runs with **no API key and no data leaving the machine**. Versions and endpoints to be
-      verified before pinning.
-- [ ] Browser end-to-end test (Playwright): wizard → run panel → upload → ask, in CI against the local profile.
+- [x] Fully local profile: Ollama 0.40.21 in Compose (`--profile local`), OpenAI-compatible chat and embeddings, so the
+      demo runs with **no API key and no data leaving the machine**.
+- [x] Browser end-to-end test (Playwright): wizard → run panel → upload → ask, against the local profile (run on demand).
+- [x] Streaming answers (server-sent events) for Gemini, OpenAI and compatible servers.
 - [x] GIF of a cited answer; CI badge.
-- [ ] Re-chunk on reindex when the chunker settings change; streaming answers.
+- [ ] Re-chunk on reindex when the chunker settings change.
+- [ ] A hosted, read-only demo (needs login first, see M5).
 - [ ] Close the DNS-rebinding window for custom endpoints (pin the resolved address per request).
 
 **M3 — agents that act, safely**

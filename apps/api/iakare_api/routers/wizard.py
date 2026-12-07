@@ -4,14 +4,16 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
-from iakare_api.deps import get_registry
+from iakare_api.config import Settings
+from iakare_api.deps import get_registry, get_settings_dep
 from iakare_core.ir.models import StackSpec
-from iakare_core.planner.wizard import ExecutionSummary, Recommendation, WizardInput, recommend
+from iakare_core.planner.wizard import ExecutionSummary, LocalEndpoint, Recommendation, WizardInput, recommend
 from iakare_core.registry.loader import Registry
 from iakare_runtime.executor import NotRunnable, compile_ingestion, compile_serving
 
 router = APIRouter(prefix="/api/v1/wizard", tags=["wizard"])
 RegistryDep = Annotated[Registry, Depends(get_registry)]
+SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
 
 
 def execution_summary(stack: StackSpec, registry: Registry) -> ExecutionSummary:
@@ -32,9 +34,19 @@ def execution_summary(stack: StackSpec, registry: Registry) -> ExecutionSummary:
 
 
 @router.post("/recommendations")
-def recommendations(body: WizardInput, registry: RegistryDep) -> Recommendation:
+def recommendations(body: WizardInput, registry: RegistryDep, settings: SettingsDep) -> Recommendation:
     """Return validated candidate architectures for the answers. Deterministic, no LLM, nothing persisted."""
-    rec = recommend(body, registry)
+    local = (
+        LocalEndpoint(
+            baseUrl=settings.local_model_url,
+            chatModel=settings.local_chat_model,
+            embedModel=settings.local_embed_model,
+            embedMaxTokens=settings.local_embed_max_tokens,
+        )
+        if settings.local_model_url
+        else None
+    )
+    rec = recommend(body, registry, local)
     for c in rec.candidates:
         c.execution = execution_summary(StackSpec.model_validate(c.stack), registry)
     return rec

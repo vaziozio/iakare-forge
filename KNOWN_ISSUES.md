@@ -45,7 +45,7 @@ Status as of 2026-12-07 (M0, M1, M2).
 ## Technical debt
 - TypeScript IR types are hand-maintained (`apps/web/src/ir/types.ts`) — BACKLOG M1-D1.
 - Subgraph public ports / parameter bindings are not editable in the UI (YAML only) — M1-D2.
-- No Playwright E2E in CI yet; UI flows were verified manually in a browser (see PROGRESS.md) — M1-D5.
+- The Playwright flow (`npm run e2e`) is not a CI gate: it needs the local model profile (≈1.5 GB of models, CPU inference) and small models are not deterministic. Run it on demand — M1-D5.
 - No Idempotency-Key handling on POST endpoints — M1-D6.
 - Semantic hash does not inject schema defaults: `{}` and `{"x": <default>}` hash differently (ADR-0002).
 - `window.prompt`/`confirm` are used for revision message and new-stack name.
@@ -59,3 +59,10 @@ Status as of 2026-12-07 (M0, M1, M2).
 ## Environment notes
 - Local Node 24.11 is below jsdom 31's engine range; web tests run in the Node environment (pure logic), so jsdom is not used.
 - `typescript` pinned to 6.0.3 (typescript-eslint 8.74 does not support TS 7 yet).
+- **Small local models make mistakes.** The local profile uses a 1.7B-parameter model so it runs on a laptop CPU. On the
+  four sample questions it answered all correctly with thinking on (4–13 s each) and three of four with
+  `reasoningEffort: none` (~1 s); larger models need more memory. Citations are checked: a citation to a passage that was
+  not retrieved is reported as invalid, never shown as a source.
+- **No login yet (M5).** Anyone who can reach the web port can use the stored keys and documents. Keep the ports bound to
+  127.0.0.1 (the Compose default); a hosted demo waits for authentication.
+- **Streaming falls back to one chunk** for Anthropic (no streaming adapter yet); the answer is complete either way.

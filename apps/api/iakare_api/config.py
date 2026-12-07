@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     worker_enabled: bool = True
     worker_poll_seconds: float = 1.0
     job_lease_seconds: int = 600
+    # Local mode (optional): an OpenAI-compatible model server on this machine, e.g. Ollama. No key, no egress.
+    local_model_url: str | None = None  # e.g. http://127.0.0.1:11434/v1
+    local_chat_model: str = "qwen3:1.7b"
+    local_embed_model: str = "all-minilm:22m"
+    local_embed_max_tokens: int | None = 256  # all-minilm:22m context per `ollama show` (Ollama 0.40.21)
 
 
 @lru_cache(maxsize=1)

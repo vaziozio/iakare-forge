@@ -37,6 +37,15 @@ class CandidateSummary(BaseModel):
     pendingNodes: list[str]
 
 
+class LocalEndpoint(BaseModel):
+    """A self-hosted OpenAI-compatible server configured by the operator of this installation (not a catalog)."""
+
+    baseUrl: str
+    chatModel: str
+    embedModel: str
+    embedMaxTokens: int | None = None  # input window of the embedding model; chunks are sized to fit it
+
+
 class ExecutionSummary(BaseModel):
     """Filled by the API from the runtime compiler; the core planner does not know about adapters."""
 
@@ -102,16 +111,19 @@ class _Builder:
         )
 
 
-def _model(b: _Builder, inp: WizardInput, id_: str, row: float, col: float, label: str) -> None:
+def _model(b: _Builder, inp: WizardInput, id_: str, row: float, col: float, label: str, local: LocalEndpoint | None = None) -> None:
     ref = _MODEL_REF[inp.modelProvider]
     if inp.modelProvider == "self_hosted":
-        b.node(id_, ref, col, row, label, mode="existing", modelId=None, baseUrl=None)
+        # Thinking stays on: on the sample questions it was slower but more accurate than reasoningEffort "none".
+        local_cfg = {"modelId": local.chatModel, "baseUrl": local.baseUrl} if local else {}
+        b.node(id_, ref, col, row, label, mode="existing", **({"modelId": None, "baseUrl": None} | local_cfg))
     else:
         b.node(id_, ref, col, row, label, mode="existing", modelId=None)
         b.creds(id_, api=f"secret://app/{inp.modelProvider}-api-key")
 
 
-def build_stack(inp: WizardInput, tier: Tier) -> tuple[StackSpec, dict[str, list[str]], bool]:
+def build_stack(inp: WizardInput, tier: Tier, local: LocalEndpoint | None = None) -> tuple[StackSpec, dict[str, list[str]], bool]:
+    local = local if inp.modelProvider == "self_hosted" else None
     b = _Builder()
     notes: dict[str, list[str]] = {"rationale": [], "tradeoffs": [], "assumptions": [], "unknowns": []}
     rag = inp.useCase in ("docs_qa", "support_agent")
@@ -148,7 +160,7 @@ def build_stack(inp: WizardInput, tier: Tier) -> tuple[StackSpec, dict[str, list
         b.edge("agent", "answer", "response", "answer")
 
     # Agent dependencies (row 3).
-    _model(b, inp, "model", 3, 1.5, "Language model")
+    _model(b, inp, "model", 3, 1.5, "Language model", local)
     b.edge("model", "inference", "agent", "model", "dependency")
     b.node("memory", "memory.session@0.1.0", 2.5, 3, "Chat memory", ttlSeconds=3600)
     b.edge("memory", "store", "agent", "memory", "dependency")
@@ -167,11 +179,18 @@ def build_stack(inp: WizardInput, tier: Tier) -> tuple[StackSpec, dict[str, list
     if rag:
         b.node("upload", "source.upload@0.1.0", 0, 0, "Document upload", allowedMimeTypes=["application/pdf", "text/plain"])
         b.node("parser", "parser.pdf-text@0.1.0", 1, 0, "Read PDF / text")
-        b.node("chunk", "chunker.recursive@0.1.0", 2, 0, "Split into chunks", chunkSize=512, overlap=64)
+        chunk_size, overlap = 512, 64
+        if local and local.embedMaxTokens:
+            # Keep every chunk inside the embedding window (approximate tokens), or its tail is silently dropped.
+            chunk_size = max(64, min(chunk_size, int(local.embedMaxTokens * 0.8)))
+            overlap = min(overlap, chunk_size // 6)
+        b.node("chunk", "chunker.recursive@0.1.0", 2, 0, "Split into chunks", chunkSize=chunk_size, overlap=overlap)
         b.node("ingest", "ingestion.indexer@0.1.0", 3, 0, "Index documents")
         embed_provider = _EMBED_PROVIDER[inp.modelProvider]
         # Anthropic offers no embedding API: leave the provider unset (pending) instead of guessing one.
         embed_cfg: dict[str, Any] = {"modelId": None} | ({"provider": embed_provider} if embed_provider else {})
+        if local:
+            embed_cfg |= {"modelId": local.embedModel, "baseUrl": local.baseUrl}
         b.node("embed", "embedding.provider@0.1.0", 2, 1, "Embeddings", mode="existing", **embed_cfg)
         if inp.modelProvider != "self_hosted" and embed_provider:
             b.creds("embed", api=f"secret://app/{inp.modelProvider}-api-key")
@@ -242,12 +261,21 @@ def build_stack(inp: WizardInput, tier: Tier) -> tuple[StackSpec, dict[str, list
         notes["tradeoffs"].append(f"Prompts{' and document chunks' if rag else ''} are sent to an external provider ({inp.modelProvider}).")
         if inp.dataSensitivity == "confidential":
             notes["tradeoffs"].append("Confidential data leaves your network: consider a self-hosted model.")
+    elif local:
+        notes["assumptions"].append(
+            f"Uses the local model server configured for this installation ({local.chatModel}, {local.embedModel}): "
+            "no API key; documents and questions stay on this machine."
+        )
     else:
         notes["unknowns"].append("Self-hosted endpoint URL and its supported features (probed, not assumed).")
     if inp.dataSensitivity == "confidential":
         policies.append({"id": "redact", "rule": "redact_payloads"})
 
-    notes["unknowns"].append("Model identifiers are left unset: confirm them against the provider (never guessed).")
+    if not local:
+        notes["unknowns"].append(
+            "Model identifiers are left unset: where the provider has a documented default it is used (and shown); "
+            "otherwise pick one from the provider's model list."
+        )
     notes["assumptions"].append(f"Data sensitivity declared as '{inp.dataSensitivity}'.")
     if inp.expectedDailyUsers is not None:
         notes["assumptions"].append(f"About {inp.expectedDailyUsers} daily users (recorded; capacity is not estimated yet).")
@@ -281,10 +309,10 @@ _TITLES: dict[Tier, tuple[str, str]] = {
 _PREFERRED: dict[str, Tier] = {"cost": "lean", "balanced": "balanced", "quality": "robust"}
 
 
-def recommend(inp: WizardInput, registry: Registry) -> Recommendation:
+def recommend(inp: WizardInput, registry: Registry, local: LocalEndpoint | None = None) -> Recommendation:
     candidates: list[Candidate] = []
     for tier in ("lean", "balanced", "robust"):
-        stack, notes, external = build_stack(inp, tier)
+        stack, notes, external = build_stack(inp, tier, local)
         report = validate_stack(stack, registry)
         if report.counts["blocker"]:
             continue  # never offer a structurally invalid candidate

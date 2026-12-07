@@ -24,6 +24,7 @@ from iakare_runtime.executor import (
     IngestionPlan,
     InvokeResult,
     NotRunnable,
+    OnDelta,
     ServingPlan,
     Tracer,
     compile_ingestion,
@@ -138,6 +139,20 @@ def status(session: Session, stack: Stack, registry: Registry, deps: RuntimeDeps
     return out
 
 
+def preflight(session: Session, stack: Stack, registry: Registry, revision: int | None) -> tuple[StackRevision, ServingPlan]:
+    """Resolve the revision and compile it; raises a 409 problem before anything executes."""
+    number = revision or stack.latest_revision
+    row = session.scalar(select(StackRevision).where(StackRevision.stack_id == stack.id, StackRevision.revision == number))
+    if row is None:
+        raise ProblemError(
+            409, "No revision to run", "Save a revision of the design first; drafts are never executed.", extra={"reasons": []}
+        )
+    try:
+        return row, compile_serving(knowledge.revision_spec(row), registry)
+    except NotRunnable as exc:
+        raise ProblemError(409, "This revision cannot run yet", str(exc)[:500], extra={"reasons": exc.reasons}) from exc
+
+
 async def run(
     session: Session,
     stack: Stack,
@@ -148,17 +163,9 @@ async def run(
     revision: int | None,
     session_id: str | None,
     principal: str,
+    on_delta: OnDelta | None = None,
 ) -> tuple[Run, InvokeResult]:
-    number = revision or stack.latest_revision
-    row = session.scalar(select(StackRevision).where(StackRevision.stack_id == stack.id, StackRevision.revision == number))
-    if row is None:
-        raise ProblemError(
-            409, "No revision to run", "Save a revision of the design first; drafts are never executed.", extra={"reasons": []}
-        )
-    try:
-        plan = compile_serving(knowledge.revision_spec(row), registry)
-    except NotRunnable as exc:
-        raise ProblemError(409, "This revision cannot run yet", str(exc)[:500], extra={"reasons": exc.reasons}) from exc
+    row, plan = preflight(session, stack, registry, revision)
 
     tracer = Tracer()
     started = time.perf_counter()
@@ -181,6 +188,7 @@ async def run(
             knowledge=knowledge.DbKnowledge(session, stack),
             memory=knowledge.DbMemory(session, stack) if plan.memory else None,
             tracer=tracer,
+            on_delta=on_delta,
         )
     except RuntimeFailure as exc:
         run_row.status, run_row.error_code = "failed", exc.code.value

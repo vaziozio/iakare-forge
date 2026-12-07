@@ -11,6 +11,21 @@ docker compose --env-file .env -f infra/compose/docker-compose.yml up --build -d
 - Stop: `docker compose --env-file .env -f infra/compose/docker-compose.yml down` (add `-v` to delete the database and
   Qdrant volumes).
 
+### Local models (no API key)
+Add `IAKARE_LOCAL_MODEL_URL=http://ollama:11434/v1` to `.env`, then:
+```bash
+docker compose --env-file .env -f infra/compose/docker-compose.yml --profile local up --build -d --wait
+docker compose --env-file .env -f infra/compose/docker-compose.yml --profile local run --rm ollama-pull   # once
+```
+- Model server: Ollama 0.40.21 (MIT). Models: `qwen3:1.7b` (chat) and `all-minilm:22m` (embeddings, 384 dimensions,
+  256-token window), both Apache-2.0 per `ollama show --license`. Override with `IAKARE_LOCAL_CHAT_MODEL` /
+  `IAKARE_LOCAL_EMBED_MODEL` (and `IAKARE_LOCAL_EMBED_MAX_TOKENS` for the embedding window).
+- If port 11434 is taken (an Ollama already installed), set `IAKARE_OLLAMA_PORT=11435`. You can also point
+  `IAKARE_LOCAL_MODEL_URL` at an Ollama you already run (outside Docker: `http://host.docker.internal:11434/v1`).
+- Home → **Try it locally — no API key** (or `#demo-local`). The Lean design runs with no credential at all.
+- On CPU the chat model thinks before answering (a few seconds). Setting `reasoningEffort: none` on the *Language model*
+  box answers in about a second but was less accurate on the sample questions.
+
 ## Option B — local processes (SQLite)
 Requires Python ≥ 3.12 and Node ≥ 22.12.
 ```bash
@@ -32,8 +47,9 @@ pytest --cov                                              # SQLite
 IAKARE_TEST_DATABASE_URL=postgresql+psycopg://user:pass@host:5432/db pytest tests/integration
 IAKARE_TEST_QDRANT_URL=http://127.0.0.1:6333 pytest -m qdrant          # real Qdrant server
 IAKARE_LIVE_TESTS=1 IAKARE_LIVE_GEMINI_API_KEY=... pytest -m live       # opt-in, calls Gemini (costs tokens)
+cd apps/web && npx playwright install chromium && IAKARE_E2E_URL=http://127.0.0.1:8080 npm run e2e   # stack with --profile local
 python -m iakare_core.schema_export packages/schemas    # regenerate JSON Schemas
-cd apps/web && npm run lint && npm run typecheck && npm test && npm run build
+cd apps/web && npm run lint && npm run format:check && npm run typecheck && npm test && npm run build
 ```
 
 ## CLI

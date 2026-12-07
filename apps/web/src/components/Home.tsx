@@ -1,22 +1,36 @@
-import type { StackSummary } from "../api/client";
+import { useEffect, useState } from "react";
+import { api, type LocalModels, type StackSummary } from "../api/client";
 
 export function Home(props: {
   stacks: StackSummary[];
   onWizard: () => void;
   onDemo: () => void;
+  onLocalDemo: () => void;
   onBlank: () => void;
   onImport: (file: File) => void;
   onOpen: (id: string) => void;
 }) {
+  const [local, setLocal] = useState<LocalModels | null>(null);
+  useEffect(() => {
+    api.localModels().then(setLocal, () => setLocal({ configured: false }));
+  }, []);
+  const localReady = Boolean(local?.configured && local.reachable && !local.missing?.length);
+  let localHint = "Checking for a local model server…";
+  if (local && !local.configured) localHint = "Off. Start the stack with --profile local (see Getting started) to run with no API key.";
+  else if (local && !local.reachable) localHint = "Configured, but the model server is not reachable yet.";
+  else if (local?.missing?.length) localHint = `Model server is up; still downloading: ${local.missing.join(", ")}.`;
+  else if (localReady)
+    localHint = `Runs on this machine with ${local?.chatModel} and ${local?.embedModel}. No API key, nothing leaves your computer.`;
+
   return (
     <div className="home">
       <section className="hero">
         <div className="home-brand">◆ Iakare Forge</div>
         <h1>Design an AI application, visually.</h1>
         <p className="muted">
-          Answer three questions and get validated architectures you can edit on a canvas, export as YAML and version. Then run
-          the saved version: upload documents, add your own API key and ask questions with cited answers. Infrastructure is not
-          provisioned in this version.
+          Answer three questions and get validated architectures you can edit on a canvas, export as YAML and version. Then run the saved
+          version: upload documents, add your own API key and ask questions with cited answers. Infrastructure is not provisioned in this
+          version.
         </p>
       </section>
 
@@ -24,7 +38,14 @@ export function Home(props: {
         <button className="start-card featured" onClick={props.onDemo}>
           <span className="choice-icon">▶</span>
           <strong>Try the demo</strong>
-          <span className="muted">A policy assistant that answers from your documents with citations. Upload a PDF, add a Gemini key, ask.</span>
+          <span className="muted">
+            A policy assistant that answers from your documents with citations. Upload a PDF, add a Gemini key, ask.
+          </span>
+        </button>
+        <button className="start-card" onClick={props.onLocalDemo} disabled={!localReady} title={localHint}>
+          <span className="choice-icon">⌂</span>
+          <strong>Try it locally — no API key</strong>
+          <span className="muted">{localHint}</span>
         </button>
         <button className="start-card" onClick={props.onWizard}>
           <span className="choice-icon">✨</span>

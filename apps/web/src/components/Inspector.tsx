@@ -1,6 +1,15 @@
 import { useMemo, useState } from "react";
 import { api, type DiscoveredModel } from "../api/client";
-import { activeFallbacks, compatibleComponents, connectedPorts, getContainer, itemPorts, positionOf, qualify, SECRET_REF } from "../ir/graph";
+import {
+  activeFallbacks,
+  compatibleComponents,
+  connectedPorts,
+  getContainer,
+  itemPorts,
+  positionOf,
+  qualify,
+  SECRET_REF,
+} from "../ir/graph";
 import { KNOWN_POLICY_RULES, type ComponentManifest, type Diagnostic, type IRNode, type SubgraphInstance } from "../ir/types";
 import { editorStore, useEditor } from "../store";
 import { SchemaForm } from "./SchemaForm";
@@ -102,7 +111,10 @@ function NodeInspector({ node, manifest }: { node: IRNode; manifest?: ComponentM
       <div className="status-box">
         <span className={`badge ${manifest.status}`}>{manifest.status}</span>
         {!manifest.executable && (
-          <span className="muted"> Not executable: no runtime adapter{manifest.targetMilestone ? ` yet (target ${manifest.targetMilestone})` : ""}.</span>
+          <span className="muted">
+            {" "}
+            Not executable: no runtime adapter{manifest.targetMilestone ? ` yet (target ${manifest.targetMilestone})` : ""}.
+          </span>
         )}
       </div>
 
@@ -114,7 +126,11 @@ function NodeInspector({ node, manifest }: { node: IRNode; manifest?: ComponentM
         </div>
         <div className="field">
           <label htmlFor="node-mode">Deployment mode</label>
-          <select id="node-mode" value={node.deploymentMode} onChange={(e) => update((n) => (n.deploymentMode = e.target.value as IRNode["deploymentMode"]))}>
+          <select
+            id="node-mode"
+            value={node.deploymentMode}
+            onChange={(e) => update((n) => (n.deploymentMode = e.target.value as IRNode["deploymentMode"]))}
+          >
             {manifest.deploymentModes.map((m) => (
               <option key={m}>{m}</option>
             ))}
@@ -197,7 +213,8 @@ function NodeInspector({ node, manifest }: { node: IRNode; manifest?: ComponentM
             const c = getContainer(doc, path);
             const pos = c ? positionOf(c, node.id, {}) : { x: 0, y: 0 };
             const id = st.addComponent(node.componentRef, { x: pos.x + 40, y: pos.y + 40 });
-            if (id) st.updateNode(id, (n) => Object.assign(n, { config: structuredClone(node.config), deploymentMode: node.deploymentMode }));
+            if (id)
+              st.updateNode(id, (n) => Object.assign(n, { config: structuredClone(node.config), deploymentMode: node.deploymentMode }));
           }}
         >
           Duplicate
@@ -211,7 +228,17 @@ function NodeInspector({ node, manifest }: { node: IRNode; manifest?: ComponentM
   );
 }
 
-function CredentialField({ name, value, required, onChange }: { name: string; value: string; required: boolean; onChange: (v: string) => void }) {
+function CredentialField({
+  name,
+  value,
+  required,
+  onChange,
+}: {
+  name: string;
+  value: string;
+  required: boolean;
+  onChange: (v: string) => void;
+}) {
   const [draft, setDraft] = useState(value);
   const valid = draft === "" || SECRET_REF.test(draft);
   return (
@@ -246,7 +273,9 @@ function Suggestions({ itemId }: { itemId: string }) {
   const container = getContainer(doc, path);
   if (!container) return null;
   const used = connectedPorts(container, itemId);
-  const open = itemPorts(container, itemId, registry).filter((p) => !used.has(p.id) && p.resolved && (p.direction === "input" || p.kind !== "telemetry"));
+  const open = itemPorts(container, itemId, registry).filter(
+    (p) => !used.has(p.id) && p.resolved && (p.direction === "input" || p.kind !== "telemetry"),
+  );
   if (!open.length) return null;
   return (
     <>
@@ -407,11 +436,19 @@ function StackInspector() {
       <div className="form">
         <div className="field">
           <label htmlFor="stack-name">Name</label>
-          <input id="stack-name" value={doc.metadata.name} onChange={(e) => edit((d) => void (d.metadata.name = e.target.value || "untitled"))} />
+          <input
+            id="stack-name"
+            value={doc.metadata.name}
+            onChange={(e) => edit((d) => void (d.metadata.name = e.target.value || "untitled"))}
+          />
         </div>
         <div className="field">
           <label htmlFor="stack-env">Environment</label>
-          <input id="stack-env" value={doc.metadata.environment} onChange={(e) => edit((d) => void (d.metadata.environment = e.target.value || "development"))} />
+          <input
+            id="stack-env"
+            value={doc.metadata.environment}
+            onChange={(e) => edit((d) => void (d.metadata.environment = e.target.value || "development"))}
+          />
         </div>
         <div className="field">
           <label htmlFor="stack-desc">Description</label>
@@ -428,7 +465,11 @@ function StackInspector() {
         {doc.policies.map((p) => (
           <li key={p.id}>
             <code>{p.rule}</code>{" "}
-            <button className="link" onClick={() => edit((d) => void (d.policies = d.policies.filter((x) => x.id !== p.id)))} aria-label={`Remove policy ${p.id}`}>
+            <button
+              className="link"
+              onClick={() => edit((d) => void (d.policies = d.policies.filter((x) => x.id !== p.id)))}
+              aria-label={`Remove policy ${p.id}`}
+            >
               remove
             </button>
           </li>
@@ -522,7 +563,9 @@ function ModelPicker({ node, onPick }: { node: IRNode; onPick: (id: string) => v
             if (e.target.value) onPick(e.target.value);
           }}
         >
-          <option value="">{models.length} models reported by {provider} — choose…</option>
+          <option value="">
+            {models.length} models reported by {provider} — choose…
+          </option>
           {models.map((m) => (
             <option key={m.id} value={m.id}>
               {m.id}

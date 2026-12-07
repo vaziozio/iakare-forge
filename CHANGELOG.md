@@ -5,6 +5,21 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased] — M2: first runtime slice
 
 ### Added
+- Local mode (no API key): Compose profile `local` with Ollama 0.40.21 and a one-shot model pull; settings
+  `IAKARE_LOCAL_*`; `GET /api/v1/local-models` (probe, missing models); the wizard fills the configured server for
+  self-hosted designs (chunks sized to the embedding window); Home card **Try it locally** and `#demo-local`.
+  The SSRF allowlist gains only the configured local port. `embedding.provider` accepts `baseUrl`;
+  `model.openai-compatible` accepts `reasoningEffort`.
+- Streaming answers: `POST /runtime/v1/apps/{id}/invoke/stream` (server-sent events: `delta`, then `done` or `error`);
+  Gemini (SDK stream), OpenAI and compatible servers (usage via `stream_options`, retried without it if rejected);
+  the Run panel shows text as it is generated; nginx no longer buffers `/runtime/`.
+- Playwright 1.65.2 browser test of the full local flow against the Compose local profile (`npm run e2e`, on demand; not a CI gate).
+- Prettier 3.10.2 pinned and configured (140 columns) with `format:check` in CI.
+
+### Fixed
+- The save toast covered the Run panel's Ask button; toasts are now centered over the canvas.
+
+### Added (earlier in this cycle)
 - First live run against the Gemini API recorded in PROGRESS.md; `model.gemini` promoted to *implemented*. Demo GIF and
   fictional sample documents (`examples/docs`).
 - Documented model defaults: an empty `modelId` on Gemini (chat `gemini-3.5-flash-lite`, embeddings

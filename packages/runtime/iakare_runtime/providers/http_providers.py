@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json as jsonlib
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
@@ -52,6 +54,40 @@ class _HttpProvider:
         body["_request_id"] = request_id
         return body
 
+    async def _sse(self, path: str, *, timeout_s: float, json: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
+        """POST and yield the JSON object of each server-sent `data:` line until `[DONE]` or the end of the stream."""
+        received = 0
+        try:
+            async with (
+                httpx.AsyncClient(transport=self._transport, timeout=timeout_s, follow_redirects=False) as client,
+                client.stream("POST", f"{self._base}{path}", headers=self._headers(), json=json) as resp,
+            ):
+                if resp.status_code >= 300:
+                    raise from_http_status(resp.status_code, self.name, resp.headers.get("x-request-id"))
+                async for line in resp.aiter_lines():
+                    received += len(line)
+                    if received > MAX_RESPONSE_BYTES:
+                        raise RuntimeFailure(ErrorCode.internal, f"{self.name}: response too large")
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        return
+                    try:
+                        event = jsonlib.loads(data)
+                    except ValueError:
+                        raise RuntimeFailure(ErrorCode.internal, f"{self.name}: malformed stream event") from None
+                    if isinstance(event, dict):
+                        yield event
+        except httpx.TimeoutException:
+            raise RuntimeFailure(ErrorCode.timeout, f"{self.name}: request timed out") from None
+        except httpx.TransportError:
+            raise RuntimeFailure(ErrorCode.unavailable, f"{self.name}: network error") from None
+
+
+class _RejectedOption(Exception):
+    """A compatible server rejected stream_options (400/422)."""
+
 
 def _malformed(name: str) -> RuntimeFailure:
     return RuntimeFailure(ErrorCode.internal, f"{name}: malformed response")
@@ -66,13 +102,50 @@ class OpenAIProvider(_HttpProvider):
         self.compatible = compatible
         self.name = "openai-compatible" if compatible else "openai"
 
-    async def generate(self, request: ChatRequest) -> Completion:
+    def _chat_payload(self, request: ChatRequest) -> dict[str, Any]:
         messages = [{"role": "system", "content": request.system}] + [{"role": m.role, "content": m.content} for m in request.messages]
         payload: dict[str, Any] = {"model": request.model, "messages": messages}
         if request.max_output_tokens:
             payload["max_tokens" if self.compatible else "max_completion_tokens"] = request.max_output_tokens
         if request.temperature is not None:
             payload["temperature"] = request.temperature
+        if request.reasoning_effort:
+            payload["reasoning_effort"] = request.reasoning_effort
+        return payload
+
+    async def generate_stream(self, request: ChatRequest) -> AsyncIterator[str | Completion]:
+        # Usage arrives in the last chunk with stream_options (OpenAI; also Ollama, checked live). A compatible server
+        # that rejects the option is retried once without it, before any text has been produced.
+        payload = self._chat_payload(request) | {"stream": True, "stream_options": {"include_usage": True}}
+        try:
+            async for item in self._stream_chat(request, payload):
+                yield item
+        except _RejectedOption:
+            payload.pop("stream_options")
+            async for item in self._stream_chat(request, payload):
+                yield item
+
+    async def _stream_chat(self, request: ChatRequest, payload: dict[str, Any]) -> AsyncIterator[str | Completion]:
+        parts: list[str] = []
+        usage: dict[str, Any] = {}
+        request_id: str | None = None
+        try:
+            async for event in self._sse("/chat/completions", timeout_s=request.timeout_s, json=payload):
+                request_id = request_id or event.get("id")
+                usage = event.get("usage") or usage
+                for choice in event.get("choices") or []:
+                    delta = (choice.get("delta") or {}).get("content")
+                    if isinstance(delta, str) and delta:
+                        parts.append(delta)
+                        yield delta
+        except RuntimeFailure as exc:
+            if self.compatible and not parts and "stream_options" in payload and exc.code == ErrorCode.invalid_input:
+                raise _RejectedOption from None
+            raise
+        yield Completion("".join(parts), request.model, usage.get("prompt_tokens"), usage.get("completion_tokens"), request_id)
+
+    async def generate(self, request: ChatRequest) -> Completion:
+        payload = self._chat_payload(request)
         body = await self._request("POST", "/chat/completions", timeout_s=request.timeout_s, json=payload)
         try:
             text = body["choices"][0]["message"]["content"]

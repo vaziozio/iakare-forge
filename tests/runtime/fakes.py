@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
+from collections.abc import AsyncIterator
 from typing import Any
 
 from iakare_core.ir.models import StackSpec
@@ -46,6 +47,16 @@ class FakeProvider:
 
     async def list_models(self, *, timeout_s: float) -> list[ModelInfo]:
         return [ModelInfo("fake-chat", "Fake chat", ["generate"]), ModelInfo("fake-embed", None, ["embed"])]
+
+
+class StreamingFake(FakeProvider):
+    """TEST-ONLY: the same answers, delivered word by word through the streaming capability."""
+
+    async def generate_stream(self, request: ChatRequest) -> AsyncIterator[str | Completion]:
+        full = await self.generate(request)
+        for i, word in enumerate(full.text.split(" ")):
+            yield word if i == 0 else " " + word
+        yield full
 
 
 def runnable_stack(use_case: str = "docs_qa", memory: bool = False) -> StackSpec:

@@ -7,6 +7,7 @@ visibility change, delete, reindex with alias swap, run metadata without payload
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 
 import pytest
@@ -18,7 +19,7 @@ from iakare_api.config import Settings
 from iakare_api.main import create_app
 from iakare_api.runtime.worker import Worker
 from iakare_runtime.vector import QdrantIndex
-from tests.runtime.fakes import FakeProvider, stack_document
+from tests.runtime.fakes import FakeProvider, StreamingFake, stack_document
 from tests.runtime.pdfgen import make_pdf
 
 KEY_REF = "secret://app/gemini-api-key"
@@ -308,3 +309,46 @@ def test_empty_model_ids_run_with_announced_defaults(rt):
     assert r.status_code == 200, r.text
     assert r.json()["model"] == defaults["model"]  # no documents yet: answered without evidence, model recorded
     assert any(run["model"] == defaults["model"] for run in client.get(f"/api/v1/stacks/{sid}/runs").json()["items"])
+
+
+def _events(text: str) -> list[tuple[str, dict[str, Any]]]:
+    out = []
+    for block in text.strip().split("\n\n"):
+        lines = dict(line.split(": ", 1) for line in block.splitlines())
+        out.append((lines["event"], json.loads(lines["data"])))
+    return out
+
+
+@pytest.mark.parametrize("streaming", [True, False])
+def test_invoke_stream_sends_deltas_then_the_full_result(rt, streaming):
+    client, *_rest, process = rt
+    if streaming:
+        client.app.state.runtime.provider_factory = lambda kind, config, refs, secrets: StreamingFake()  # type: ignore[attr-defined]
+    sid = _stack(client)
+    client.put("/api/v1/secrets", json={"ref": KEY_REF, "value": SECRET_VALUE})
+    assert _upload(client, sid, "policy.txt", b"Hotel nights are capped at 180 EUR per night.").status_code == 201
+    process()
+    r = client.post(f"/runtime/v1/apps/{sid}/invoke/stream", json={"question": "hotel cap?"}, headers={"X-Iakare-Principal": "alice"})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
+    events = _events(r.text)
+    deltas = [d["text"] for kind, d in events if kind == "delta"]
+    kind, done = events[-1]
+    assert kind == "done" and "".join(deltas) == done["answer"] == "Per the documents: see [1]."
+    assert len(deltas) == (5 if streaming else 1)
+    assert done["citations"][0]["filename"] == "policy.txt"
+    span = next(s for s in done["spans"] if s["name"] == "model.generate")
+    assert span["attributes"]["streamed"] is streaming
+    runs = client.get(f"/api/v1/stacks/{sid}/runs").json()["items"]
+    assert runs[0]["id"] == done["runId"] and runs[0]["status"] == "succeeded"
+
+
+def test_invoke_stream_errors(rt):
+    client, *_ = rt
+    assert client.post("/runtime/v1/apps/nope/invoke/stream", json={"question": "x"}).status_code == 404
+    project = client.post("/api/v1/projects", json={"name": "s"}).json()
+    sid = client.post("/api/v1/stacks", json={"projectId": project["id"], "document": stack_document()}).json()["id"]
+    assert client.post(f"/runtime/v1/apps/{sid}/invoke/stream", json={"question": "x"}).status_code == 409  # no revision
+    client.post(f"/api/v1/stacks/{sid}/revisions", json={})
+    r = client.post(f"/runtime/v1/apps/{sid}/invoke/stream", json={"question": "x"})  # key missing: error event
+    kind, problem = _events(r.text)[-1]
+    assert kind == "error" and problem["status"] in (424, 503) and SECRET_VALUE not in r.text

@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
+import logging
 import re
 import uuid
+from collections.abc import AsyncIterator
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -17,10 +22,12 @@ from iakare_api.errors import ProblemError
 from iakare_api.models import Document, Job, Run
 from iakare_api.runtime import knowledge, serving
 from iakare_api.runtime.deps import RuntimeDeps, get_runtime
+from iakare_api.runtime.local_models import local_info
 from iakare_api.runtime.secret_store import delete_secret, list_refs, make_lookup, put_secret
 from iakare_api.services import audit, get_stack
 from iakare_core.registry.loader import Registry
 from iakare_runtime.errors import RuntimeFailure
+from iakare_runtime.executor import InvokeResult
 from iakare_runtime.ingest.sniff import sniff
 from iakare_runtime.secrets import validate_ref
 
@@ -29,6 +36,7 @@ SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
 RegistryDep = Annotated[Registry, Depends(get_registry)]
 RuntimeDep = Annotated[RuntimeDeps, Depends(get_runtime)]
 
+log = logging.getLogger("iakare.runtime")
 _PRINCIPAL = re.compile(r"^[A-Za-z0-9._@-]{1,120}$")
 
 
@@ -124,6 +132,12 @@ async def discover_models(body: DiscoverIn, session: SessionDep, settings: Setti
         if body.purpose is None or not m.purposes or body.purpose in m.purposes or "unknown" in m.purposes
     ]
     return {"provider": body.provider, "items": items, "source": "provider API"}
+
+
+@api.get("/local-models")
+async def local_models(settings: SettingsDep, deps: RuntimeDep) -> dict[str, Any]:
+    """Whether a local model server is configured and reachable (probe), and which configured models are missing."""
+    return await local_info(settings, deps)
 
 
 # ---------------------------------------------------------------- readiness + knowledge
@@ -299,6 +313,22 @@ class InvokeIn(BaseModel):
     sessionId: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
 
 
+def _invoke_body(run_row: Run, result: InvokeResult, principal: str) -> dict[str, Any]:
+    return {
+        "runId": run_row.id,
+        "revision": run_row.revision,
+        "answer": result.answer,
+        "citations": result.citations,
+        "invalidCitations": result.invalid_citations,
+        "noEvidence": result.no_evidence,
+        "model": result.model,
+        "usage": {"inputTokens": result.input_tokens, "outputTokens": result.output_tokens, "source": "provider-reported"},
+        "latencyMs": run_row.latency_ms,
+        "spans": run_row.spans,
+        "principal": principal,
+    }
+
+
 @runtime.post("/apps/{stack_id}/invoke")
 async def invoke_app(
     stack_id: str,
@@ -313,19 +343,75 @@ async def invoke_app(
     run_row, result = await serving.run(
         session, stack, registry, deps, question=body.question, revision=body.revision, session_id=body.sessionId, principal=principal
     )
-    return {
-        "runId": run_row.id,
-        "revision": run_row.revision,
-        "answer": result.answer,
-        "citations": result.citations,
-        "invalidCitations": result.invalid_citations,
-        "noEvidence": result.no_evidence,
-        "model": result.model,
-        "usage": {"inputTokens": result.input_tokens, "outputTokens": result.output_tokens, "source": "provider-reported"},
-        "latencyMs": run_row.latency_ms,
-        "spans": run_row.spans,
-        "principal": principal,
-    }
+    return _invoke_body(run_row, result, principal)
+
+
+def _sse(event: str, data: dict[str, Any]) -> str:
+    payload = json.dumps(data, separators=(",", ":"))
+    return f"event: {event}\ndata: {payload}\n\n"
+
+
+@runtime.post("/apps/{stack_id}/invoke/stream")
+async def invoke_app_stream(
+    stack_id: str,
+    body: InvokeIn,
+    request: Request,
+    session: SessionDep,
+    settings: SettingsDep,
+    registry: RegistryDep,
+    deps: RuntimeDep,
+    principal: PrincipalDep,
+) -> StreamingResponse:
+    """Same as invoke, as server-sent events: `delta` {text}*, then `done` (the invoke body) or `error` (a problem)."""
+    stack = get_stack(session, settings.tenant_id, stack_id)
+    serving.preflight(session, stack, registry, body.revision)  # 404/409 as plain problems, before the stream opens
+    stack_pk = stack.id
+    db = request.app.state.db
+    queue: asyncio.Queue[tuple[str, dict[str, Any] | None]] = asyncio.Queue()
+
+    async def produce() -> None:
+        try:
+            # The request-scoped session is closed once the response starts: the stream uses its own.
+            with db.session_factory() as s:
+                current = get_stack(s, settings.tenant_id, stack_pk)
+
+                async def on_delta(text: str) -> None:
+                    await queue.put(("delta", {"text": text}))
+
+                run_row, result = await serving.run(
+                    s,
+                    current,
+                    registry,
+                    deps,
+                    question=body.question,
+                    revision=body.revision,
+                    session_id=body.sessionId,
+                    principal=principal,
+                    on_delta=on_delta,
+                )
+                await queue.put(("done", _invoke_body(run_row, result, principal)))
+        except ProblemError as exc:
+            await queue.put(("error", {"type": exc.type, "title": exc.title, "status": exc.status, "detail": exc.detail, **exc.extra}))
+        except Exception:
+            log.exception("streamed invoke failed")
+            await queue.put(("error", {"type": "about:blank", "title": "Internal error", "status": 500, "detail": ""}))
+        finally:
+            await queue.put(("end", None))
+
+    async def events() -> AsyncIterator[str]:
+        task = asyncio.create_task(produce())
+        try:
+            while True:
+                kind, data = await queue.get()
+                if kind == "end" or data is None:
+                    break
+                yield _sse(kind, data)
+        finally:
+            if not task.done():
+                task.cancel()
+
+    headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    return StreamingResponse(events(), media_type="text/event-stream", headers=headers)
 
 
 @api.get("/stacks/{stack_id}/runs")

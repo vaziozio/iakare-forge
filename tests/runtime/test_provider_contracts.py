@@ -217,3 +217,84 @@ def test_gemini_list_models_maps_purposes():
 
 def test_repr_never_shows_keys():
     assert "fixture" not in repr(gemini(Recorder())) + repr(openai(Recorder())) + repr(anthropic(Recorder()))
+
+
+# ---------------------------------------------------------------- streaming (server-sent events)
+
+
+def _sse(*events: Any) -> bytes:
+    return b"".join(f"data: {e if isinstance(e, str) else json.dumps(e)}\n\n".encode() for e in events)
+
+
+async def _collect(stream: Any) -> tuple[list[str], Any]:
+    deltas: list[str] = []
+    final = None
+    async for item in stream:
+        if isinstance(item, str):
+            deltas.append(item)
+        else:
+            final = item
+    return deltas, final
+
+
+def test_openai_stream_contract():
+    rec = Recorder(
+        body=_sse(
+            {"id": "c-1", "choices": [{"delta": {"role": "assistant"}}]},
+            {"id": "c-1", "choices": [{"delta": {"content": "Hotel "}}]},
+            {"id": "c-1", "choices": [{"delta": {"content": "cap [1]"}}]},
+            {"id": "c-1", "choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 4}},
+            "[DONE]",
+        )
+    )
+    deltas, final = run(_collect(openai(rec).generate_stream(REQ)))
+    sent = rec.sent()
+    assert sent["stream"] is True and sent["stream_options"] == {"include_usage": True}
+    assert deltas == ["Hotel ", "cap [1]"]
+    assert (final.text, final.input_tokens, final.output_tokens, final.provider_request_id) == ("Hotel cap [1]", 9, 4, "c-1")
+
+
+def test_openai_compatible_stream_without_usage_and_errors():
+    rec = Recorder(body=_sse({"choices": [{"delta": {"content": "ok"}}]}, "[DONE]"))
+    provider = OpenAIProvider("http://local.test:8000/v1", None, compatible=True, transport=httpx.MockTransport(rec))
+    deltas, final = run(_collect(provider.generate_stream(REQ)))
+    assert rec.sent()["stream_options"] == {"include_usage": True} and deltas == ["ok"] and final.input_tokens is None
+
+    calls: list[dict[str, Any]] = []
+
+    def strict(request: httpx.Request) -> httpx.Response:  # a server that rejects stream_options
+        calls.append(json.loads(request.content))
+        if "stream_options" in calls[-1]:
+            return httpx.Response(400, json={"error": "unknown field"})
+        return httpx.Response(200, content=_sse({"choices": [{"delta": {"content": "fine"}}]}, "[DONE]"))
+
+    provider = OpenAIProvider("http://local.test:8000/v1", None, compatible=True, transport=httpx.MockTransport(strict))
+    deltas, _ = run(_collect(provider.generate_stream(REQ)))
+    assert deltas == ["fine"] and len(calls) == 2 and "stream_options" not in calls[1]
+    with pytest.raises(RuntimeFailure) as exc:
+        run(_collect(openai(Recorder(status=429, body={})).generate_stream(REQ)))
+    assert exc.value.code == ErrorCode.rate_limited
+    with pytest.raises(RuntimeFailure) as exc:
+        run(_collect(openai(Recorder(body=b"data: {not json\n\n")).generate_stream(REQ)))
+    assert exc.value.code == ErrorCode.internal
+
+
+def test_gemini_stream_contract():
+    chunk = {"candidates": [{"content": {"role": "model", "parts": [{"text": "Answer "}]}}], "responseId": "r-1"}
+    last = {
+        "candidates": [{"content": {"role": "model", "parts": [{"text": "[1]"}]}, "finishReason": "STOP"}],
+        "usageMetadata": {"promptTokenCount": 11, "candidatesTokenCount": 2},
+        "responseId": "r-1",
+    }
+    rec = Recorder(body=_sse(chunk, last), headers={"content-type": "text/event-stream"})
+    deltas, final = run(_collect(gemini(rec).generate_stream(REQ)))
+    assert rec.requests[-1].url.path.endswith("/models/m-1:streamGenerateContent")
+    assert deltas == ["Answer ", "[1]"]
+    assert (final.text, final.input_tokens, final.output_tokens, final.provider_request_id) == ("Answer [1]", 11, 2, "r-1")
+    with pytest.raises(RuntimeFailure) as exc:
+        run(
+            _collect(
+                gemini(Recorder(status=503, body={"error": {"code": 503, "message": "x", "status": "UNAVAILABLE"}})).generate_stream(REQ)
+            )
+        )
+    assert exc.value.code == ErrorCode.unavailable
