@@ -10,6 +10,7 @@ license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = [
   "iakare-core==0.1.0",
+  "iakare-runtime==0.2.0",
   "fastapi==0.165.2",
   "uvicorn==0.56.0",
   "sqlalchemy==2.1.10",

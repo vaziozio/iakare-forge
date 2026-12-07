@@ -7,8 +7,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
 COPY packages/core /src/packages/core
+COPY packages/runtime /src/packages/runtime
 COPY apps/api /src/apps/api
-RUN pip install /src/packages/core /src/apps/api \
+RUN pip install /src/packages/core /src/packages/runtime /src/apps/api \
     && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin iakare
 
 USER 10001

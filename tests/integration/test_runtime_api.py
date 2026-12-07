@@ -1,0 +1,288 @@
+"""End-to-end through the API with TEST-ONLY fakes for the model provider and an in-memory Qdrant.
+
+Covers: write-only secrets, readiness, upload -> ingestion job -> index, invoke with citations, ACL between principals,
+visibility change, delete, reindex with alias swap, run metadata without payloads.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+from cryptography.fernet import Fernet
+from fastapi.testclient import TestClient
+from qdrant_client import AsyncQdrantClient
+
+from iakare_api.config import Settings
+from iakare_api.main import create_app
+from iakare_api.runtime.worker import Worker
+from iakare_runtime.vector import QdrantIndex
+from tests.runtime.fakes import FakeProvider, stack_document
+from tests.runtime.pdfgen import make_pdf
+
+KEY_REF = "secret://app/gemini-api-key"
+SECRET_VALUE = "gm-test-value-never-returned"
+
+
+@pytest.fixture
+def rt(db_url):
+    app = create_app(Settings(database_url=db_url, secrets_master_key=Fernet.generate_key().decode(), worker_enabled=False))
+    provider = FakeProvider()
+    seen_keys: list[str] = []
+
+    def factory(kind: str, config: dict[str, Any], refs: dict[str, str], secrets: Any) -> FakeProvider:
+        seen_keys.append(secrets(refs["api"]))  # resolves through the real encrypted store
+        return provider
+
+    app.state.runtime.provider_factory = factory
+    app.state.runtime.index_factory = lambda: QdrantIndex("", client=AsyncQdrantClient(location=":memory:"))
+    client = TestClient(app)
+    worker = Worker(app.state.db, app.state.runtime, app.state.registry)
+    yield client, provider, seen_keys, lambda: asyncio.run(worker.run_until_idle())
+    app.state.db.engine.dispose()
+
+
+def _stack(client: TestClient, **kw: Any) -> str:
+    project = client.post("/api/v1/projects", json={"name": "rt"}).json()
+    stack = client.post("/api/v1/stacks", json={"projectId": project["id"], "name": "qa", "document": stack_document(**kw)})
+    assert stack.status_code == 201, stack.text
+    sid = stack.json()["id"]
+    rev = client.post(f"/api/v1/stacks/{sid}/revisions", json={"message": "runnable"})
+    assert rev.status_code in (200, 201), rev.text
+    return str(sid)
+
+
+def _upload(client: TestClient, sid: str, name: str, data: bytes, principal: str = "alice", visibility: str = "everyone") -> Any:
+    return client.post(
+        f"/api/v1/stacks/{sid}/knowledge/documents",
+        params={"filename": name, "visibility": visibility},
+        content=data,
+        headers={"Content-Type": "application/octet-stream", "X-Iakare-Principal": principal},
+    )
+
+
+def _ask(client: TestClient, sid: str, q: str, principal: str = "alice") -> Any:
+    return client.post(f"/runtime/v1/apps/{sid}/invoke", json={"question": q}, headers={"X-Iakare-Principal": principal})
+
+
+def test_secrets_are_write_only(rt):
+    client, *_ = rt
+    assert client.put("/api/v1/secrets", json={"ref": "sk-not-a-ref", "value": "x"}).status_code == 422
+    assert client.put("/api/v1/secrets", json={"ref": KEY_REF, "value": SECRET_VALUE}).status_code == 204
+    listed = client.get("/api/v1/secrets")
+    assert listed.json()["items"][0]["ref"] == KEY_REF and SECRET_VALUE not in listed.text
+    assert client.delete("/api/v1/secrets", params={"ref": KEY_REF}).status_code == 204
+    assert client.delete("/api/v1/secrets", params={"ref": KEY_REF}).status_code == 404
+
+
+def test_secret_backend_missing_is_explicit(db_url):
+    client = TestClient(create_app(Settings(database_url=db_url, worker_enabled=False)))
+    r = client.put("/api/v1/secrets", json={"ref": KEY_REF, "value": "v"})
+    assert r.status_code == 503 and "IAKARE_SECRETS_MASTER_KEY" in r.json()["detail"]
+
+
+def test_readiness_and_drafts_are_never_executed(rt):
+    client, *_ = rt
+    project = client.post("/api/v1/projects", json={"name": "p"}).json()
+    sid = client.post("/api/v1/stacks", json={"projectId": project["id"], "document": stack_document()}).json()["id"]
+    status = client.get(f"/api/v1/stacks/{sid}/runtime/status").json()
+    assert status["revision"] is None and status["serving"]["runnable"] is False
+    assert _ask(client, sid, "hi").status_code == 409
+    client.post(f"/api/v1/stacks/{sid}/revisions", json={})
+    status = client.get(f"/api/v1/stacks/{sid}/runtime/status").json()
+    assert status["serving"]["runnable"] and status["ingestion"]["runnable"] and status["draftAhead"] is False
+    assert status["credentials"] == [{"ref": KEY_REF, "set": False}]
+    assert status["vectorStore"] == {"reachable": True}
+    r = _ask(client, sid, "hi")
+    assert r.status_code == 503 or r.status_code == 424  # credential missing -> explicit error, nothing invented
+    client.put("/api/v1/secrets", json={"ref": KEY_REF, "value": SECRET_VALUE})
+    assert client.get(f"/api/v1/stacks/{sid}/runtime/status").json()["credentials"] == [{"ref": KEY_REF, "set": True}]
+
+
+def test_not_runnable_design_explains_why(rt):
+    client, *_ = rt
+    sid = _stack(client, use_case="support_agent")
+    r = _ask(client, sid, "hi")
+    assert r.status_code == 409 and any("MCP toolkit" in x["reason"] for x in r.json()["reasons"])
+
+
+def test_upload_ingest_invoke_acl_delete(rt):
+    client, provider, seen_keys, drain = rt
+    client.put("/api/v1/secrets", json={"ref": KEY_REF, "value": SECRET_VALUE})
+    sid = _stack(client)
+
+    # No documents yet: honest "no evidence", model not called.
+    r = _ask(client, sid, "How long do refunds take?")
+    assert r.status_code == 200 and r.json()["noEvidence"] and not provider.requests
+
+    bad = _upload(client, sid, "x.bin", b"\x00\x01\x02")
+    assert bad.status_code in (415, 422)
+    up = _upload(client, sid, "policy.pdf", make_pdf(["Refunds are processed within 5 business days.", "Shipping is free."]))
+    assert up.status_code == 201 and up.json()["status"] == "queued"
+    assert (
+        _upload(client, sid, "copy.pdf", make_pdf(["Refunds are processed within 5 business days.", "Shipping is free."])).status_code
+        == 200
+    )
+    priv = _upload(client, sid, "hr.txt", b"Salary bands for engineers are confidential.", principal="bob", visibility="private")
+    assert priv.status_code == 201
+    assert drain() == 2
+
+    docs = client.get(f"/api/v1/stacks/{sid}/knowledge", headers={"X-Iakare-Principal": "alice"}).json()
+    assert [d["status"] for d in docs["items"]] == ["indexed"] and docs["hiddenByAcl"] == 1
+    assert docs["items"][0]["pages"] == 2 and docs["items"][0]["chunks"] == 2
+
+    r = _ask(client, sid, "How long do refunds take?")
+    body = r.json()
+    assert r.status_code == 200, body
+    assert body["citations"][0]["filename"] == "policy.pdf" and body["citations"][0]["page"] == 1
+    assert body["usage"]["source"] == "provider-reported" and [s["name"] for s in body["spans"]][-1] == "model.generate"
+    assert "Salary" not in provider.requests[-1].messages[-1].content
+    assert SECRET_VALUE in seen_keys  # decrypted only for the adapter
+
+    # bob sees his private document; alice cannot even delete or patch it.
+    r_bob = _ask(client, sid, "salary bands for engineers", principal="bob")
+    assert "Salary bands" in provider.requests[-1].messages[-1].content and r_bob.json()["citations"]
+    hr_id = priv.json()["id"]
+    assert client.delete(f"/api/v1/stacks/{sid}/knowledge/documents/{hr_id}", headers={"X-Iakare-Principal": "alice"}).status_code == 404
+    patch = client.patch(
+        f"/api/v1/stacks/{sid}/knowledge/documents/{hr_id}", json={"visibility": "everyone"}, headers={"X-Iakare-Principal": "alice"}
+    )
+    assert patch.status_code == 403
+    patch = client.patch(
+        f"/api/v1/stacks/{sid}/knowledge/documents/{hr_id}", json={"visibility": "everyone"}, headers={"X-Iakare-Principal": "bob"}
+    )
+    assert patch.status_code == 200 and patch.json()["visibility"] == "everyone"
+    _ask(client, sid, "salary bands for engineers", principal="alice")
+    assert "Salary bands" in provider.requests[-1].messages[-1].content
+
+    # Delete removes vectors and text.
+    assert client.delete(f"/api/v1/stacks/{sid}/knowledge/documents/{hr_id}", headers={"X-Iakare-Principal": "bob"}).status_code == 204
+    calls = len(provider.requests)
+    _ask(client, sid, "salary bands for engineers", principal="bob")
+    assert len(provider.requests) == calls or "Salary bands" not in provider.requests[-1].messages[-1].content
+
+    # Runs keep metadata only.
+    runs = client.get(f"/api/v1/stacks/{sid}/runs")
+    assert runs.status_code == 200 and runs.json()["items"][0]["status"] == "succeeded"
+    assert "refunds" not in runs.text.lower() and "salary" not in runs.text.lower()
+
+
+def test_reindex_swaps_alias_and_fingerprint_guard(rt):
+    client, _, _, drain = rt
+    client.put("/api/v1/secrets", json={"ref": KEY_REF, "value": SECRET_VALUE})
+    sid = _stack(client)
+    _upload(client, sid, "policy.txt", b"Refunds are processed within 5 business days.")
+    drain()
+    assert client.get(f"/api/v1/stacks/{sid}/runtime/status").json()["knowledge"]["activeVersion"] == 1
+
+    # Change the embedding model in a new revision: serving refuses until reindexed.
+    stack = client.get(f"/api/v1/stacks/{sid}")
+    spec = stack.json()["draft"]
+    next(n for n in spec["nodes"] if n["id"] == "embed")["config"]["modelId"] = "fake-embed-2"
+    put = client.put(f"/api/v1/stacks/{sid}/draft", json={"document": spec}, headers={"If-Match": stack.headers["ETag"]})
+    assert put.status_code == 200, put.text
+    client.post(f"/api/v1/stacks/{sid}/revisions", json={})
+    r = _ask(client, sid, "refunds")
+    assert r.status_code == 422 and "reindex" in r.json()["detail"]
+
+    job = client.post(f"/api/v1/stacks/{sid}/knowledge/reindex")
+    assert job.status_code == 202
+    assert client.post(f"/api/v1/stacks/{sid}/knowledge/reindex").json()["jobId"] == job.json()["jobId"]  # no duplicate
+    drain()
+    kb = client.get(f"/api/v1/stacks/{sid}/runtime/status").json()["knowledge"]
+    assert kb["activeVersion"] == 2 and kb["fingerprint"].endswith("fake-embed-2:native") and kb["chunks"] == 1
+    r = _ask(client, sid, "How long do refunds take?")
+    assert r.status_code == 200 and r.json()["citations"]
+
+
+def test_model_discovery_goes_through_provider(rt):
+    client, *_ = rt
+    client.put("/api/v1/secrets", json={"ref": KEY_REF, "value": SECRET_VALUE})
+    r = client.post("/api/v1/connections/models", json={"provider": "gemini", "credentialRef": KEY_REF, "purpose": "embed"})
+    assert r.status_code == 200 and [m["id"] for m in r.json()["items"]] == ["fake-embed"]
+
+
+def test_upload_size_limit_and_principal_validation(rt):
+    client, *_ = rt
+    sid = _stack(client)
+    assert _upload(client, sid, "a.txt", b"hello", principal="bad principal!").status_code == 422
+    big = client.post(f"/api/v1/stacks/{sid}/knowledge/documents", params={"filename": "big.txt"}, content=b"a" * 21_000_000)
+    assert big.status_code == 413
+
+
+class FlakyProvider(FakeProvider):
+    def __init__(self, failures: int) -> None:
+        super().__init__()
+        self.failures = failures
+
+    async def embed(self, model: str, texts: list[str], *, dimensions: int | None, timeout_s: float) -> list[list[float]]:
+        if self.failures > 0:
+            self.failures -= 1
+            from iakare_core.plugins.contracts import ErrorCode
+            from iakare_runtime.errors import RuntimeFailure
+
+            raise RuntimeFailure(ErrorCode.rate_limited, "fake: 429")
+        return await super().embed(model, texts, dimensions=dimensions, timeout_s=timeout_s)
+
+
+def _due_now(client: TestClient) -> None:
+    from sqlalchemy import update
+
+    from iakare_api.models import Job
+
+    with client.app.state.db.session_factory() as s:  # type: ignore[attr-defined]
+        s.execute(update(Job).values(run_after=Job.created_at))
+        s.commit()
+
+
+@pytest.mark.parametrize(("failures", "final"), [(2, "indexed"), (5, "failed")])
+def test_ingestion_retries_retryable_errors_then_gives_up(rt, failures, final):
+    client, _, _, drain = rt
+    flaky = FlakyProvider(failures)
+    client.app.state.runtime.provider_factory = lambda kind, config, refs, secrets: flaky  # type: ignore[attr-defined]
+    sid = _stack(client)
+    doc = _upload(client, sid, "policy.txt", b"Refunds are processed within 5 business days.").json()
+    for _ in range(4):
+        drain()
+        _due_now(client)
+    items = client.get(f"/api/v1/stacks/{sid}/knowledge").json()["items"]
+    assert items[0]["id"] == doc["id"] and items[0]["status"] == final
+    if final == "failed":
+        assert "rate_limited" in items[0]["error"]
+
+
+def test_unparseable_document_fails_without_retry(rt):
+    client, _, _, drain = rt
+    client.put("/api/v1/secrets", json={"ref": KEY_REF, "value": SECRET_VALUE})
+    sid = _stack(client)
+    _upload(client, sid, "scan.pdf", make_pdf(["", ""]))
+    assert drain() == 1
+    item = client.get(f"/api/v1/stacks/{sid}/knowledge").json()["items"][0]
+    assert item["status"] == "failed" and "OCR" in item["error"]
+
+
+def test_failed_document_can_be_retried_after_storing_the_key(rt):
+    client, _, _, drain = rt
+    sid = _stack(client)
+    doc = _upload(client, sid, "policy.txt", b"Refunds are processed within 5 business days.").json()
+    drain()
+    item = client.get(f"/api/v1/stacks/{sid}/knowledge").json()["items"][0]
+    assert item["status"] == "failed" and "not set" in item["error"]
+    retry_url = f"/api/v1/stacks/{sid}/knowledge/documents/{doc['id']}/retry"
+    client.put("/api/v1/secrets", json={"ref": KEY_REF, "value": SECRET_VALUE})
+    assert client.post(retry_url).status_code == 202
+    drain()
+    assert client.get(f"/api/v1/stacks/{sid}/knowledge").json()["items"][0]["status"] == "indexed"
+    assert client.post(retry_url).status_code == 409
+    # Re-uploading the same bytes of a failed document requeues it as well.
+    client.delete("/api/v1/secrets", params={"ref": KEY_REF})
+    data = b"Shipping is free above 50 euros."
+    _upload(client, sid, "ship.txt", data)
+    drain()
+    client.put("/api/v1/secrets", json={"ref": KEY_REF, "value": SECRET_VALUE})
+    again = _upload(client, sid, "ship.txt", data)
+    assert again.status_code == 200 and again.json()["status"] == "queued"
+    drain()
+    statuses = {d["filename"]: d["status"] for d in client.get(f"/api/v1/stacks/{sid}/knowledge").json()["items"]}
+    assert statuses == {"policy.txt": "indexed", "ship.txt": "indexed"}

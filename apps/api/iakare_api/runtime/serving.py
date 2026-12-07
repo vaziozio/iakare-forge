@@ -1,0 +1,190 @@
+"""Readiness and invocation of an immutable revision (spec 14). Runs store metadata only, never prompts or answers."""
+
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import asdict
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from iakare_api.errors import ProblemError
+from iakare_api.models import Document, Run, Stack, StackRevision
+from iakare_api.runtime import knowledge
+from iakare_api.runtime.deps import RuntimeDeps
+from iakare_api.runtime.secret_store import make_lookup, stored_refs
+from iakare_core.composition.flatten import flatten
+from iakare_core.ir.models import StackSpec
+from iakare_core.plugins.contracts import ErrorCode
+from iakare_core.registry.loader import Registry
+from iakare_runtime.errors import RuntimeFailure
+from iakare_runtime.executor import (
+    IngestionPlan,
+    InvokeResult,
+    NotRunnable,
+    ServingPlan,
+    Tracer,
+    compile_ingestion,
+    compile_serving,
+    invoke,
+)
+from iakare_runtime.factory import embedding_kind, model_kind
+
+log = logging.getLogger("iakare.runtime")
+
+PROBLEM_STATUS = {
+    ErrorCode.invalid_input: 422,
+    ErrorCode.unsupported: 422,
+    ErrorCode.unauthenticated: 424,  # the provider rejected or lacks a credential; the caller itself is fine
+    ErrorCode.forbidden: 424,
+    ErrorCode.not_found: 424,
+    ErrorCode.rate_limited: 429,
+    ErrorCode.exhausted: 429,
+    ErrorCode.unavailable: 503,
+    ErrorCode.timeout: 504,
+}
+
+
+def failure_problem(exc: RuntimeFailure) -> ProblemError:
+    return ProblemError(
+        PROBLEM_STATUS.get(exc.code, 502),
+        "Runtime error",
+        exc.message,
+        type_=f"https://iakare.dev/problems/runtime/{exc.code.value}",
+        extra={"code": exc.code.value, "retryable": exc.retryable, "providerRequestId": exc.provider_request_id},
+    )
+
+
+def _credential_refs(spec: StackSpec, registry: Registry) -> set[str]:
+    """Credentials of every enabled executable component, even when the plan does not compile yet: the key is
+    needed first to discover model IDs from the provider."""
+    refs: set[str] = set()
+    for fn in flatten(spec).nodes.values():
+        manifest = registry.get(fn.node.componentRef)
+        if fn.node.enabled and manifest is not None and manifest.executable:
+            refs.update(v for v in fn.node.credentialRefs.values() if v)
+    return refs
+
+
+def status(session: Session, stack: Stack, registry: Registry, deps: RuntimeDeps) -> dict[str, Any]:
+    row = knowledge.latest_revision(session, stack)
+    out: dict[str, Any] = {
+        "revision": row.revision if row else None,
+        "draftAhead": bool(row is None or row.semantic_hash != stack.draft_semantic_hash),
+        "secretBackend": {"configured": deps.cipher is not None, "error": deps.cipher_error},
+        "serving": {"runnable": False, "reasons": [{"node": "", "reason": "save a revision of the design first"}], "notExecuted": []},
+        "ingestion": {"present": False, "runnable": False, "reasons": []},
+        "credentials": [],
+        "knowledge": None,
+    }
+    if row is None:
+        return out
+    spec = knowledge.revision_spec(row)
+    serving: ServingPlan | None = None
+    ingestion: IngestionPlan | None = None
+    try:
+        serving = compile_serving(spec, registry)
+        out["serving"] = {
+            "runnable": True,
+            "reasons": [],
+            "notExecuted": serving.not_executed,
+            "model": serving.model.config.get("modelId"),
+            "retrieval": serving.retrieval is not None,
+            "memory": serving.memory is not None,
+        }
+    except NotRunnable as exc:
+        out["serving"] = {"runnable": False, "reasons": exc.reasons, "notExecuted": []}
+    try:
+        ingestion = compile_ingestion(spec, registry)
+        out["ingestion"] = {"present": True, "runnable": True, "reasons": []}
+    except NotRunnable as exc:
+        absent = any("no ingestion pipeline" in r["reason"] for r in exc.reasons)
+        out["ingestion"] = {"present": not absent, "runnable": False, "reasons": [] if absent else exc.reasons}
+    refs = _credential_refs(spec, registry)
+    have = stored_refs(session, stack.tenant_id, refs)
+    out["credentials"] = [{"ref": r, "set": r in have} for r in sorted(refs)]
+    vector_qid = ingestion.vector.qid if ingestion else (serving.vector.qid if serving and serving.vector else None)
+    if vector_qid:
+        kb = knowledge.get_kb(session, stack, vector_qid, create=False)
+        version = knowledge.active_version(session, kb) if kb else None
+        counts: dict[str, int] = {}
+        if kb is not None:
+            for st, n in session.execute(
+                select(Document.status, func.count()).where(Document.kb_id == kb.id, Document.status != "deleted").group_by(Document.status)
+            ):
+                counts[st] = n
+        out["knowledge"] = {
+            "vectorNode": vector_qid,
+            "activeVersion": version.version if version else None,
+            "fingerprint": version.fingerprint if version else None,
+            "chunks": version.chunk_count if version else 0,
+            "documents": counts,
+        }
+    return out
+
+
+async def run(
+    session: Session,
+    stack: Stack,
+    registry: Registry,
+    deps: RuntimeDeps,
+    *,
+    question: str,
+    revision: int | None,
+    session_id: str | None,
+    principal: str,
+) -> tuple[Run, InvokeResult]:
+    number = revision or stack.latest_revision
+    row = session.scalar(select(StackRevision).where(StackRevision.stack_id == stack.id, StackRevision.revision == number))
+    if row is None:
+        raise ProblemError(
+            409, "No revision to run", "Save a revision of the design first; drafts are never executed.", extra={"reasons": []}
+        )
+    try:
+        plan = compile_serving(knowledge.revision_spec(row), registry)
+    except NotRunnable as exc:
+        raise ProblemError(409, "This revision cannot run yet", str(exc)[:500], extra={"reasons": exc.reasons}) from exc
+
+    tracer = Tracer()
+    started = time.perf_counter()
+    lookup = make_lookup(session, stack.tenant_id, deps.cipher)
+    run_row = Run(tenant_id=stack.tenant_id, stack_id=stack.id, revision=row.revision, principal=principal, citations=0, no_evidence=False)
+    try:
+        model_provider = deps.provider_factory(model_kind(plan.model.component), plan.model.config, plan.model.credential_refs, lookup)
+        embed_provider = None
+        if plan.embedder is not None:
+            cfg = plan.embedder.config
+            embed_provider = deps.provider_factory(embedding_kind(cfg), cfg, plan.embedder.credential_refs, lookup)
+        result = await invoke(
+            plan,
+            question,
+            principal=principal,
+            session_id=session_id,
+            model_provider=model_provider,
+            embed_provider=embed_provider,
+            retriever=deps.index if plan.retrieval else None,
+            knowledge=knowledge.DbKnowledge(session, stack),
+            memory=knowledge.DbMemory(session, stack) if plan.memory else None,
+            tracer=tracer,
+        )
+    except RuntimeFailure as exc:
+        run_row.status, run_row.error_code = "failed", exc.code.value
+        run_row.model = str(plan.model.config.get("modelId"))
+        run_row.latency_ms = round((time.perf_counter() - started) * 1000, 1)
+        run_row.spans = [asdict(s) for s in tracer.spans]
+        session.rollback()
+        session.add(run_row)
+        session.commit()
+        log.info("invoke failed stack=%s revision=%d code=%s", stack.id, row.revision, exc.code.value)
+        raise failure_problem(exc) from exc
+    run_row.status = "succeeded"
+    run_row.model = result.model
+    run_row.latency_ms = round((time.perf_counter() - started) * 1000, 1)
+    run_row.input_tokens, run_row.output_tokens = result.input_tokens, result.output_tokens
+    run_row.citations, run_row.no_evidence = len(result.citations), result.no_evidence
+    run_row.spans = [asdict(s) for s in result.spans]
+    session.add(run_row)
+    session.commit()
+    return run_row, result

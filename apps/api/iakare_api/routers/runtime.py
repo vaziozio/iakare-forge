@@ -1,0 +1,353 @@
+"""M2 runtime endpoints: secrets (write-only), model discovery, knowledge base, readiness, invocation and run history."""
+
+from __future__ import annotations
+
+import re
+import uuid
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from iakare_api.config import Settings
+from iakare_api.deps import get_registry, get_session, get_settings_dep
+from iakare_api.errors import ProblemError
+from iakare_api.models import Document, Job, Run
+from iakare_api.runtime import knowledge, serving
+from iakare_api.runtime.deps import RuntimeDeps, get_runtime
+from iakare_api.runtime.secret_store import delete_secret, list_refs, make_lookup, put_secret
+from iakare_api.services import audit, get_stack
+from iakare_core.registry.loader import Registry
+from iakare_runtime.errors import RuntimeFailure
+from iakare_runtime.ingest.sniff import sniff
+from iakare_runtime.secrets import validate_ref
+
+SessionDep = Annotated[Session, Depends(get_session)]
+SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
+RegistryDep = Annotated[Registry, Depends(get_registry)]
+RuntimeDep = Annotated[RuntimeDeps, Depends(get_runtime)]
+
+_PRINCIPAL = re.compile(r"^[A-Za-z0-9._@-]{1,120}$")
+
+
+def principal_dep(x_iakare_principal: Annotated[str | None, Header()] = None) -> str:
+    """Who is asking, for ACL filtering. NOT authentication: local mode trusts this header (KNOWN_ISSUES)."""
+    value = (x_iakare_principal or "local-user").strip()
+    if not _PRINCIPAL.match(value):
+        raise ProblemError(422, "Invalid principal", "X-Iakare-Principal must be 1-120 characters of [A-Za-z0-9._@-].")
+    return value
+
+
+PrincipalDep = Annotated[str, Depends(principal_dep)]
+
+api = APIRouter(prefix="/api/v1", tags=["runtime"])
+runtime = APIRouter(prefix="/runtime/v1", tags=["runtime"])
+
+
+# ---------------------------------------------------------------- secrets
+
+
+class SecretIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ref: str = Field(max_length=220)
+    value: str = Field(min_length=1, max_length=8192)
+
+
+def _cipher(deps: RuntimeDeps) -> Any:
+    if deps.cipher is None:
+        raise ProblemError(
+            503, "Secret backend not configured", "Set IAKARE_SECRETS_MASTER_KEY (a Fernet key) on the API to store credentials."
+        )
+    return deps.cipher
+
+
+@api.get("/secrets")
+def secrets_list(session: SessionDep, settings: SettingsDep, deps: RuntimeDep) -> dict[str, Any]:
+    rows = list_refs(session, settings.tenant_id)
+    return {
+        "configured": deps.cipher is not None,
+        "items": [{"ref": r.ref, "updatedAt": r.updated_at.isoformat()} for r in rows],  # values are never returned
+    }
+
+
+@api.put("/secrets", status_code=status.HTTP_204_NO_CONTENT)
+def secrets_put(body: SecretIn, session: SessionDep, settings: SettingsDep, deps: RuntimeDep) -> Response:
+    try:
+        validate_ref(body.ref)
+    except ValueError as exc:
+        raise ProblemError(422, "Invalid secret reference", str(exc)) from exc
+    try:
+        row, created = put_secret(session, settings.tenant_id, _cipher(deps), body.ref, body.value)
+    except ValueError as exc:
+        raise ProblemError(422, "Invalid secret value", "The value must be 1-8192 bytes.") from exc
+    audit(session, settings.tenant_id, None, "secret.create" if created else "secret.replace", "secret", row.id, {"ref": body.ref})
+    session.commit()
+    return Response(status_code=204)
+
+
+@api.delete("/secrets", status_code=status.HTTP_204_NO_CONTENT)
+def secrets_delete(ref: Annotated[str, Query(max_length=220)], session: SessionDep, settings: SettingsDep) -> Response:
+    row_id = delete_secret(session, settings.tenant_id, ref)
+    if row_id is None:
+        raise ProblemError(404, "Secret not found")
+    audit(session, settings.tenant_id, None, "secret.delete", "secret", row_id, {"ref": ref})
+    session.commit()
+    return Response(status_code=204)
+
+
+# ---------------------------------------------------------------- model discovery
+
+
+class DiscoverIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    provider: Literal["gemini", "openai", "anthropic", "openai-compatible"]
+    credentialRef: str | None = Field(default=None, max_length=220)
+    baseUrl: str | None = Field(default=None, max_length=500)
+    purpose: Literal["generate", "embed"] | None = None
+
+
+@api.post("/connections/models")
+async def discover_models(body: DiscoverIn, session: SessionDep, settings: SettingsDep, deps: RuntimeDep) -> dict[str, Any]:
+    """List models the provider reports for this credential (probe, not catalog). Nothing is invented."""
+    refs = {"api": body.credentialRef} if body.credentialRef else {}
+    config = {"baseUrl": body.baseUrl} if body.baseUrl else {}
+    try:
+        provider = deps.provider_factory(body.provider, config, refs, make_lookup(session, settings.tenant_id, deps.cipher))
+        models = await provider.list_models(timeout_s=15)
+    except RuntimeFailure as exc:
+        raise serving.failure_problem(exc) from exc
+    items = [
+        {"id": m.id, "displayName": m.display_name, "purposes": sorted(m.purposes)}
+        for m in models
+        if body.purpose is None or not m.purposes or body.purpose in m.purposes or "unknown" in m.purposes
+    ]
+    return {"provider": body.provider, "items": items, "source": "provider API"}
+
+
+# ---------------------------------------------------------------- readiness + knowledge
+
+
+@api.get("/stacks/{stack_id}/runtime/status")
+async def runtime_status(
+    stack_id: str, session: SessionDep, settings: SettingsDep, registry: RegistryDep, deps: RuntimeDep
+) -> dict[str, Any]:
+    stack = get_stack(session, settings.tenant_id, stack_id)
+    out = serving.status(session, stack, registry, deps)
+    if out["ingestion"]["present"] or out["serving"].get("retrieval"):
+        out["vectorStore"] = {"reachable": await deps.index.healthy()}  # real probe, not assumed
+    return out
+
+
+def _doc_out(d: Document) -> dict[str, Any]:
+    return {
+        "id": d.id,
+        "filename": d.filename,
+        "mime": d.mime,
+        "sizeBytes": d.size_bytes,
+        "status": d.status,
+        "error": d.error,
+        "pages": d.pages,
+        "chunks": d.chunk_count,
+        "visibility": knowledge.visibility_of(d.acl),
+        "owner": d.created_by,
+        "revision": d.revision,
+        "createdAt": d.created_at.isoformat(),
+    }
+
+
+@api.get("/stacks/{stack_id}/knowledge")
+def knowledge_list(
+    stack_id: str, session: SessionDep, settings: SettingsDep, registry: RegistryDep, principal: PrincipalDep
+) -> dict[str, Any]:
+    stack = get_stack(session, settings.tenant_id, stack_id)
+    _, plan = knowledge.ingestion_plan(session, stack, registry)
+    kb = knowledge.get_kb(session, stack, plan.vector.qid, create=False)
+    docs = knowledge.list_documents(session, kb) if kb else []
+    visible = [d for d in docs if "*" in d.acl or principal in d.acl]
+    return {"vectorNode": plan.vector.qid, "items": [_doc_out(d) for d in visible], "hiddenByAcl": len(docs) - len(visible)}
+
+
+async def _read_body(request: Request, limit: int) -> bytes:
+    chunks: list[bytes] = []
+    size = 0
+    async for part in request.stream():
+        size += len(part)
+        if size > limit:
+            raise ProblemError(413, "File too large", f"The limit is {limit} bytes.")
+        chunks.append(part)
+    return b"".join(chunks)
+
+
+@api.post("/stacks/{stack_id}/knowledge/documents", status_code=status.HTTP_201_CREATED)
+async def knowledge_upload(
+    stack_id: str,
+    request: Request,
+    response: Response,
+    filename: Annotated[str, Query(min_length=1, max_length=255)],
+    session: SessionDep,
+    settings: SettingsDep,
+    registry: RegistryDep,
+    principal: PrincipalDep,
+    visibility: Annotated[str, Query()] = "everyone",
+) -> dict[str, Any]:
+    """Raw file body (any Content-Type); the type is detected from content, never trusted from the client."""
+    stack = get_stack(session, settings.tenant_id, stack_id)
+    _, plan = knowledge.ingestion_plan(session, stack, registry)
+    limit = min(settings.max_upload_bytes, int(plan.upload.config.get("maxFileBytes") or settings.max_upload_bytes))
+    data = await _read_body(request, limit)
+    name = filename.replace("\\", "/").rsplit("/", 1)[-1].strip() or "document"
+    allowed = frozenset(plan.upload.config.get("allowedMimeTypes") or knowledge.DEFAULT_MIME)
+    try:
+        mime = sniff(data, name, allowed)
+    except RuntimeFailure as exc:
+        raise ProblemError(415 if "allowed" in exc.message or "binary" in exc.message else 422, "Unsupported file", exc.message) from exc
+    doc, created = knowledge.add_document(
+        session, stack, registry, data=data, filename=name, mime=mime, principal=principal, visibility=visibility
+    )
+    if created:
+        audit(session, stack.tenant_id, stack.project_id, "document.upload", "document", doc.id, {"sizeBytes": len(data), "mime": mime})
+    session.commit()
+    if not created:
+        response.status_code = status.HTTP_200_OK
+    return _doc_out(doc)
+
+
+class DocumentPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    visibility: Literal["everyone", "private"]
+
+
+@api.patch("/stacks/{stack_id}/knowledge/documents/{document_id}")
+async def knowledge_patch(
+    stack_id: str,
+    document_id: str,
+    body: DocumentPatch,
+    session: SessionDep,
+    settings: SettingsDep,
+    deps: RuntimeDep,
+    principal: PrincipalDep,
+) -> dict[str, Any]:
+    stack = get_stack(session, settings.tenant_id, stack_id)
+    doc, kb = knowledge.get_document(session, stack, document_id)
+    if principal != doc.created_by:
+        raise ProblemError(403, "Only the uploader can change visibility")
+    try:
+        await knowledge.set_visibility(session, deps, doc, kb, body.visibility)
+    except RuntimeFailure as exc:
+        raise serving.failure_problem(exc) from exc
+    audit(session, stack.tenant_id, stack.project_id, "document.visibility", "document", doc.id, {"visibility": body.visibility})
+    session.commit()
+    return _doc_out(doc)
+
+
+@api.delete("/stacks/{stack_id}/knowledge/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def knowledge_delete(
+    stack_id: str, document_id: str, session: SessionDep, settings: SettingsDep, deps: RuntimeDep, principal: PrincipalDep
+) -> Response:
+    stack = get_stack(session, settings.tenant_id, stack_id)
+    doc, kb = knowledge.get_document(session, stack, document_id)
+    if principal != doc.created_by and "*" not in doc.acl:
+        raise ProblemError(404, "Document not found")  # private documents of others are not disclosed
+    try:
+        await knowledge.delete_document(session, deps, doc, kb)
+    except RuntimeFailure as exc:
+        raise serving.failure_problem(exc) from exc
+    audit(session, stack.tenant_id, stack.project_id, "document.delete", "document", doc.id, {})
+    session.commit()
+    return Response(status_code=204)
+
+
+@api.post("/stacks/{stack_id}/knowledge/documents/{document_id}/retry", status_code=status.HTTP_202_ACCEPTED)
+def knowledge_retry(stack_id: str, document_id: str, session: SessionDep, settings: SettingsDep, principal: PrincipalDep) -> dict[str, Any]:
+    stack = get_stack(session, settings.tenant_id, stack_id)
+    doc, _ = knowledge.get_document(session, stack, document_id)
+    if principal != doc.created_by and "*" not in doc.acl:
+        raise ProblemError(404, "Document not found")
+    if doc.status != "failed":
+        raise ProblemError(409, "Only failed documents can be retried", f"The document is {doc.status}.")
+    knowledge.requeue(session, doc)
+    audit(session, stack.tenant_id, stack.project_id, "document.retry", "document", doc.id, {})
+    session.commit()
+    return _doc_out(doc)
+
+
+@api.post("/stacks/{stack_id}/knowledge/reindex", status_code=status.HTTP_202_ACCEPTED)
+def knowledge_reindex(stack_id: str, session: SessionDep, settings: SettingsDep, registry: RegistryDep) -> dict[str, Any]:
+    stack = get_stack(session, settings.tenant_id, stack_id)
+    row, plan = knowledge.ingestion_plan(session, stack, registry)
+    kb = knowledge.get_kb(session, stack, plan.vector.qid, create=True)
+    assert kb is not None
+    active = session.scalars(select(Job).where(Job.kind == "reindex", Job.status.in_(("queued", "running")))).all()
+    pending = next((j for j in active if j.payload.get("kbId") == kb.id), None)
+    if pending is not None:
+        return {"jobId": pending.id, "status": pending.status}
+    job = knowledge.enqueue(session, stack.tenant_id, "reindex", {"kbId": kb.id}, f"reindex:{kb.id}:{uuid.uuid4().hex}")
+    audit(session, stack.tenant_id, stack.project_id, "knowledge.reindex", "knowledge_base", kb.id, {"revision": row.revision})
+    session.commit()
+    return {"jobId": job.id, "status": job.status}
+
+
+# ---------------------------------------------------------------- invoke + runs
+
+
+class InvokeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question: str = Field(min_length=1, max_length=4000)
+    revision: int | None = Field(default=None, ge=1)
+    sessionId: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
+
+
+@runtime.post("/apps/{stack_id}/invoke")
+async def invoke_app(
+    stack_id: str,
+    body: InvokeIn,
+    session: SessionDep,
+    settings: SettingsDep,
+    registry: RegistryDep,
+    deps: RuntimeDep,
+    principal: PrincipalDep,
+) -> dict[str, Any]:
+    stack = get_stack(session, settings.tenant_id, stack_id)
+    run_row, result = await serving.run(
+        session, stack, registry, deps, question=body.question, revision=body.revision, session_id=body.sessionId, principal=principal
+    )
+    return {
+        "runId": run_row.id,
+        "revision": run_row.revision,
+        "answer": result.answer,
+        "citations": result.citations,
+        "invalidCitations": result.invalid_citations,
+        "noEvidence": result.no_evidence,
+        "model": result.model,
+        "usage": {"inputTokens": result.input_tokens, "outputTokens": result.output_tokens, "source": "provider-reported"},
+        "latencyMs": run_row.latency_ms,
+        "spans": run_row.spans,
+        "principal": principal,
+    }
+
+
+@api.get("/stacks/{stack_id}/runs")
+def runs_list(stack_id: str, session: SessionDep, settings: SettingsDep, limit: Annotated[int, Query(ge=1, le=100)] = 20) -> dict[str, Any]:
+    stack = get_stack(session, settings.tenant_id, stack_id)
+    rows = session.scalars(select(Run).where(Run.stack_id == stack.id).order_by(Run.created_at.desc()).limit(limit)).all()
+    return {
+        "items": [
+            {
+                "id": r.id,
+                "revision": r.revision,
+                "principal": r.principal,
+                "status": r.status,
+                "errorCode": r.error_code,
+                "model": r.model,
+                "latencyMs": r.latency_ms,
+                "inputTokens": r.input_tokens,
+                "outputTokens": r.output_tokens,
+                "citations": r.citations,
+                "noEvidence": r.no_evidence,
+                "createdAt": r.created_at.isoformat(),
+            }
+            for r in rows
+        ]
+    }

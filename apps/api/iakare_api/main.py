@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,6 +18,9 @@ from iakare_api.db import Database
 from iakare_api.errors import install_error_handlers
 from iakare_api.routers import health, projects, stacks, validations, wizard
 from iakare_api.routers import registry as registry_routes
+from iakare_api.routers import runtime as runtime_routes
+from iakare_api.runtime.deps import build_runtime
+from iakare_api.runtime.worker import Worker
 from iakare_core import __version__
 from iakare_core.registry.loader import Registry, load_builtin_registry
 
@@ -25,16 +30,39 @@ log = logging.getLogger("iakare.api")
 def create_app(settings: Settings | None = None, registry: Registry | None = None) -> FastAPI:
     settings = settings or get_settings()
     logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    app = FastAPI(title="Iakare Forge API", version=__version__, openapi_url="/api/v1/openapi.json", docs_url="/api/docs", redoc_url=None)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        task: asyncio.Task[None] | None = None
+        if settings.worker_enabled:
+            app.state.worker = Worker(app.state.db, app.state.runtime, app.state.registry)
+            task = asyncio.create_task(app.state.worker.loop(), name="iakare-worker")
+        try:
+            yield
+        finally:
+            if task is not None:
+                app.state.worker.stop()
+                await task
+            await app.state.runtime.close()
+
+    app = FastAPI(
+        title="Iakare Forge API",
+        version=__version__,
+        openapi_url="/api/v1/openapi.json",
+        docs_url="/api/docs",
+        redoc_url=None,
+        lifespan=lifespan,
+    )
     app.state.settings = settings
     app.state.db = Database(settings.database_url)
     app.state.registry = registry or load_builtin_registry()
+    app.state.runtime = build_runtime(settings)
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
-        allow_methods=["GET", "POST", "PUT", "DELETE"],
-        allow_headers=["Content-Type", "If-Match", "X-Request-ID"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["Content-Type", "If-Match", "X-Request-ID", "X-Iakare-Principal"],
         expose_headers=["ETag", "X-Request-ID", "Content-Disposition"],
     )
 
@@ -44,7 +72,9 @@ def create_app(settings: Settings | None = None, registry: Registry | None = Non
         cid = incoming if 0 < len(incoming) <= 64 and incoming.replace("-", "").isalnum() else str(uuid.uuid4())
         request.state.correlation_id = cid
         length = request.headers.get("content-length")
-        if length and length.isdigit() and int(length) > settings.max_request_bytes:
+        # Uploads have their own (larger) limit, enforced again while streaming the body.
+        limit = settings.max_upload_bytes if request.url.path.endswith("/knowledge/documents") else settings.max_request_bytes
+        if length and length.isdigit() and int(length) > limit:
             return JSONResponse(
                 {"type": "about:blank", "title": "Payload too large", "status": 413, "correlationId": cid},
                 status_code=413,
@@ -56,7 +86,7 @@ def create_app(settings: Settings | None = None, registry: Registry | None = Non
         response.headers["X-Request-ID"] = cid
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
-        if request.url.path.startswith("/api/v1"):
+        if request.url.path.startswith(("/api/v1", "/runtime/v1")):
             response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
             response.headers["Cache-Control"] = "no-store"
         # Log metadata only: never bodies, headers or query values.
@@ -71,7 +101,16 @@ def create_app(settings: Settings | None = None, registry: Registry | None = Non
         return response
 
     install_error_handlers(app)
-    for r in (health.router, registry_routes.router, projects.router, stacks.router, validations.router, wizard.router):
+    for r in (
+        health.router,
+        registry_routes.router,
+        projects.router,
+        stacks.router,
+        validations.router,
+        wizard.router,
+        runtime_routes.api,
+        runtime_routes.runtime,
+    ):
         app.include_router(r)
     return app
 
