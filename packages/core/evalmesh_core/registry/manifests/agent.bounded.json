@@ -1,0 +1,129 @@
+{
+  "id": "agent.bounded",
+  "version": "0.1.0",
+  "category": "agent",
+  "displayName": "Bounded agent",
+  "description": "Typed single agent with a bounded tool loop (steps, tool calls, deadline, tokens, cost).",
+  "documentationUrl": null,
+  "capabilities": [
+    "agent.tool_loop",
+    "agent.bounded"
+  ],
+  "ports": [
+    {
+      "id": "request",
+      "direction": "input",
+      "type": "app.request.v1",
+      "kind": "data",
+      "cardinality": "one",
+      "required": true
+    },
+    {
+      "id": "retrieval",
+      "direction": "input",
+      "type": "retrieval.service.v1",
+      "kind": "dependency",
+      "cardinality": "many",
+      "required": false
+    },
+    {
+      "id": "model",
+      "direction": "input",
+      "type": "inference.service.v1",
+      "kind": "dependency",
+      "cardinality": "one",
+      "required": true
+    },
+    {
+      "id": "toolkit",
+      "direction": "input",
+      "type": "toolkit.service.v1",
+      "kind": "dependency",
+      "cardinality": "many",
+      "required": false
+    },
+    {
+      "id": "memory",
+      "direction": "input",
+      "type": "memory.store.v1",
+      "kind": "dependency",
+      "cardinality": "one",
+      "required": false
+    },
+    {
+      "id": "answer",
+      "direction": "output",
+      "type": "app.response.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": false
+    },
+    {
+      "id": "telemetry",
+      "direction": "output",
+      "type": "trace.span.v1",
+      "kind": "telemetry",
+      "cardinality": "many",
+      "required": false,
+      "protocol": "async"
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "maxSteps",
+      "deadlineMs"
+    ],
+    "properties": {
+      "maxSteps": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50,
+        "default": 6
+      },
+      "maxToolCalls": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 50,
+        "default": 3
+      },
+      "deadlineMs": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 600000,
+        "default": 30000
+      },
+      "maxTokens": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2000000
+      },
+      "maxCostUsd": {
+        "type": "number",
+        "minimum": 0
+      },
+      "systemPromptRef": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 200
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "deploymentModes": [
+    "local"
+  ],
+  "targetMilestone": "M3",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

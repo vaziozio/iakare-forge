@@ -1,0 +1,180 @@
+{
+  "$defs": {
+    "Diagnostic": {
+      "properties": {
+        "edgeIds": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Edgeids",
+          "type": "array"
+        },
+        "estimatedVsMeasured": {
+          "const": "n/a",
+          "default": "n/a",
+          "title": "Estimatedvsmeasured",
+          "type": "string"
+        },
+        "evidenceType": {
+          "const": "static",
+          "default": "static",
+          "title": "Evidencetype",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "nodeIds": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Nodeids",
+          "type": "array"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Path"
+        },
+        "remediation": {
+          "title": "Remediation",
+          "type": "string"
+        },
+        "ruleId": {
+          "title": "Ruleid",
+          "type": "string"
+        },
+        "ruleVersion": {
+          "title": "Ruleversion",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "status": {
+          "default": "fail",
+          "enum": [
+            "fail",
+            "unknown"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "ruleId",
+        "ruleVersion",
+        "severity",
+        "message",
+        "remediation"
+      ],
+      "title": "Diagnostic",
+      "type": "object"
+    },
+    "Severity": {
+      "enum": [
+        "blocker",
+        "warning",
+        "info"
+      ],
+      "title": "Severity",
+      "type": "string"
+    }
+  },
+  "$id": "https://evalmesh.dev/schemas/validation-report.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "counts": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "title": "Counts",
+      "type": "object"
+    },
+    "diagnostics": {
+      "items": {
+        "$ref": "#/$defs/Diagnostic"
+      },
+      "title": "Diagnostics",
+      "type": "array"
+    },
+    "executable": {
+      "default": false,
+      "title": "Executable",
+      "type": "boolean"
+    },
+    "nodeStates": {
+      "additionalProperties": {
+        "enum": [
+          "configured",
+          "pending",
+          "invalid",
+          "disabled"
+        ],
+        "type": "string"
+      },
+      "title": "Nodestates",
+      "type": "object"
+    },
+    "notes": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Notes",
+      "type": "array"
+    },
+    "observedAt": {
+      "format": "date-time",
+      "title": "Observedat",
+      "type": "string"
+    },
+    "registryVersion": {
+      "title": "Registryversion",
+      "type": "string"
+    },
+    "semanticHash": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Semantichash"
+    },
+    "status": {
+      "enum": [
+        "passed",
+        "passed_with_warnings",
+        "blocked"
+      ],
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "status",
+    "semanticHash",
+    "registryVersion",
+    "observedAt",
+    "counts",
+    "diagnostics",
+    "nodeStates"
+  ],
+  "title": "ValidationReport",
+  "type": "object"
+}

@@ -1,0 +1,49 @@
+{
+  "id": "demo.trace-source",
+  "version": "0.1.0",
+  "category": "source",
+  "displayName": "Demo trace source (synthetic)",
+  "description": "Synthetic demo application that emits fixture traces. Demo data only; never real customer data.",
+  "documentationUrl": null,
+  "capabilities": [
+    "demo.fixture",
+    "telemetry.source"
+  ],
+  "ports": [
+    {
+      "id": "traces",
+      "direction": "output",
+      "type": "trace.span.v1",
+      "kind": "telemetry",
+      "cardinality": "many",
+      "required": false,
+      "protocol": "async"
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "protocol": {
+        "enum": [
+          "otlp"
+        ]
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "deploymentModes": [
+    "local"
+  ],
+  "targetMilestone": "M4",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

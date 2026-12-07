@@ -1,0 +1,41 @@
+{
+  "id": "runtime.response",
+  "version": "0.1.0",
+  "category": "output",
+  "displayName": "Response",
+  "description": "Typed response returned to the caller of the entrypoint.",
+  "documentationUrl": null,
+  "capabilities": [
+    "runtime.response"
+  ],
+  "ports": [
+    {
+      "id": "answer",
+      "direction": "input",
+      "type": "app.response.v1",
+      "kind": "data",
+      "cardinality": "one",
+      "required": true
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "deploymentModes": [
+    "local"
+  ],
+  "targetMilestone": "M2",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

@@ -1,0 +1,97 @@
+{
+  "id": "evaluator.faithfulness",
+  "version": "0.1.0",
+  "category": "evaluator",
+  "displayName": "Faithfulness evaluator",
+  "description": "Evaluates answer support in retrieved context. Not a factual truth detector.",
+  "documentationUrl": null,
+  "capabilities": [
+    "evaluation.online",
+    "evaluation.offline",
+    "rag.faithfulness"
+  ],
+  "ports": [
+    {
+      "id": "online",
+      "direction": "input",
+      "type": "trace.batch.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": false
+    },
+    {
+      "id": "offline",
+      "direction": "input",
+      "type": "dataset.example.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": false
+    },
+    {
+      "id": "judge",
+      "direction": "input",
+      "type": "inference.service.v1",
+      "kind": "dependency",
+      "cardinality": "one",
+      "required": true
+    },
+    {
+      "id": "scores",
+      "direction": "output",
+      "type": "evaluation.result.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": false
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "sampleRate",
+      "rubricVersion"
+    ],
+    "properties": {
+      "sampleRate": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "rubricVersion": {
+        "type": "string"
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "deploymentModes": [
+    "local"
+  ],
+  "constraints": {
+    "requiresAnyInput": [
+      "online",
+      "offline"
+    ],
+    "requiredExampleFields": [
+      "answer",
+      "retrievedContext"
+    ]
+  },
+  "healthProbe": "adapter_defined",
+  "dataHandling": {
+    "maySendToJudge": [
+      "answer",
+      "retrievedContext"
+    ],
+    "requiresEgressConsent": true
+  },
+  "targetMilestone": "M4",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

@@ -1,0 +1,72 @@
+{
+  "id": "observability.langfuse",
+  "version": "0.1.0",
+  "category": "observability",
+  "displayName": "Langfuse",
+  "description": "Langfuse trace backend (existing installation). Score write-back only where supported by its API.",
+  "documentationUrl": "https://langfuse.com/docs",
+  "capabilities": [
+    "observability.traces",
+    "observability.scores"
+  ],
+  "ports": [
+    {
+      "id": "ingest",
+      "direction": "input",
+      "type": "trace.batch.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": false
+    },
+    {
+      "id": "scores",
+      "direction": "input",
+      "type": "evaluation.result.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": false
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "baseUrl": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "uri"
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "api": {
+        "type": "string",
+        "description": "secret:// reference"
+      }
+    }
+  },
+  "deploymentModes": [
+    "existing"
+  ],
+  "constraints": {
+    "readinessRequired": [
+      "baseUrl"
+    ]
+  },
+  "dataHandling": {
+    "egress": "external",
+    "requiresEgressConsent": true
+  },
+  "targetMilestone": "M4",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

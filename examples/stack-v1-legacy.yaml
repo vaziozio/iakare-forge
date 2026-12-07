@@ -1,0 +1,148 @@
+apiVersion: evalmesh.io/v1alpha1
+kind: StackSpec
+metadata:
+  name: legacy-evaluation-only-demo
+  environment: development
+  revision: 1
+requirements:
+  applicationType: rag
+  peakQps: 50
+  averageQps: null
+  documents: 200000
+  latencyP95Ms: 4000
+  monthlyBudgetUsd: 8000
+  dataClassification: private
+  assumptions:
+  - Synthetic demo data only
+  - Production SLO unverified
+nodes:
+- id: app
+  componentRef: demo.trace-source@0.1.0
+  deploymentMode: local
+  config:
+    protocol: otlp
+- id: collector
+  componentRef: telemetry.otlp@0.1.0
+  deploymentMode: local
+  config:
+    redactPayloads: true
+- id: traces
+  componentRef: observability.langfuse@0.1.0
+  deploymentMode: existing
+  credentialRefs:
+    api: secret://demo/langfuse
+  config:
+    baseUrl: https://example.invalid
+- id: judge
+  componentRef: model.gemini@0.1.0
+  deploymentMode: existing
+  credentialRefs:
+    api: secret://demo/gemini
+  config:
+    modelId: null
+- id: eval
+  componentRef: evaluator.faithfulness@0.1.0
+  deploymentMode: local
+  config:
+    sampleRate: 0.1
+    rubricVersion: '1'
+- id: dataset
+  componentRef: dataset.jsonl@0.1.0
+  deploymentMode: local
+  config:
+    datasetVersionRef: demo-golden-v1
+- id: gate
+  componentRef: policy.threshold@0.1.0
+  deploymentMode: local
+  config:
+    metric: faithfulness
+    minScore: 0.9
+    minSamples: 50
+edges:
+- id: e1
+  source:
+    node: app
+    port: traces
+  target:
+    node: collector
+    port: ingest
+  kind: data
+- id: e2
+  source:
+    node: collector
+    port: traces
+  target:
+    node: traces
+    port: ingest
+  kind: data
+- id: e3
+  source:
+    node: collector
+    port: traces
+  target:
+    node: eval
+    port: online
+  kind: data
+- id: e4
+  source:
+    node: judge
+    port: inference
+  target:
+    node: eval
+    port: judge
+  kind: dependency
+- id: e5
+  source:
+    node: dataset
+    port: examples
+  target:
+    node: eval
+    port: offline
+  kind: data
+- id: e6
+  source:
+    node: eval
+    port: scores
+  target:
+    node: gate
+    port: results
+  kind: data
+- id: e7
+  source:
+    node: eval
+    port: scores
+  target:
+    node: traces
+    port: scores
+  kind: data
+policies:
+- id: no-private-egress
+  rule: require_explicit_consent_for_external_payloads
+runtime:
+  maxDailyEvaluationCostUsd: 5
+  missingEvidence: fail_closed
+layout:
+  app:
+    x: 0
+    y: 0
+  collector:
+    x: 250
+    y: 0
+  traces:
+    x: 550
+    y: 0
+  judge:
+    x: 0
+    y: 220
+  eval:
+    x: 550
+    y: 220
+  dataset:
+    x: 250
+    y: 380
+  gate:
+    x: 850
+    y: 220
+provenance:
+  origin: illustrative_fixture
+  planner: null

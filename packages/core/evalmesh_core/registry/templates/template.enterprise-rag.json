@@ -1,0 +1,255 @@
+{
+  "id": "template.enterprise-rag",
+  "version": "0.1.0",
+  "displayName": "Enterprise RAG",
+  "description": "Ingestion (upload, parse, chunk, embed, index) and ACL-filtered dense retrieval with citations.",
+  "capabilities": [
+    "rag.ingestion",
+    "rag.retrieval",
+    "retrieval.citations",
+    "security.acl"
+  ],
+  "parameters": [
+    {
+      "id": "topK",
+      "description": "Documents retrieved per query",
+      "default": 5
+    },
+    {
+      "id": "chunkSize",
+      "description": "Chunk size in tokens",
+      "default": 512
+    },
+    {
+      "id": "collection",
+      "description": "Vector collection name",
+      "default": "knowledge"
+    }
+  ],
+  "body": {
+    "publicPorts": [
+      {
+        "id": "retriever",
+        "direction": "output",
+        "targets": [
+          {
+            "node": "retrieve",
+            "port": "retriever"
+          }
+        ]
+      },
+      {
+        "id": "ingestTelemetry",
+        "direction": "output",
+        "targets": [
+          {
+            "node": "ingest",
+            "port": "telemetry"
+          }
+        ]
+      },
+      {
+        "id": "retrievalTelemetry",
+        "direction": "output",
+        "targets": [
+          {
+            "node": "retrieve",
+            "port": "telemetry"
+          }
+        ]
+      }
+    ],
+    "parameterBindings": [
+      {
+        "parameter": "topK",
+        "targets": [
+          "retrieve.topK"
+        ]
+      },
+      {
+        "parameter": "chunkSize",
+        "targets": [
+          "chunk.chunkSize"
+        ]
+      },
+      {
+        "parameter": "collection",
+        "targets": [
+          "index.collection"
+        ]
+      }
+    ],
+    "requiredCapabilities": [
+      "embedding.text",
+      "vector.store"
+    ],
+    "nodes": [
+      {
+        "id": "upload",
+        "componentRef": "source.upload@0.1.0",
+        "deploymentMode": "local",
+        "config": {}
+      },
+      {
+        "id": "parser",
+        "componentRef": "parser.pdf-text@0.1.0",
+        "deploymentMode": "local",
+        "config": {}
+      },
+      {
+        "id": "chunk",
+        "componentRef": "chunker.recursive@0.1.0",
+        "deploymentMode": "local",
+        "config": {
+          "overlap": 64
+        }
+      },
+      {
+        "id": "embed",
+        "componentRef": "embedding.provider@0.1.0",
+        "deploymentMode": "existing",
+        "config": {
+          "modelId": null
+        }
+      },
+      {
+        "id": "index",
+        "componentRef": "vector.qdrant@0.1.0",
+        "deploymentMode": "local",
+        "config": {
+          "aclRequired": true
+        }
+      },
+      {
+        "id": "ingest",
+        "componentRef": "ingestion.indexer@0.1.0",
+        "deploymentMode": "local",
+        "config": {}
+      },
+      {
+        "id": "retrieve",
+        "componentRef": "retrieval.dense@0.1.0",
+        "deploymentMode": "local",
+        "config": {
+          "aclRequired": true
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "source": {
+          "node": "upload",
+          "port": "documents"
+        },
+        "target": {
+          "node": "parser",
+          "port": "documents"
+        },
+        "kind": "data"
+      },
+      {
+        "id": "e2",
+        "source": {
+          "node": "parser",
+          "port": "parsed"
+        },
+        "target": {
+          "node": "chunk",
+          "port": "parsed"
+        },
+        "kind": "data"
+      },
+      {
+        "id": "e3",
+        "source": {
+          "node": "chunk",
+          "port": "chunks"
+        },
+        "target": {
+          "node": "ingest",
+          "port": "chunks"
+        },
+        "kind": "data"
+      },
+      {
+        "id": "e4",
+        "source": {
+          "node": "embed",
+          "port": "embedding"
+        },
+        "target": {
+          "node": "ingest",
+          "port": "embedder"
+        },
+        "kind": "dependency"
+      },
+      {
+        "id": "e5",
+        "source": {
+          "node": "index",
+          "port": "store"
+        },
+        "target": {
+          "node": "ingest",
+          "port": "index"
+        },
+        "kind": "dependency"
+      },
+      {
+        "id": "e6",
+        "source": {
+          "node": "index",
+          "port": "store"
+        },
+        "target": {
+          "node": "retrieve",
+          "port": "index"
+        },
+        "kind": "dependency"
+      },
+      {
+        "id": "e7",
+        "source": {
+          "node": "embed",
+          "port": "embedding"
+        },
+        "target": {
+          "node": "retrieve",
+          "port": "embedder"
+        },
+        "kind": "dependency"
+      }
+    ],
+    "layout": {
+      "upload": {
+        "x": 0,
+        "y": 0
+      },
+      "parser": {
+        "x": 260,
+        "y": 0
+      },
+      "chunk": {
+        "x": 520,
+        "y": 0
+      },
+      "embed": {
+        "x": 260,
+        "y": 200
+      },
+      "index": {
+        "x": 520,
+        "y": 320
+      },
+      "ingest": {
+        "x": 800,
+        "y": 100
+      },
+      "retrieve": {
+        "x": 800,
+        "y": 320
+      }
+    }
+  }
+}

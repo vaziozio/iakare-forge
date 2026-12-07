@@ -1,0 +1,112 @@
+{
+  "id": "toolkit.mcp-http",
+  "version": "0.1.0",
+  "category": "toolkit",
+  "displayName": "MCP toolkit (Streamable HTTP)",
+  "description": "MCP client over Streamable HTTP. Tools are discovered, never invented; writes denied by default.",
+  "documentationUrl": "https://modelcontextprotocol.io",
+  "capabilities": [
+    "toolkit.mcp",
+    "toolkit.discovery",
+    "toolkit.allowlist"
+  ],
+  "ports": [
+    {
+      "id": "tools",
+      "direction": "output",
+      "type": "toolkit.service.v1",
+      "kind": "dependency",
+      "cardinality": "many",
+      "required": false
+    },
+    {
+      "id": "telemetry",
+      "direction": "output",
+      "type": "trace.span.v1",
+      "kind": "telemetry",
+      "cardinality": "many",
+      "required": false,
+      "protocol": "async"
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "baseUrl": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "uri"
+      },
+      "allowedTools": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "uniqueItems": true
+      },
+      "deniedTools": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "uniqueItems": true
+      },
+      "defaultEffect": {
+        "enum": [
+          "deny_write"
+        ],
+        "default": "deny_write"
+      },
+      "timeoutMs": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 300000,
+        "default": 10000
+      },
+      "maxOutputBytes": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10485760
+      },
+      "maxCalls": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "api": {
+        "type": "string",
+        "description": "secret:// reference"
+      }
+    }
+  },
+  "deploymentModes": [
+    "local",
+    "existing"
+  ],
+  "constraints": {
+    "readinessRequired": [
+      "baseUrl"
+    ]
+  },
+  "dataHandling": {
+    "egress": "configurable"
+  },
+  "targetMilestone": "M3",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

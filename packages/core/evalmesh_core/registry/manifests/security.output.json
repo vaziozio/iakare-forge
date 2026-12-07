@@ -1,0 +1,67 @@
+{
+  "id": "security.output",
+  "version": "0.1.0",
+  "category": "guardrail",
+  "displayName": "Output guardrail",
+  "description": "Deterministic output checks (schema, citation presence, redaction).",
+  "documentationUrl": null,
+  "capabilities": [
+    "guardrail.output"
+  ],
+  "ports": [
+    {
+      "id": "input",
+      "direction": "input",
+      "type": "app.response.v1",
+      "kind": "data",
+      "cardinality": "one",
+      "required": true
+    },
+    {
+      "id": "allowed",
+      "direction": "output",
+      "type": "app.response.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": false
+    },
+    {
+      "id": "telemetry",
+      "direction": "output",
+      "type": "trace.span.v1",
+      "kind": "telemetry",
+      "cardinality": "many",
+      "required": false,
+      "protocol": "async"
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "requireCitations": {
+        "type": "boolean",
+        "default": true
+      },
+      "redactPii": {
+        "type": "boolean",
+        "default": false
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "deploymentModes": [
+    "local"
+  ],
+  "targetMilestone": "M3",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

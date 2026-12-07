@@ -1,0 +1,93 @@
+{
+  "id": "model.anthropic",
+  "version": "0.1.0",
+  "category": "model",
+  "displayName": "Anthropic Claude",
+  "description": "Anthropic Claude API model (BYOK).",
+  "documentationUrl": "https://docs.anthropic.com",
+  "capabilities": [
+    "inference.chat",
+    "inference.structured_output",
+    "inference.tool_calling"
+  ],
+  "ports": [
+    {
+      "id": "inference",
+      "direction": "output",
+      "type": "inference.service.v1",
+      "kind": "dependency",
+      "cardinality": "many",
+      "required": false
+    },
+    {
+      "id": "telemetry",
+      "direction": "output",
+      "type": "trace.span.v1",
+      "kind": "telemetry",
+      "cardinality": "many",
+      "required": false,
+      "protocol": "async"
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "modelId": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 200,
+        "description": "Provider model identifier; discover or confirm against the provider API."
+      },
+      "temperature": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 2
+      },
+      "maxOutputTokens": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "timeoutMs": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 600000,
+        "default": 30000
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "api"
+    ],
+    "properties": {
+      "api": {
+        "type": "string",
+        "description": "secret:// reference"
+      }
+    }
+  },
+  "deploymentModes": [
+    "existing"
+  ],
+  "constraints": {
+    "readinessRequired": [
+      "modelId"
+    ]
+  },
+  "dataHandling": {
+    "egress": "external",
+    "requiresEgressConsent": true
+  },
+  "targetMilestone": "M2",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

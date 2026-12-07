@@ -1,0 +1,63 @@
+{
+  "id": "parser.pdf-text",
+  "version": "0.1.0",
+  "category": "parser",
+  "displayName": "PDF/Text parser",
+  "description": "Extracts text and page offsets from textual PDF and plain text. No OCR; image-only PDFs yield a diagnostic.",
+  "documentationUrl": null,
+  "capabilities": [
+    "ingestion.parse",
+    "ingestion.parse.pdf",
+    "ingestion.parse.text"
+  ],
+  "ports": [
+    {
+      "id": "documents",
+      "direction": "input",
+      "type": "document.raw.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": true
+    },
+    {
+      "id": "parsed",
+      "direction": "output",
+      "type": "document.parsed.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": false
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "maxPages": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5000,
+        "default": 500
+      },
+      "timeoutMs": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 600000
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "deploymentModes": [
+    "local"
+  ],
+  "targetMilestone": "M2",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

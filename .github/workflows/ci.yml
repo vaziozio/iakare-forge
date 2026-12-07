@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: evalmesh_test
+          POSTGRES_USER: evalmesh
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U evalmesh -d evalmesh_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check packages apps/api tests && ruff format --check packages apps/api tests
+      - name: Type check
+        run: mypy
+      - name: Tests (SQLite)
+        run: pytest --cov --cov-report=term-missing
+      - name: Tests (PostgreSQL)
+        env:
+          EVALMESH_TEST_DATABASE_URL: postgresql+psycopg://evalmesh:ci-only-not-a-secret@localhost:5432/evalmesh_test
+        run: pytest tests/integration
+      - name: Schemas up to date
+        run: python -m evalmesh_core.schema_export packages/schemas && git diff --exit-code packages/schemas
+      - name: Dependency audit
+        run: pip-audit --skip-editable
+      - name: Validate examples with the CLI
+        run: evalmesh validate examples/stack.yaml && evalmesh validate examples/stack-v1-legacy.yaml
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Dependency audit (high and above)
+        run: npm audit --omit=dev --audit-level=high
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [python, web]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Compose smoke test
+        env:
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+        run: |
+          docker compose -f infra/compose/docker-compose.yml up --build -d --wait --wait-timeout 180
+          curl -fsS http://127.0.0.1:8000/health/ready
+          curl -fsS http://127.0.0.1:8080/api/v1/registry
+          docker compose -f infra/compose/docker-compose.yml down -v
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner -v

@@ -1,0 +1,62 @@
+{
+  "id": "telemetry.otlp",
+  "version": "0.1.0",
+  "category": "telemetry",
+  "displayName": "OTLP collector",
+  "description": "Receives OpenTelemetry spans, redacts payloads by default and forwards normalized batches.",
+  "documentationUrl": "https://opentelemetry.io/docs/",
+  "capabilities": [
+    "telemetry.otlp",
+    "telemetry.redaction"
+  ],
+  "ports": [
+    {
+      "id": "ingest",
+      "direction": "input",
+      "type": "trace.span.v1",
+      "kind": "telemetry",
+      "cardinality": "many",
+      "required": false,
+      "protocol": "async"
+    },
+    {
+      "id": "traces",
+      "direction": "output",
+      "type": "trace.batch.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": false
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "redactPayloads": {
+        "type": "boolean",
+        "default": true
+      },
+      "protocol": {
+        "enum": [
+          "otlp"
+        ]
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "deploymentModes": [
+    "local",
+    "existing"
+  ],
+  "targetMilestone": "M4",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

@@ -1,0 +1,54 @@
+{
+  "id": "dataset.jsonl",
+  "version": "0.1.0",
+  "category": "dataset",
+  "displayName": "JSONL dataset",
+  "description": "Immutable, versioned dataset uploaded as CSV/JSONL.",
+  "documentationUrl": null,
+  "capabilities": [
+    "dataset.versioned"
+  ],
+  "ports": [
+    {
+      "id": "examples",
+      "direction": "output",
+      "type": "dataset.example.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": false
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "datasetVersionRef": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 200
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "deploymentModes": [
+    "local"
+  ],
+  "constraints": {
+    "readinessRequired": [
+      "datasetVersionRef"
+    ]
+  },
+  "targetMilestone": "M4",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

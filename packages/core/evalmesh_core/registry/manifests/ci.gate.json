@@ -1,0 +1,49 @@
+{
+  "id": "ci.gate",
+  "version": "0.1.0",
+  "category": "ci_gate",
+  "displayName": "CI gate",
+  "description": "Turns policy decisions into a CI exit code (0 pass, 1 fail, 2 insufficient evidence) and JUnit/JSON report.",
+  "documentationUrl": null,
+  "capabilities": [
+    "ci.gate"
+  ],
+  "ports": [
+    {
+      "id": "decisions",
+      "direction": "input",
+      "type": "policy.decision.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": true
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "format": {
+        "enum": [
+          "junit",
+          "json"
+        ],
+        "default": "junit"
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "deploymentModes": [
+    "local"
+  ],
+  "targetMilestone": "M4",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

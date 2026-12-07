@@ -1,0 +1,60 @@
+{
+  "id": "source.upload",
+  "version": "0.1.0",
+  "category": "source",
+  "displayName": "File upload source",
+  "description": "Accepts user-uploaded PDF/TXT/Markdown documents into quarantine before parsing.",
+  "documentationUrl": null,
+  "capabilities": [
+    "ingestion.source",
+    "ingestion.upload"
+  ],
+  "ports": [
+    {
+      "id": "documents",
+      "direction": "output",
+      "type": "document.raw.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": false
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "maxFileBytes": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 104857600,
+        "default": 10485760
+      },
+      "allowedMimeTypes": {
+        "type": "array",
+        "items": {
+          "enum": [
+            "application/pdf",
+            "text/plain",
+            "text/markdown"
+          ]
+        },
+        "uniqueItems": true
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "deploymentModes": [
+    "local"
+  ],
+  "targetMilestone": "M2",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

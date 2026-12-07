@@ -1,0 +1,91 @@
+from __future__ import annotations
+
+import pytest
+from pydantic import ValidationError
+
+from evalmesh_core.ir.models import StackSpec
+from evalmesh_core.registry.loader import Registry, RegistryError
+from evalmesh_core.registry.models import ComponentManifest
+
+
+def test_every_example_ref_resolves(registry, stack_doc, legacy_doc):
+    for doc in (stack_doc, legacy_doc):
+        for node in doc["nodes"]:
+            assert registry.get(node["componentRef"]) is not None, node["componentRef"]
+
+
+def test_nothing_is_executable(registry):
+    comps = registry.components()
+    assert len(comps) >= 20
+    assert all(not c.executable for c in comps)
+    assert registry.summary()["implemented"] == 0
+
+
+def test_model_providers_present(registry):
+    ids = {c.id for c in registry.components()}
+    assert {"model.gemini", "model.openai", "model.anthropic", "model.openai-compatible"} <= ids
+
+
+def _minimal(**kw):
+    base = {
+        "id": "x.y",
+        "version": "0.1.0",
+        "category": "model",
+        "displayName": "X",
+        "description": "d",
+        "deploymentModes": ["local"],
+    }
+    base.update(kw)
+    return base
+
+
+def test_executable_requires_registered_adapter():
+    m = ComponentManifest.model_validate(_minimal(status="experimental", executable=True))
+    with pytest.raises(RegistryError, match="adapter"):
+        Registry([m])
+
+
+def test_planned_cannot_be_executable():
+    with pytest.raises(ValidationError):
+        ComponentManifest.model_validate(_minimal(executable=True))
+
+
+def test_duplicate_ports_rejected():
+    port = {"id": "a", "direction": "output", "type": "x.v1"}
+    with pytest.raises(ValidationError):
+        ComponentManifest.model_validate(_minimal(ports=[port, port]))
+
+
+def test_invalid_config_schema_rejected():
+    m = ComponentManifest.model_validate(_minimal(configSchema={"type": "nope"}))
+    with pytest.raises(RegistryError, match="invalid schema"):
+        Registry([m])
+
+
+def test_duplicate_manifest_rejected():
+    m = ComponentManifest.model_validate(_minimal())
+    with pytest.raises(RegistryError, match="duplicate"):
+        Registry([m, m])
+
+
+def test_template_instantiation(registry):
+    inst = registry.instantiate_template("template.enterprise-rag@0.1.0", "rag", {"topK": 8})
+    assert inst.templateRef == "template.enterprise-rag@0.1.0"
+    assert inst.parameters["topK"] == 8
+    assert {n.id for n in inst.nodes} >= {"retrieve", "index", "embed"}
+
+
+def test_template_unknown_parameter(registry):
+    with pytest.raises(RegistryError, match="unknown template parameters"):
+        registry.instantiate_template("template.enterprise-rag@0.1.0", "rag", {"nope": 1})
+
+
+def test_templates_validate_in_isolation(registry):
+    from evalmesh_core.harness.validate import validate_stack
+
+    for t in registry.templates():
+        inst = registry.instantiate_template(t.ref, "sg")
+        report = validate_stack(StackSpec.model_validate({"metadata": {"name": "t"}, "subgraphs": [inst.model_dump()]}), registry)
+        blockers = [d for d in report.diagnostics if d.severity == "blocker"]
+        # Only externally-provided inputs may be missing when a template stands alone.
+        assert all(d.ruleId == "port.required_unconnected" for d in blockers), blockers

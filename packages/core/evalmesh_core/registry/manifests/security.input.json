@@ -1,0 +1,68 @@
+{
+  "id": "security.input",
+  "version": "0.1.0",
+  "category": "guardrail",
+  "displayName": "Input guardrail",
+  "description": "Deterministic input checks (size, schema, prompt-injection signals). A risk signal, not a guarantee.",
+  "documentationUrl": null,
+  "capabilities": [
+    "guardrail.input"
+  ],
+  "ports": [
+    {
+      "id": "input",
+      "direction": "input",
+      "type": "app.request.v1",
+      "kind": "data",
+      "cardinality": "one",
+      "required": true
+    },
+    {
+      "id": "allowed",
+      "direction": "output",
+      "type": "app.request.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": false
+    },
+    {
+      "id": "telemetry",
+      "direction": "output",
+      "type": "trace.span.v1",
+      "kind": "telemetry",
+      "cardinality": "many",
+      "required": false,
+      "protocol": "async"
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "maxInputChars": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "flagPromptInjection": {
+        "type": "boolean",
+        "default": true
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "deploymentModes": [
+    "local"
+  ],
+  "targetMilestone": "M3",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

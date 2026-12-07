@@ -1,0 +1,555 @@
+{
+  "$defs": {
+    "DeploymentMode": {
+      "enum": [
+        "existing",
+        "local",
+        "managed"
+      ],
+      "title": "DeploymentMode",
+      "type": "string"
+    },
+    "Edge": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/EdgeKind",
+          "default": "data"
+        },
+        "source": {
+          "$ref": "#/$defs/Endpoint"
+        },
+        "target": {
+          "$ref": "#/$defs/Endpoint"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "target"
+      ],
+      "title": "Edge",
+      "type": "object"
+    },
+    "EdgeKind": {
+      "enum": [
+        "data",
+        "dependency",
+        "control",
+        "telemetry"
+      ],
+      "title": "EdgeKind",
+      "type": "string"
+    },
+    "Endpoint": {
+      "additionalProperties": false,
+      "properties": {
+        "node": {
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+          "title": "Node",
+          "type": "string"
+        },
+        "port": {
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+          "title": "Port",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "port"
+      ],
+      "title": "Endpoint",
+      "type": "object"
+    },
+    "Entrypoint": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "node": {
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+          "title": "Node",
+          "type": "string"
+        },
+        "port": {
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+          "title": "Port",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "node",
+        "port"
+      ],
+      "title": "Entrypoint",
+      "type": "object"
+    },
+    "LayoutEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "collapsed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Collapsed"
+        },
+        "x": {
+          "default": 0.0,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "default": 0.0,
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "title": "LayoutEntry",
+      "type": "object"
+    },
+    "Metadata": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "environment": {
+          "default": "development",
+          "title": "Environment",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "project": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Project"
+        },
+        "revision": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Metadata",
+      "type": "object"
+    },
+    "Node": {
+      "additionalProperties": false,
+      "properties": {
+        "componentRef": {
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)+@\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$",
+          "title": "Componentref",
+          "type": "string"
+        },
+        "config": {
+          "additionalProperties": true,
+          "title": "Config",
+          "type": "object"
+        },
+        "credentialRefs": {
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_-]{0,63}$": {
+              "pattern": "^secret://[a-z0-9][a-z0-9._/-]{0,199}$",
+              "type": "string"
+            }
+          },
+          "title": "Credentialrefs",
+          "type": "object"
+        },
+        "deploymentMode": {
+          "$ref": "#/$defs/DeploymentMode",
+          "default": "local"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "id": {
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        }
+      },
+      "required": [
+        "id",
+        "componentRef"
+      ],
+      "title": "Node",
+      "type": "object"
+    },
+    "ParameterBinding": {
+      "additionalProperties": false,
+      "description": "Propagates a subgraph parameter into ``targets`` given as ``<innerNode>.<configKey>``.",
+      "properties": {
+        "parameter": {
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+          "title": "Parameter",
+          "type": "string"
+        },
+        "targets": {
+          "items": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z][A-Za-z0-9_]*$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Targets",
+          "type": "array"
+        }
+      },
+      "required": [
+        "parameter",
+        "targets"
+      ],
+      "title": "ParameterBinding",
+      "type": "object"
+    },
+    "Policy": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "rule": {
+          "pattern": "^[a-z][a-z0-9_]{0,99}$",
+          "title": "Rule",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "rule"
+      ],
+      "title": "Policy",
+      "type": "object"
+    },
+    "Provenance": {
+      "additionalProperties": false,
+      "properties": {
+        "migratedFrom": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Migratedfrom"
+        },
+        "notes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        },
+        "origin": {
+          "default": "manual",
+          "title": "Origin",
+          "type": "string"
+        },
+        "planner": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Planner"
+        }
+      },
+      "title": "Provenance",
+      "type": "object"
+    },
+    "PublicPort": {
+      "additionalProperties": false,
+      "description": "Maps a port exposed by a subgraph instance to internal ports.\n\nInput public ports may fan out to several internal targets; output public ports map to exactly one.",
+      "properties": {
+        "direction": {
+          "enum": [
+            "input",
+            "output"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "targets": {
+          "items": {
+            "$ref": "#/$defs/Endpoint"
+          },
+          "minItems": 1,
+          "title": "Targets",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "direction",
+        "targets"
+      ],
+      "title": "PublicPort",
+      "type": "object"
+    },
+    "SubgraphInstance": {
+      "additionalProperties": false,
+      "properties": {
+        "edges": {
+          "items": {
+            "$ref": "#/$defs/Edge"
+          },
+          "title": "Edges",
+          "type": "array"
+        },
+        "id": {
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "layout": {
+          "additionalProperties": {
+            "$ref": "#/$defs/LayoutEntry"
+          },
+          "title": "Layout",
+          "type": "object"
+        },
+        "nodes": {
+          "items": {
+            "$ref": "#/$defs/Node"
+          },
+          "title": "Nodes",
+          "type": "array"
+        },
+        "parameterBindings": {
+          "items": {
+            "$ref": "#/$defs/ParameterBinding"
+          },
+          "title": "Parameterbindings",
+          "type": "array"
+        },
+        "parameters": {
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_-]{0,63}$": {}
+          },
+          "title": "Parameters",
+          "type": "object"
+        },
+        "publicPorts": {
+          "items": {
+            "$ref": "#/$defs/PublicPort"
+          },
+          "title": "Publicports",
+          "type": "array"
+        },
+        "requiredCapabilities": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Requiredcapabilities",
+          "type": "array"
+        },
+        "subgraphs": {
+          "items": {
+            "$ref": "#/$defs/SubgraphInstance"
+          },
+          "title": "Subgraphs",
+          "type": "array"
+        },
+        "templateRef": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)+@\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Templateref"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "SubgraphInstance",
+      "type": "object"
+    }
+  },
+  "$id": "https://evalmesh.dev/schemas/stackspec.v2alpha1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "const": "evalmesh.io/v2alpha1",
+      "default": "evalmesh.io/v2alpha1",
+      "title": "Apiversion",
+      "type": "string"
+    },
+    "edges": {
+      "items": {
+        "$ref": "#/$defs/Edge"
+      },
+      "title": "Edges",
+      "type": "array"
+    },
+    "entrypoints": {
+      "items": {
+        "$ref": "#/$defs/Entrypoint"
+      },
+      "title": "Entrypoints",
+      "type": "array"
+    },
+    "kind": {
+      "const": "StackSpec",
+      "default": "StackSpec",
+      "title": "Kind",
+      "type": "string"
+    },
+    "layout": {
+      "additionalProperties": {
+        "$ref": "#/$defs/LayoutEntry"
+      },
+      "title": "Layout",
+      "type": "object"
+    },
+    "metadata": {
+      "$ref": "#/$defs/Metadata"
+    },
+    "nodes": {
+      "items": {
+        "$ref": "#/$defs/Node"
+      },
+      "title": "Nodes",
+      "type": "array"
+    },
+    "policies": {
+      "items": {
+        "$ref": "#/$defs/Policy"
+      },
+      "title": "Policies",
+      "type": "array"
+    },
+    "provenance": {
+      "$ref": "#/$defs/Provenance"
+    },
+    "requirements": {
+      "additionalProperties": true,
+      "title": "Requirements",
+      "type": "object"
+    },
+    "runtime": {
+      "additionalProperties": true,
+      "title": "Runtime",
+      "type": "object"
+    },
+    "subgraphs": {
+      "items": {
+        "$ref": "#/$defs/SubgraphInstance"
+      },
+      "title": "Subgraphs",
+      "type": "array"
+    }
+  },
+  "required": [
+    "metadata"
+  ],
+  "title": "StackSpec",
+  "type": "object"
+}

@@ -1,0 +1,67 @@
+{
+  "id": "vector.qdrant",
+  "version": "0.1.0",
+  "category": "vector_store",
+  "displayName": "Qdrant vector store",
+  "description": "Qdrant collection used as vector index with ACL payload filters.",
+  "documentationUrl": "https://qdrant.tech/documentation/",
+  "capabilities": [
+    "vector.store",
+    "vector.dense",
+    "vector.filter"
+  ],
+  "ports": [
+    {
+      "id": "store",
+      "direction": "output",
+      "type": "vector.store.v1",
+      "kind": "dependency",
+      "cardinality": "many",
+      "required": false
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "collection"
+    ],
+    "properties": {
+      "collection": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{1,128}$"
+      },
+      "url": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "uri"
+      },
+      "aclRequired": {
+        "type": "boolean",
+        "default": true
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "api": {
+        "type": "string",
+        "description": "secret:// reference"
+      }
+    }
+  },
+  "deploymentModes": [
+    "local",
+    "existing"
+  ],
+  "targetMilestone": "M2",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

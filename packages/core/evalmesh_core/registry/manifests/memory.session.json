@@ -1,0 +1,53 @@
+{
+  "id": "memory.session",
+  "version": "0.1.0",
+  "category": "memory",
+  "displayName": "Session memory",
+  "description": "Session store with TTL, isolated by tenant/project/user/session.",
+  "documentationUrl": null,
+  "capabilities": [
+    "memory.session"
+  ],
+  "ports": [
+    {
+      "id": "store",
+      "direction": "output",
+      "type": "memory.store.v1",
+      "kind": "dependency",
+      "cardinality": "many",
+      "required": false
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "ttlSeconds": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 2592000,
+        "default": 3600
+      },
+      "maxMessages": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "deploymentModes": [
+    "local"
+  ],
+  "targetMilestone": "M3",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

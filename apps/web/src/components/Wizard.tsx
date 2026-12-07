@@ -1,0 +1,265 @@
+// Guided wizard: 3 questions → validated candidate architectures → open one in the editor.
+// Recommendations come from deterministic rules on the server (no LLM, nothing measured).
+import { useEffect, useRef, useState } from "react";
+import { api, type Candidate, type Recommendation, type WizardInput } from "../api/client";
+
+export const DEFAULT_INPUT: WizardInput = {
+  name: "my-ai-app",
+  useCase: "docs_qa",
+  dataSensitivity: "internal",
+  modelProvider: "gemini",
+  priority: "balanced",
+  evaluation: true,
+  expectedDailyUsers: null,
+};
+
+/** The one-click demo: a support assistant over help-center docs with an order-lookup tool. */
+export const DEMO_INPUT: WizardInput = {
+  ...DEFAULT_INPUT,
+  name: "demo-support-assistant",
+  useCase: "support_agent",
+  priority: "balanced",
+  expectedDailyUsers: 500,
+};
+
+interface Choice<T extends string> {
+  value: T;
+  title: string;
+  text: string;
+  icon?: string;
+}
+
+const USE_CASES: Choice<WizardInput["useCase"]>[] = [
+  { value: "chat", icon: "💬", title: "Chat assistant", text: "A conversational assistant that answers from the model's own knowledge." },
+  { value: "docs_qa", icon: "📄", title: "Answer questions from documents", text: "Upload PDFs or text; answers cite the passages they came from (RAG)." },
+  { value: "support_agent", icon: "🎧", title: "Customer support agent", text: "Answers from your help docs and looks up orders through tools (MCP)." },
+];
+const SENSITIVITY: Choice<WizardInput["dataSensitivity"]>[] = [
+  { value: "public", title: "Public", text: "Nothing sensitive." },
+  { value: "internal", title: "Internal", text: "Company data, not personal." },
+  { value: "confidential", title: "Confidential", text: "Personal or regulated data." },
+];
+const PROVIDERS: Choice<WizardInput["modelProvider"]>[] = [
+  { value: "gemini", title: "Google Gemini", text: "Hosted API" },
+  { value: "openai", title: "OpenAI", text: "Hosted API" },
+  { value: "anthropic", title: "Anthropic", text: "Hosted API" },
+  { value: "self_hosted", title: "Self-hosted", text: "OpenAI-compatible endpoint in your network" },
+];
+const PRIORITIES: Choice<WizardInput["priority"]>[] = [
+  { value: "cost", title: "Keep it simple", text: "Fewest parts, lowest running cost." },
+  { value: "balanced", title: "Balanced", text: "Basic protection and quality monitoring." },
+  { value: "quality", title: "Highest quality", text: "Guardrails, test set and a release gate." },
+];
+
+const STEPS = ["What", "Data & model", "Priorities", "Choose a design"];
+
+function Choices<T extends string>(props: { items: Choice<T>[]; value: T; onChange: (v: T) => void; columns?: number; name: string }) {
+  return (
+    <div className="choices" role="radiogroup" aria-label={props.name} style={{ gridTemplateColumns: `repeat(${props.columns ?? props.items.length}, 1fr)` }}>
+      {props.items.map((c) => (
+        <button
+          key={c.value}
+          role="radio"
+          aria-checked={props.value === c.value}
+          className={`choice ${props.value === c.value ? "on" : ""}`}
+          onClick={() => props.onChange(c.value)}
+        >
+          {c.icon && <span className="choice-icon">{c.icon}</span>}
+          <strong>{c.title}</strong>
+          <span className="muted">{c.text}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Wizard(props: {
+  initial?: WizardInput;
+  startAtResults?: boolean;
+  onCancel: () => void;
+  onUse: (input: WizardInput, candidate: Candidate) => Promise<void>;
+}) {
+  const [input, setInput] = useState<WizardInput>(props.initial ?? DEFAULT_INPUT);
+  const [step, setStep] = useState(0);
+  const [rec, setRec] = useState<Recommendation | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = <K extends keyof WizardInput>(k: K, v: WizardInput[K]) => setInput((i) => ({ ...i, [k]: v }));
+
+  const fetchCandidates = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setRec(await api.recommend(input));
+      setStep(3);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // One-click demo: jump straight to the designs for the preset answers.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (props.startAtResults && !autoStarted.current) {
+      autoStarted.current = true;
+      void fetchCandidates();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const use = async (c: Candidate) => {
+    setBusy(true);
+    try {
+      await props.onUse(input, c);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="wizard">
+      <header className="wizard-head">
+        <button className="link" onClick={props.onCancel}>
+          ← Back
+        </button>
+        <ol className="steps">
+          {STEPS.map((s, i) => (
+            <li key={s} className={i === step ? "on" : i < step ? "done" : ""}>
+              <span>{i + 1}</span> {s}
+            </li>
+          ))}
+        </ol>
+      </header>
+
+      <div className="wizard-body">
+        {step === 0 && (
+          <>
+            <h2>What do you want to build?</h2>
+            <Choices name="Use case" items={USE_CASES} value={input.useCase} onChange={(v) => set("useCase", v)} />
+          </>
+        )}
+        {step === 1 && (
+          <>
+            <h2>Your data and model</h2>
+            <h3>How sensitive is the data users send or the documents you index?</h3>
+            <Choices name="Data sensitivity" items={SENSITIVITY} value={input.dataSensitivity} onChange={(v) => set("dataSensitivity", v)} />
+            <h3>Which model provider?</h3>
+            <Choices name="Model provider" items={PROVIDERS} value={input.modelProvider} onChange={(v) => set("modelProvider", v)} columns={4} />
+            {input.dataSensitivity === "confidential" && input.modelProvider !== "self_hosted" && (
+              <p className="hint warn">Confidential data would be sent to an external provider. The design will record this trade-off.</p>
+            )}
+            <p className="muted small">You will not enter API keys here. The design only stores a reference like secret://app/gemini-api-key.</p>
+          </>
+        )}
+        {step === 2 && (
+          <>
+            <h2>What matters most?</h2>
+            <Choices name="Priority" items={PRIORITIES} value={input.priority} onChange={(v) => set("priority", v)} />
+            <div className="wizard-fields">
+              <label className="field">
+                <span>Name</span>
+                <input value={input.name} maxLength={80} onChange={(e) => set("name", e.target.value)} />
+              </label>
+              <label className="field">
+                <span>Expected daily users (optional)</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={input.expectedDailyUsers ?? ""}
+                  onChange={(e) => set("expectedDailyUsers", e.target.value === "" ? null : Math.max(0, Number(e.target.value)))}
+                />
+              </label>
+              <label className="field inline">
+                <input type="checkbox" checked={input.evaluation} onChange={(e) => set("evaluation", e.target.checked)} />
+                <span>Monitor answer quality (traces + evaluation)</span>
+              </label>
+            </div>
+          </>
+        )}
+        {step === 3 && rec && (
+          <>
+            <h2>Pick a design</h2>
+            <p className="notice">ⓘ {rec.notice}</p>
+            <div className="candidates">
+              {rec.candidates.map((c) => (
+                <CandidateCard key={c.id} c={c} busy={busy} onUse={() => void use(c)} />
+              ))}
+            </div>
+          </>
+        )}
+        {error && <p className="error">{error}</p>}
+      </div>
+
+      {step < 3 && (
+        <footer className="wizard-foot">
+          <button onClick={() => (step === 0 ? props.onCancel() : setStep(step - 1))}>{step === 0 ? "Cancel" : "Back"}</button>
+          {step < 2 ? (
+            <button className="primary" onClick={() => setStep(step + 1)}>
+              Next
+            </button>
+          ) : (
+            <button className="primary" disabled={busy || !input.name.trim()} onClick={() => void fetchCandidates()}>
+              {busy ? "Generating…" : "See designs"}
+            </button>
+          )}
+        </footer>
+      )}
+      {step === 3 && (
+        <footer className="wizard-foot">
+          <button onClick={() => setStep(2)}>Change answers</button>
+        </footer>
+      )}
+    </div>
+  );
+}
+
+function CandidateCard({ c, busy, onUse }: { c: Candidate; busy: boolean; onUse: () => void }) {
+  return (
+    <article className={`candidate ${c.recommended ? "recommended" : ""}`}>
+      {c.recommended && <div className="ribbon">Recommended for you</div>}
+      <h3>{c.title}</h3>
+      <p>{c.summary}</p>
+      <div className="facts">
+        <span>{c.components.length} components</span>
+        <span className="ok">✓ structurally valid</span>
+        <span className={c.dataLeavesNetwork ? "warn" : "ok"}>{c.dataLeavesNetwork ? "Data sent to provider" : "Data stays in your network"}</span>
+      </div>
+      <details open={c.recommended}>
+        <summary>Why</summary>
+        <ul>
+          {c.rationale.map((r) => (
+            <li key={r}>{r}</li>
+          ))}
+        </ul>
+      </details>
+      {c.tradeoffs.length > 0 && (
+        <details>
+          <summary>Trade-offs ({c.tradeoffs.length})</summary>
+          <ul>
+            {c.tradeoffs.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <details>
+        <summary>Still to decide ({c.unknowns.length})</summary>
+        <ul>
+          {c.unknowns.map((r) => (
+            <li key={r}>{r}</li>
+          ))}
+        </ul>
+      </details>
+      <details>
+        <summary>Components</summary>
+        <p className="muted small">{c.components.join(" · ")}</p>
+      </details>
+      <button className={c.recommended ? "primary" : ""} disabled={busy} onClick={onUse}>
+        Use this design
+      </button>
+    </article>
+  );
+}

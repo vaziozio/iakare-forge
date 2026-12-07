@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "evalmesh-core"
+version = "0.1.0"
+description = "EvalMesh core: Architecture IR, registry, composition and structural harness"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+dependencies = [
+  "pydantic==2.14.4",
+  "pyyaml==6.0.4",
+  "jsonschema==4.26.0",
+]
+
+[project.scripts]
+evalmesh = "evalmesh_core.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["evalmesh_core*"]
+
+[tool.setuptools.package-data]
+evalmesh_core = ["registry/manifests/*.json", "registry/templates/*.json", "py.typed"]

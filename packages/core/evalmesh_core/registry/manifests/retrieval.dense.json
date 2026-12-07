@@ -1,0 +1,84 @@
+{
+  "id": "retrieval.dense",
+  "version": "0.1.0",
+  "category": "retriever",
+  "displayName": "Dense retriever",
+  "description": "ACL-filtered dense retrieval with citations metadata.",
+  "documentationUrl": null,
+  "capabilities": [
+    "retrieval.dense",
+    "retrieval.citations",
+    "security.acl"
+  ],
+  "ports": [
+    {
+      "id": "index",
+      "direction": "input",
+      "type": "vector.store.v1",
+      "kind": "dependency",
+      "cardinality": "one",
+      "required": true
+    },
+    {
+      "id": "embedder",
+      "direction": "input",
+      "type": "embedding.service.v1",
+      "kind": "dependency",
+      "cardinality": "one",
+      "required": true
+    },
+    {
+      "id": "retriever",
+      "direction": "output",
+      "type": "retrieval.service.v1",
+      "kind": "dependency",
+      "cardinality": "many",
+      "required": false
+    },
+    {
+      "id": "telemetry",
+      "direction": "output",
+      "type": "trace.span.v1",
+      "kind": "telemetry",
+      "cardinality": "many",
+      "required": false,
+      "protocol": "async"
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "topK": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100,
+        "default": 5
+      },
+      "aclRequired": {
+        "type": "boolean",
+        "default": true
+      },
+      "tokenBudget": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000000
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "deploymentModes": [
+    "local"
+  ],
+  "targetMilestone": "M2",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

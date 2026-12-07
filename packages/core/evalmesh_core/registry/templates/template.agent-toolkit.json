@@ -1,0 +1,177 @@
+{
+  "id": "template.agent-toolkit",
+  "version": "0.1.0",
+  "displayName": "Agent with MCP toolkit",
+  "description": "Bounded agent with model, MCP toolkit (read-only allowlist) and session memory.",
+  "capabilities": [
+    "agent.tool_loop",
+    "toolkit.mcp",
+    "memory.session"
+  ],
+  "parameters": [
+    {
+      "id": "maxSteps",
+      "description": "Maximum agent steps",
+      "default": 6
+    },
+    {
+      "id": "mcpBaseUrl",
+      "description": "MCP server URL",
+      "default": null
+    }
+  ],
+  "body": {
+    "publicPorts": [
+      {
+        "id": "request",
+        "direction": "input",
+        "targets": [
+          {
+            "node": "agent",
+            "port": "request"
+          }
+        ]
+      },
+      {
+        "id": "retrieval",
+        "direction": "input",
+        "targets": [
+          {
+            "node": "agent",
+            "port": "retrieval"
+          }
+        ]
+      },
+      {
+        "id": "answer",
+        "direction": "output",
+        "targets": [
+          {
+            "node": "agent",
+            "port": "answer"
+          }
+        ]
+      },
+      {
+        "id": "telemetry",
+        "direction": "output",
+        "targets": [
+          {
+            "node": "agent",
+            "port": "telemetry"
+          }
+        ]
+      }
+    ],
+    "parameterBindings": [
+      {
+        "parameter": "maxSteps",
+        "targets": [
+          "agent.maxSteps"
+        ]
+      },
+      {
+        "parameter": "mcpBaseUrl",
+        "targets": [
+          "mcp.baseUrl"
+        ]
+      }
+    ],
+    "requiredCapabilities": [
+      "inference.tool_calling",
+      "toolkit.mcp"
+    ],
+    "nodes": [
+      {
+        "id": "model",
+        "componentRef": "model.gemini@0.1.0",
+        "deploymentMode": "existing",
+        "config": {
+          "modelId": null
+        }
+      },
+      {
+        "id": "mcp",
+        "componentRef": "toolkit.mcp-http@0.1.0",
+        "deploymentMode": "local",
+        "config": {
+          "allowedTools": [],
+          "defaultEffect": "deny_write"
+        }
+      },
+      {
+        "id": "memory",
+        "componentRef": "memory.session@0.1.0",
+        "deploymentMode": "local",
+        "config": {
+          "ttlSeconds": 3600
+        }
+      },
+      {
+        "id": "agent",
+        "componentRef": "agent.bounded@0.1.0",
+        "deploymentMode": "local",
+        "config": {
+          "maxToolCalls": 3,
+          "deadlineMs": 30000
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "source": {
+          "node": "model",
+          "port": "inference"
+        },
+        "target": {
+          "node": "agent",
+          "port": "model"
+        },
+        "kind": "dependency"
+      },
+      {
+        "id": "e2",
+        "source": {
+          "node": "mcp",
+          "port": "tools"
+        },
+        "target": {
+          "node": "agent",
+          "port": "toolkit"
+        },
+        "kind": "dependency"
+      },
+      {
+        "id": "e3",
+        "source": {
+          "node": "memory",
+          "port": "store"
+        },
+        "target": {
+          "node": "agent",
+          "port": "memory"
+        },
+        "kind": "dependency"
+      }
+    ],
+    "layout": {
+      "model": {
+        "x": 0,
+        "y": 0
+      },
+      "mcp": {
+        "x": 0,
+        "y": 180
+      },
+      "memory": {
+        "x": 0,
+        "y": 360
+      },
+      "agent": {
+        "x": 320,
+        "y": 180
+      }
+    }
+  }
+}

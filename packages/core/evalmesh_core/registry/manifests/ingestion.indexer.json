@@ -1,0 +1,74 @@
+{
+  "id": "ingestion.indexer",
+  "version": "0.1.0",
+  "category": "ingestion",
+  "displayName": "Indexer",
+  "description": "Embeds chunks and upserts them into a versioned index; publishes only after completion.",
+  "documentationUrl": null,
+  "capabilities": [
+    "ingestion.index",
+    "index.versioning"
+  ],
+  "ports": [
+    {
+      "id": "chunks",
+      "direction": "input",
+      "type": "chunk.batch.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": true
+    },
+    {
+      "id": "embedder",
+      "direction": "input",
+      "type": "embedding.service.v1",
+      "kind": "dependency",
+      "cardinality": "one",
+      "required": true
+    },
+    {
+      "id": "index",
+      "direction": "input",
+      "type": "vector.store.v1",
+      "kind": "dependency",
+      "cardinality": "one",
+      "required": true
+    },
+    {
+      "id": "telemetry",
+      "direction": "output",
+      "type": "trace.span.v1",
+      "kind": "telemetry",
+      "cardinality": "many",
+      "required": false,
+      "protocol": "async"
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "batchSize": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1024,
+        "default": 64
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "deploymentModes": [
+    "local"
+  ],
+  "targetMilestone": "M2",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

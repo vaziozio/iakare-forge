@@ -1,0 +1,73 @@
+{
+  "id": "policy.threshold",
+  "version": "0.1.0",
+  "category": "policy",
+  "displayName": "Threshold policy",
+  "description": "Metric threshold with minimum samples; missing evidence never passes.",
+  "documentationUrl": null,
+  "capabilities": [
+    "policy.threshold",
+    "quality.gate"
+  ],
+  "ports": [
+    {
+      "id": "results",
+      "direction": "input",
+      "type": "evaluation.result.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": true
+    },
+    {
+      "id": "decisions",
+      "direction": "output",
+      "type": "policy.decision.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": false
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "metric",
+      "minScore",
+      "minSamples"
+    ],
+    "properties": {
+      "metric": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minScore": {
+        "type": "number"
+      },
+      "minSamples": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "missingData": {
+        "enum": [
+          "insufficient_evidence",
+          "fail"
+        ],
+        "default": "insufficient_evidence"
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "deploymentModes": [
+    "local"
+  ],
+  "targetMilestone": "M4",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

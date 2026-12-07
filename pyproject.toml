@@ -1,0 +1,39 @@
+# Workspace-level tool configuration (not a package). Packages: packages/core, apps/api.
+
+[tool.ruff]
+line-length = 140
+target-version = "py312"
+extend-exclude = ["apps/web", "node_modules", ".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "BLE", "RUF", "SIM", "PL"]
+ignore = ["PLR0913", "PLR2004", "PLR0912", "PLR0915", "PLR0911", "PLR0917", "S101", "RUF012", "PLC0415", "B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "PLR", "B"]
+"apps/api/evalmesh_api/migrations/**" = ["I"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["evalmesh_core", "evalmesh_api"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+packages = ["evalmesh_core", "evalmesh_api"]
+mypy_path = ["packages/core", "apps/api"]
+exclude = ["migrations/"]
+
+[[tool.mypy.overrides]]
+module = ["evalmesh_api.migrations.*"]
+ignore_errors = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = ["postgres: requires EVALMESH_TEST_DATABASE_URL pointing at PostgreSQL"]
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient` is deprecated"]
+
+[tool.coverage.run]
+source = ["evalmesh_core", "evalmesh_api"]
+omit = ["*/migrations/*"]

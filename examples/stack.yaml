@@ -1,0 +1,377 @@
+apiVersion: evalmesh.io/v2alpha1
+kind: StackSpec
+metadata:
+  name: rag-mcp-agent-demo
+  environment: development
+  revision: 1
+requirements:
+  applicationType: agentic_rag
+  dataClassification: synthetic
+  peakQps: null
+  monthlyBudgetUsd: null
+nodes:
+- id: upload
+  componentRef: source.upload@0.1.0
+  deploymentMode: local
+  config: {}
+- id: parser
+  componentRef: parser.pdf-text@0.1.0
+  deploymentMode: local
+  config: {}
+- id: chunk
+  componentRef: chunker.recursive@0.1.0
+  deploymentMode: local
+  config:
+    chunkSize: 512
+    overlap: 64
+- id: embed
+  componentRef: embedding.provider@0.1.0
+  deploymentMode: existing
+  config:
+    modelId: null
+  credentialRefs:
+    api: secret://demo/embedding
+- id: index
+  componentRef: vector.qdrant@0.1.0
+  deploymentMode: local
+  config:
+    collection: demo
+    aclRequired: true
+- id: ingest
+  componentRef: ingestion.indexer@0.1.0
+  deploymentMode: local
+  config: {}
+- id: retrieve
+  componentRef: retrieval.dense@0.1.0
+  deploymentMode: local
+  config:
+    topK: 5
+    aclRequired: true
+- id: entry
+  componentRef: runtime.http@0.1.0
+  deploymentMode: local
+  config: {}
+- id: guard
+  componentRef: security.input@0.1.0
+  deploymentMode: local
+  config: {}
+- id: model
+  componentRef: model.gemini@0.1.0
+  deploymentMode: existing
+  config:
+    modelId: null
+  credentialRefs:
+    api: secret://demo/model
+- id: mcp
+  componentRef: toolkit.mcp-http@0.1.0
+  deploymentMode: local
+  config:
+    baseUrl: http://mcp-demo:8000/mcp
+    allowedTools:
+    - get_order_status
+    defaultEffect: deny_write
+- id: agent
+  componentRef: agent.bounded@0.1.0
+  deploymentMode: local
+  config:
+    maxSteps: 6
+    maxToolCalls: 3
+    deadlineMs: 30000
+- id: memory
+  componentRef: memory.session@0.1.0
+  deploymentMode: local
+  config:
+    ttlSeconds: 3600
+- id: out
+  componentRef: security.output@0.1.0
+  deploymentMode: local
+  config: {}
+- id: response
+  componentRef: runtime.response@0.1.0
+  deploymentMode: local
+  config: {}
+- id: otel
+  componentRef: telemetry.otlp@0.1.0
+  deploymentMode: local
+  config:
+    redactPayloads: true
+- id: langfuse
+  componentRef: observability.langfuse@0.1.0
+  deploymentMode: existing
+  config:
+    baseUrl: https://example.invalid
+  credentialRefs:
+    api: secret://demo/langfuse
+- id: judge
+  componentRef: model.gemini@0.1.0
+  deploymentMode: existing
+  config:
+    modelId: null
+  credentialRefs:
+    api: secret://demo/judge
+- id: eval
+  componentRef: evaluator.bundle@0.1.0
+  deploymentMode: local
+  config:
+    sampleRate: 0.1
+    metrics:
+    - faithfulness
+    - answer_relevance
+    - recall_at_k
+- id: dataset
+  componentRef: dataset.jsonl@0.1.0
+  deploymentMode: local
+  config:
+    datasetVersionRef: demo-golden-v1
+- id: gate
+  componentRef: policy.threshold@0.1.0
+  deploymentMode: local
+  config:
+    metric: faithfulness
+    minScore: 0.9
+    minSamples: 20
+edges:
+- id: e1
+  source:
+    node: upload
+    port: documents
+  target:
+    node: parser
+    port: documents
+  kind: data
+- id: e2
+  source:
+    node: parser
+    port: parsed
+  target:
+    node: chunk
+    port: parsed
+  kind: data
+- id: e3
+  source:
+    node: chunk
+    port: chunks
+  target:
+    node: ingest
+    port: chunks
+  kind: data
+- id: e4
+  source:
+    node: entry
+    port: request
+  target:
+    node: guard
+    port: input
+  kind: data
+- id: e5
+  source:
+    node: guard
+    port: allowed
+  target:
+    node: agent
+    port: request
+  kind: data
+- id: e6
+  source:
+    node: agent
+    port: answer
+  target:
+    node: out
+    port: input
+  kind: data
+- id: e7
+  source:
+    node: out
+    port: allowed
+  target:
+    node: response
+    port: answer
+  kind: data
+- id: e8
+  source:
+    node: otel
+    port: traces
+  target:
+    node: langfuse
+    port: ingest
+  kind: data
+- id: e9
+  source:
+    node: otel
+    port: traces
+  target:
+    node: eval
+    port: online
+  kind: data
+- id: e10
+  source:
+    node: dataset
+    port: examples
+  target:
+    node: eval
+    port: offline
+  kind: data
+- id: e11
+  source:
+    node: eval
+    port: scores
+  target:
+    node: gate
+    port: results
+  kind: data
+- id: e12
+  source:
+    node: embed
+    port: embedding
+  target:
+    node: ingest
+    port: embedder
+  kind: dependency
+- id: e13
+  source:
+    node: index
+    port: store
+  target:
+    node: ingest
+    port: index
+  kind: dependency
+- id: e14
+  source:
+    node: index
+    port: store
+  target:
+    node: retrieve
+    port: index
+  kind: dependency
+- id: e15
+  source:
+    node: embed
+    port: embedding
+  target:
+    node: retrieve
+    port: embedder
+  kind: dependency
+- id: e16
+  source:
+    node: retrieve
+    port: retriever
+  target:
+    node: agent
+    port: retrieval
+  kind: dependency
+- id: e17
+  source:
+    node: model
+    port: inference
+  target:
+    node: agent
+    port: model
+  kind: dependency
+- id: e18
+  source:
+    node: mcp
+    port: tools
+  target:
+    node: agent
+    port: toolkit
+  kind: dependency
+- id: e19
+  source:
+    node: memory
+    port: store
+  target:
+    node: agent
+    port: memory
+  kind: dependency
+- id: e20
+  source:
+    node: judge
+    port: inference
+  target:
+    node: eval
+    port: judge
+  kind: dependency
+- id: e21
+  source:
+    node: entry
+    port: app
+  target:
+    node: eval
+    port: replayTarget
+  kind: dependency
+- id: e22
+  source:
+    node: ingest
+    port: telemetry
+  target:
+    node: otel
+    port: ingest
+  kind: telemetry
+- id: e23
+  source:
+    node: retrieve
+    port: telemetry
+  target:
+    node: otel
+    port: ingest
+  kind: telemetry
+- id: e24
+  source:
+    node: agent
+    port: telemetry
+  target:
+    node: otel
+    port: ingest
+  kind: telemetry
+- id: e25
+  source:
+    node: mcp
+    port: telemetry
+  target:
+    node: otel
+    port: ingest
+  kind: telemetry
+- id: e26
+  source:
+    node: guard
+    port: telemetry
+  target:
+    node: otel
+    port: ingest
+  kind: telemetry
+- id: e27
+  source:
+    node: out
+    port: telemetry
+  target:
+    node: otel
+    port: ingest
+  kind: telemetry
+- id: e28
+  source:
+    node: model
+    port: telemetry
+  target:
+    node: otel
+    port: ingest
+  kind: telemetry
+subgraphs: []
+entrypoints:
+- id: chat
+  node: entry
+  port: request
+- id: ingest
+  node: upload
+  port: documents
+policies:
+- id: acl
+  rule: enforce_document_acl
+- id: tools
+  rule: deny_unapproved_writes
+runtime:
+  maxDailyEvaluationCostUsd: 5
+  missingEvidence: fail_closed
+layout: {}
+provenance:
+  origin: illustrative_fixture
+  planner: null

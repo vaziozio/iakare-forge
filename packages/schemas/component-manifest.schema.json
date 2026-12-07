@@ -1,0 +1,359 @@
+{
+  "$defs": {
+    "Category": {
+      "enum": [
+        "entrypoint",
+        "agent",
+        "workflow",
+        "toolkit",
+        "source",
+        "parser",
+        "chunker",
+        "embedding",
+        "vector_store",
+        "ingestion",
+        "retriever",
+        "reranker",
+        "memory",
+        "guardrail",
+        "cache",
+        "model",
+        "model_gateway",
+        "telemetry",
+        "observability",
+        "dataset",
+        "evaluator",
+        "policy",
+        "output",
+        "alert",
+        "ci_gate",
+        "storage"
+      ],
+      "title": "Category",
+      "type": "string"
+    },
+    "ComponentStatus": {
+      "enum": [
+        "planned",
+        "experimental",
+        "implemented"
+      ],
+      "title": "ComponentStatus",
+      "type": "string"
+    },
+    "Constraints": {
+      "additionalProperties": false,
+      "properties": {
+        "readinessRequired": {
+          "description": "Config keys that must be non-null for the node to be 'configured'.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Readinessrequired",
+          "type": "array"
+        },
+        "requiredExampleFields": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Requiredexamplefields",
+          "type": "array"
+        },
+        "requiresAnyInput": {
+          "items": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "title": "Requiresanyinput",
+          "type": "array"
+        }
+      },
+      "title": "Constraints",
+      "type": "object"
+    },
+    "DataHandling": {
+      "additionalProperties": false,
+      "properties": {
+        "egress": {
+          "default": "none",
+          "enum": [
+            "none",
+            "external",
+            "configurable"
+          ],
+          "title": "Egress",
+          "type": "string"
+        },
+        "maySendToJudge": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Maysendtojudge",
+          "type": "array"
+        },
+        "requiresEgressConsent": {
+          "default": false,
+          "title": "Requiresegressconsent",
+          "type": "boolean"
+        }
+      },
+      "title": "DataHandling",
+      "type": "object"
+    },
+    "DeploymentMode": {
+      "enum": [
+        "existing",
+        "local",
+        "managed"
+      ],
+      "title": "DeploymentMode",
+      "type": "string"
+    },
+    "EdgeKind": {
+      "enum": [
+        "data",
+        "dependency",
+        "control",
+        "telemetry"
+      ],
+      "title": "EdgeKind",
+      "type": "string"
+    },
+    "PortSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "cardinality": {
+          "default": "many",
+          "enum": [
+            "one",
+            "many"
+          ],
+          "title": "Cardinality",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "direction": {
+          "enum": [
+            "input",
+            "output"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/EdgeKind",
+          "default": "data"
+        },
+        "protocol": {
+          "default": "sync",
+          "enum": [
+            "sync",
+            "async",
+            "stream"
+          ],
+          "title": "Protocol",
+          "type": "string"
+        },
+        "required": {
+          "default": false,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "sensitivity": {
+          "default": "internal",
+          "enum": [
+            "public",
+            "internal",
+            "confidential",
+            "secret"
+          ],
+          "title": "Sensitivity",
+          "type": "string"
+        },
+        "type": {
+          "pattern": "^[a-z][a-z0-9]*(\\.[a-z0-9]+)*\\.v\\d+$",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "direction",
+        "type"
+      ],
+      "title": "PortSpec",
+      "type": "object"
+    }
+  },
+  "$id": "https://evalmesh.dev/schemas/component-manifest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "adapterVersion": {
+      "anyOf": [
+        {
+          "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Adapterversion"
+    },
+    "capabilities": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Capabilities",
+      "type": "array"
+    },
+    "category": {
+      "$ref": "#/$defs/Category"
+    },
+    "compatibilityVersion": {
+      "default": "v2alpha1",
+      "title": "Compatibilityversion",
+      "type": "string"
+    },
+    "configSchema": {
+      "additionalProperties": true,
+      "title": "Configschema",
+      "type": "object"
+    },
+    "constraints": {
+      "$ref": "#/$defs/Constraints"
+    },
+    "credentialSchema": {
+      "additionalProperties": true,
+      "title": "Credentialschema",
+      "type": "object"
+    },
+    "dataHandling": {
+      "$ref": "#/$defs/DataHandling"
+    },
+    "deploymentModes": {
+      "items": {
+        "$ref": "#/$defs/DeploymentMode"
+      },
+      "minItems": 1,
+      "title": "Deploymentmodes",
+      "type": "array"
+    },
+    "description": {
+      "title": "Description",
+      "type": "string"
+    },
+    "displayName": {
+      "title": "Displayname",
+      "type": "string"
+    },
+    "documentationUrl": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Documentationurl"
+    },
+    "executable": {
+      "default": false,
+      "title": "Executable",
+      "type": "boolean"
+    },
+    "healthProbe": {
+      "default": "none",
+      "enum": [
+        "none",
+        "adapter_defined",
+        "http"
+      ],
+      "title": "Healthprobe",
+      "type": "string"
+    },
+    "id": {
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)+$",
+      "title": "Id",
+      "type": "string"
+    },
+    "license": {
+      "default": "TBD-before-release",
+      "title": "License",
+      "type": "string"
+    },
+    "ports": {
+      "items": {
+        "$ref": "#/$defs/PortSpec"
+      },
+      "title": "Ports",
+      "type": "array"
+    },
+    "status": {
+      "$ref": "#/$defs/ComponentStatus",
+      "default": "planned"
+    },
+    "supportedRegions": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Supportedregions"
+    },
+    "targetMilestone": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Targetmilestone"
+    },
+    "version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$",
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "version",
+    "category",
+    "displayName",
+    "description",
+    "deploymentModes"
+  ],
+  "title": "ComponentManifest",
+  "type": "object"
+}

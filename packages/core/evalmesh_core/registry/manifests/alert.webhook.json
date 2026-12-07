@@ -1,0 +1,67 @@
+{
+  "id": "alert.webhook",
+  "version": "0.1.0",
+  "category": "alert",
+  "displayName": "Signed webhook alert",
+  "description": "Sends deduplicated, signed alert events. No raw PII.",
+  "documentationUrl": null,
+  "capabilities": [
+    "alert.webhook"
+  ],
+  "ports": [
+    {
+      "id": "decisions",
+      "direction": "input",
+      "type": "policy.decision.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": true
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "url": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "uri"
+      },
+      "cooldownSeconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 86400
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "signingKey": {
+        "type": "string",
+        "description": "secret:// reference"
+      }
+    }
+  },
+  "deploymentModes": [
+    "existing"
+  ],
+  "constraints": {
+    "readinessRequired": [
+      "url"
+    ]
+  },
+  "dataHandling": {
+    "egress": "external"
+  },
+  "targetMilestone": "M4",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

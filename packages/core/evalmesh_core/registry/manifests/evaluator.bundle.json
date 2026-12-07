@@ -1,0 +1,115 @@
+{
+  "id": "evaluator.bundle",
+  "version": "0.1.0",
+  "category": "evaluator",
+  "displayName": "Evaluator bundle",
+  "description": "Runs a set of metrics online (sampled traces) and/or offline (datasets). Judge needed only for judge-based metrics.",
+  "documentationUrl": null,
+  "capabilities": [
+    "evaluation.online",
+    "evaluation.offline"
+  ],
+  "ports": [
+    {
+      "id": "online",
+      "direction": "input",
+      "type": "trace.batch.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": false
+    },
+    {
+      "id": "offline",
+      "direction": "input",
+      "type": "dataset.example.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": false
+    },
+    {
+      "id": "judge",
+      "direction": "input",
+      "type": "inference.service.v1",
+      "kind": "dependency",
+      "cardinality": "one",
+      "required": false
+    },
+    {
+      "id": "replayTarget",
+      "direction": "input",
+      "type": "app.endpoint.v1",
+      "kind": "dependency",
+      "cardinality": "one",
+      "required": false
+    },
+    {
+      "id": "scores",
+      "direction": "output",
+      "type": "evaluation.result.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": false
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "metrics"
+    ],
+    "properties": {
+      "sampleRate": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "metrics": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {
+          "enum": [
+            "faithfulness",
+            "answer_relevance",
+            "recall_at_k",
+            "mrr",
+            "ndcg_at_k",
+            "exact_match",
+            "latency",
+            "error_rate",
+            "token_usage",
+            "cost"
+          ]
+        }
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "deploymentModes": [
+    "local"
+  ],
+  "constraints": {
+    "requiresAnyInput": [
+      "online",
+      "offline"
+    ]
+  },
+  "dataHandling": {
+    "maySendToJudge": [
+      "answer",
+      "retrievedContext",
+      "query"
+    ],
+    "requiresEgressConsent": true
+  },
+  "targetMilestone": "M4",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

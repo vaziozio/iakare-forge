@@ -1,0 +1,402 @@
+import { ReactFlowProvider } from "@xyflow/react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, ApiError, problemDiagnostics, type Candidate, type StackSummary, type WizardInput } from "./api/client";
+import { Canvas } from "./components/Canvas";
+import { DiagnosticsPanel } from "./components/DiagnosticsPanel";
+import { Home } from "./components/Home";
+import { Inspector } from "./components/Inspector";
+import { Palette } from "./components/Palette";
+import { TopBar } from "./components/TopBar";
+import { DEMO_INPUT, Wizard } from "./components/Wizard";
+import type { StackSpec } from "./ir/types";
+import { editorStore, useEditor } from "./store";
+
+const LOCAL_KEY = (id: string) => `evalmesh.draft.${id}`;
+
+interface LocalDraft {
+  draftVersion: number;
+  doc: StackSpec;
+}
+
+function readLocal(id: string): LocalDraft | null {
+  try {
+    const raw = localStorage.getItem(LOCAL_KEY(id));
+    return raw ? (JSON.parse(raw) as LocalDraft) : null;
+  } catch {
+    return null;
+  }
+}
+
+function download(name: string, text: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function App() {
+  return (
+    <ReactFlowProvider>
+      <Studio />
+    </ReactFlowProvider>
+  );
+}
+
+type View = { name: "home" } | { name: "wizard"; demo: boolean } | { name: "editor" };
+
+function Studio() {
+  const doc = useEditor((s) => s.doc);
+  const dirty = useEditor((s) => s.dirty);
+  const selection = useEditor((s) => s.selection);
+  const [view, setView] = useState<View>({ name: "home" });
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [checksOpen, setChecksOpen] = useState(false);
+  const [wizardNoteHidden, setWizardNoteHidden] = useState(false);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [stacks, setStacks] = useState<StackSummary[]>([]);
+  const [stackId, setStackId] = useState<string | null>(null);
+  const [draftVersion, setDraftVersion] = useState(0);
+  const [latestRevision, setLatestRevision] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [validating, setValidating] = useState(false);
+  const [toast, setToast] = useState<{ kind: "info" | "error"; text: string } | null>(null);
+  const [conflict, setConflict] = useState(false);
+  const [bootError, setBootError] = useState<string | null>(null);
+  const validationSeq = useRef(0);
+
+  const notify = (kind: "info" | "error", text: string) => setToast({ kind, text });
+
+  const openStack = useCallback(async (id: string) => {
+    const s = await api.stack(id);
+    const local = readLocal(id);
+    editorStore.getState().load(s.draft);
+    if (local && local.draftVersion === s.draftVersion && JSON.stringify(local.doc) !== JSON.stringify(s.draft)) {
+      editorStore.getState().load(local.doc);
+      editorStore.setState({ dirty: true });
+      notify("info", "Restored unsaved local changes for this architecture.");
+    } else if (local && local.draftVersion !== s.draftVersion) {
+      localStorage.removeItem(LOCAL_KEY(id));
+    }
+    setStackId(id);
+    setDraftVersion(s.draftVersion);
+    setLatestRevision(s.latestRevision);
+    setConflict(false);
+    setSettingsOpen(false);
+    setWizardNoteHidden(false);
+    setPaletteOpen(editorStore.getState().doc.nodes.length === 0 && editorStore.getState().doc.subgraphs.length === 0);
+    setView({ name: "editor" });
+  }, []);
+
+  const refreshStacks = useCallback(async (pid: string) => {
+    const list = await api.stacks(pid);
+    setStacks(list);
+    return list;
+  }, []);
+
+  // Boot: catalog, default project, most recent stack. Guarded: StrictMode runs effects twice in dev.
+  const booted = useRef(false);
+  useEffect(() => {
+    if (booted.current) return;
+    booted.current = true;
+    (async () => {
+      try {
+        const [components, templates, projects] = await Promise.all([api.components(), api.templates(), api.projects()]);
+        editorStore.getState().setCatalog(components, templates);
+        let project = projects[0];
+        if (!project) {
+          try {
+            project = await api.createProject("Default");
+          } catch (err) {
+            // Another tab created it concurrently.
+            if (!(err instanceof ApiError && err.problem.status === 409)) throw err;
+            project = (await api.projects())[0];
+          }
+        }
+        if (!project) throw new Error("No project available");
+        setProjectId(project.id);
+        await refreshStacks(project.id);
+      } catch (err) {
+        setBootError(err instanceof Error ? err.message : String(err));
+      }
+    })();
+  }, [refreshStacks]);
+
+  // Autosave to localStorage so a refresh never loses the draft.
+  useEffect(() => {
+    if (!stackId) return;
+    if (dirty) localStorage.setItem(LOCAL_KEY(stackId), JSON.stringify({ draftVersion, doc } satisfies LocalDraft));
+    else localStorage.removeItem(LOCAL_KEY(stackId));
+  }, [doc, dirty, stackId, draftVersion]);
+
+  // Incremental validation (debounced). Server is authoritative; stale responses are ignored.
+  useEffect(() => {
+    if (!stackId) return;
+    const seq = ++validationSeq.current;
+    const t = setTimeout(async () => {
+      setValidating(true);
+      try {
+        const { report } = await api.validateDocument(doc);
+        if (seq === validationSeq.current) editorStore.getState().setReport(report, []);
+      } catch (err) {
+        if (seq === validationSeq.current) editorStore.getState().setReport(null, problemDiagnostics(err));
+      } finally {
+        if (seq === validationSeq.current) setValidating(false);
+      }
+    }, 400);
+    return () => clearTimeout(t);
+  }, [doc, stackId]);
+
+  const save = useCallback(async (): Promise<boolean> => {
+    if (!stackId) return false;
+    if (!editorStore.getState().dirty) return true;
+    setBusy(true);
+    try {
+      const out = await api.saveDraft(stackId, editorStore.getState().doc, draftVersion);
+      setDraftVersion(out.draftVersion);
+      editorStore.getState().markSaved(out.draft);
+      localStorage.removeItem(LOCAL_KEY(stackId));
+      if (projectId) void refreshStacks(projectId);
+      notify("info", "Draft saved.");
+      return true;
+    } catch (err) {
+      if (err instanceof ApiError && err.problem.status === 412) setConflict(true);
+      else if (err instanceof ApiError && err.problem.status === 422) editorStore.getState().setReport(null, problemDiagnostics(err));
+      notify("error", err instanceof Error ? err.message : String(err));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, [stackId, draftVersion, projectId, refreshStacks]);
+
+  const commit = useCallback(async () => {
+    if (!stackId || !(await save())) return;
+    const message = window.prompt("Revision message (optional)") ?? null;
+    setBusy(true);
+    try {
+      const rev = await api.commitRevision(stackId, message || null);
+      setLatestRevision(rev.revision);
+      const s = await api.stack(stackId);
+      setDraftVersion(s.draftVersion);
+      editorStore.getState().markSaved(s.draft);
+      notify("info", rev.created ? `Revision r${rev.revision} created (${rev.semanticHash.slice(0, 19)}…).` : `No changes since r${rev.revision}.`);
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }, [stackId, save]);
+
+  const validatePersisted = useCallback(async () => {
+    if (!stackId || !(await save())) return;
+    try {
+      const { report } = await api.validateStack(stackId);
+      editorStore.getState().setReport(report, []);
+      notify("info", `Validation recorded: ${report.status.replaceAll("_", " ")}.`);
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : String(err));
+    }
+  }, [stackId, save]);
+
+  const exportStack = useCallback(
+    async (format: "yaml" | "json") => {
+      if (!stackId || !(await save())) return;
+      try {
+        const body = await api.exportStack(stackId, format);
+        const text = typeof body === "string" ? body : JSON.stringify(body, null, 2);
+        download(`${editorStore.getState().doc.metadata.name}.${format}`, text, format === "json" ? "application/json" : "application/yaml");
+      } catch (err) {
+        notify("error", err instanceof Error ? err.message : String(err));
+      }
+    },
+    [stackId, save],
+  );
+
+  const importFile = useCallback(
+    async (file: File) => {
+      if (!projectId) return;
+      if (file.size > 1_000_000) return notify("error", "File exceeds 1 MB.");
+      try {
+        const res = await api.importStack(projectId, await file.text());
+        await refreshStacks(projectId);
+        await openStack(res.stack.id);
+        notify("info", res.migrationNotes.length ? `Imported with migration: ${res.migrationNotes.join("; ")}` : "Imported.");
+      } catch (err) {
+        if (err instanceof ApiError) editorStore.getState().setReport(null, problemDiagnostics(err));
+        notify("error", err instanceof Error ? err.message : String(err));
+      }
+    },
+    [projectId, refreshStacks, openStack],
+  );
+
+  const newStack = useCallback(async () => {
+    if (!projectId) return;
+    if (editorStore.getState().dirty && !window.confirm("Discard unsaved changes? (They stay in local autosave.)")) return;
+    const name = window.prompt("Architecture name", "untitled");
+    if (!name) return;
+    try {
+      const s = await api.createStack(projectId, name);
+      await refreshStacks(projectId);
+      await openStack(s.id);
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : String(err));
+    }
+  }, [projectId, refreshStacks, openStack]);
+
+  const useCandidate = useCallback(
+    async (input: WizardInput, c: Candidate) => {
+      if (!projectId) return;
+      const taken = new Set(stacks.map((s) => s.name));
+      let name = input.name.trim();
+      for (let i = 2; taken.has(name); i++) name = `${input.name.trim()}-${i}`;
+      const doc = { ...c.stack, metadata: { ...c.stack.metadata, name } };
+      const s = await api.createStack(projectId, name, doc);
+      await refreshStacks(projectId);
+      await openStack(s.id);
+      notify("info", `Created "${name}" from the ${c.title} design.`);
+    },
+    [projectId, stacks, refreshStacks, openStack],
+  );
+
+  const goHome = useCallback(() => {
+    if (projectId) void refreshStacks(projectId);
+    setView({ name: "home" });
+  }, [projectId, refreshStacks]);
+
+  // Keyboard shortcuts (inputs keep their own undo).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (view.name !== "editor") return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      const inField = (e.target as HTMLElement | null)?.closest("input, textarea, select");
+      const key = e.key.toLowerCase();
+      if (key === "s") {
+        e.preventDefault();
+        void save();
+      } else if (!inField && key === "z") {
+        e.preventDefault();
+        if (e.shiftKey) editorStore.getState().redo();
+        else editorStore.getState().undo();
+      } else if (!inField && key === "y") {
+        e.preventDefault();
+        editorStore.getState().redo();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [save, view.name]);
+
+  if (bootError) {
+    return (
+      <div className="boot-error">
+        <h2>Cannot reach the EvalMesh API</h2>
+        <p>{bootError}</p>
+        <p className="muted">Start the API (see docs/getting-started.md) and reload.</p>
+      </div>
+    );
+  }
+
+  if (view.name === "home" || !projectId) {
+    return (
+      <div className="app">
+        <Home
+          stacks={stacks}
+          onDemo={() => setView({ name: "wizard", demo: true })}
+          onWizard={() => setView({ name: "wizard", demo: false })}
+          onBlank={() => void newStack()}
+          onImport={(f) => void importFile(f)}
+          onOpen={(id) => void openStack(id)}
+        />
+        {toast && (
+          <div className={`toast ${toast.kind}`} role="status" onClick={() => setToast(null)}>
+            {toast.text}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (view.name === "wizard") {
+    return (
+      <div className="app">
+        <Wizard
+          key={view.demo ? "demo" : "wizard"}
+          initial={view.demo ? DEMO_INPUT : undefined}
+          startAtResults={view.demo}
+          onCancel={goHome}
+          onUse={useCandidate}
+        />
+      </div>
+    );
+  }
+
+  const fromWizard = doc.provenance?.origin === "wizard";
+  const inspectorOpen = selection !== null || settingsOpen;
+  const columns = `${paletteOpen ? "260px " : ""}1fr${inspectorOpen ? " 340px" : ""}`;
+
+  return (
+    <div className="app">
+      <TopBar
+        latestRevision={latestRevision}
+        busy={busy}
+        paletteOpen={paletteOpen}
+        onHome={goHome}
+        onTogglePalette={() => setPaletteOpen(!paletteOpen)}
+        onSettings={() => {
+          editorStore.getState().select(null);
+          setSettingsOpen(true);
+        }}
+        onSave={() => void save()}
+        onCommit={() => void commit()}
+        onValidate={() => void validatePersisted()}
+        onImport={(f) => void importFile(f)}
+        onExport={(f) => void exportStack(f)}
+      />
+      {conflict && (
+        <div className="banner error" role="alert">
+          This draft was changed elsewhere. Your local changes are kept in autosave.
+          <button onClick={() => stackId && (localStorage.removeItem(LOCAL_KEY(stackId)), void openStack(stackId))}>Load server version</button>
+        </div>
+      )}
+      {fromWizard && !wizardNoteHidden && (
+        <div className="banner info" role="note">
+          <span>
+            <strong>Generated by the wizard.</strong> Click any box to see and edit its settings. <span className="pill warn">Yellow</span> boxes
+            still need a value you must choose (for example the exact model ID) — the wizard never guesses them. This is a design: nothing runs yet.
+          </span>
+          <button className="link" onClick={() => setWizardNoteHidden(true)}>
+            Got it
+          </button>
+        </div>
+      )}
+      <main className="workspace" style={{ gridTemplateColumns: columns }}>
+        {paletteOpen && <Palette />}
+        <Canvas key={stackId ?? "none"} />
+        {inspectorOpen && (
+          <div className="side">
+            <button
+              className="side-close link"
+              aria-label="Close panel"
+              onClick={() => {
+                editorStore.getState().select(null);
+                setSettingsOpen(false);
+              }}
+            >
+              ✕
+            </button>
+            <Inspector />
+          </div>
+        )}
+      </main>
+      <DiagnosticsPanel validating={validating} open={checksOpen} onToggle={() => setChecksOpen(!checksOpen)} />
+      {toast && (
+        <div className={`toast ${toast.kind}`} role="status" onClick={() => setToast(null)}>
+          {toast.text}
+        </div>
+      )}
+    </div>
+  );
+}

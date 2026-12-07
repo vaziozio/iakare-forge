@@ -1,0 +1,110 @@
+{
+  "id": "model.openai-compatible",
+  "version": "0.1.0",
+  "category": "model",
+  "displayName": "OpenAI-compatible endpoint",
+  "description": "Private or custom endpoint speaking the OpenAI-compatible protocol (e.g. vLLM, Ollama). Feature parity is not assumed; capabilities are probed.",
+  "documentationUrl": null,
+  "capabilities": [
+    "inference.chat"
+  ],
+  "ports": [
+    {
+      "id": "inference",
+      "direction": "output",
+      "type": "inference.service.v1",
+      "kind": "dependency",
+      "cardinality": "many",
+      "required": false
+    },
+    {
+      "id": "telemetry",
+      "direction": "output",
+      "type": "trace.span.v1",
+      "kind": "telemetry",
+      "cardinality": "many",
+      "required": false,
+      "protocol": "async"
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "modelId": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 200,
+        "description": "Provider model identifier; discover or confirm against the provider API."
+      },
+      "temperature": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 2
+      },
+      "maxOutputTokens": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "timeoutMs": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 600000,
+        "default": 30000
+      },
+      "baseUrl": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "uri",
+        "description": "Validated against SSRF policy at probe time."
+      },
+      "authMode": {
+        "enum": [
+          "none",
+          "bearer"
+        ],
+        "default": "bearer"
+      },
+      "verifyTls": {
+        "type": "boolean",
+        "default": true
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "api": {
+        "type": "string",
+        "description": "secret:// reference"
+      }
+    }
+  },
+  "deploymentModes": [
+    "existing",
+    "local"
+  ],
+  "constraints": {
+    "readinessRequired": [
+      "modelId",
+      "baseUrl"
+    ]
+  },
+  "dataHandling": {
+    "egress": "configurable",
+    "requiresEgressConsent": true
+  },
+  "targetMilestone": "M2",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

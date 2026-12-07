@@ -1,0 +1,11 @@
+# Pinned dev tooling (versions verified 2026-12-07). Install: pip install -r requirements-dev.txt
+-e packages/core
+-e apps/api
+pytest==9.2.0
+pytest-cov==7.1.0
+httpx==0.29.0
+ruff==0.17.6
+mypy==2.4.1
+types-PyYAML==6.0.12.20261206
+types-jsonschema==4.26.0.20261006
+pip-audit==2.10.1

@@ -1,0 +1,95 @@
+# Progress
+
+## 2026-12-07 — Guided demo: home, wizard, simplified studio
+
+Goal: make the proposal demonstrable in under a minute. User feedback: the studio UI was too confusing.
+
+| Check | Evidence |
+|---|---|
+| Wizard candidates are always valid | `tests/unit/test_wizard.py`: 36 combinations (use case × provider × priority) → 3 candidates each, 0 blockers, exactly one recommended, no inline secrets |
+| Nothing guessed | Test: model/embedding `modelId` stay unset → `pending`; self-hosted has no credential refs; Anthropic embedding provider left unset |
+| API | `test_wizard_recommendations` (200 + notice "No LLM"; 422 on bad input) |
+| Browser: one-click demo | Home → "Try the demo" → 3 cards (Balanced recommended, 17 components, "Data sent to provider") → "Use this design" → editor with banner; checks bar "Valid design · 4 components still need settings" (model, embed, judge modelId; MCP baseUrl) |
+| Browser: manual wizard | Steps 1–3 → Confidential + Self-hosted → cards show "Data stays in your network" |
+| Browser: editor | Clicking a yellow node opens the side panel with `modelId` required; More menu; checks panel expands/collapses |
+
+Bug found during verification: the Anthropic + RAG combinations returned **zero** candidates (embedding `provider: null`
+failed the enum) — caught by the parametrised test and fixed.
+
+Gates (local): ruff + format (code dirs) pass · mypy strict pass (40 files) · pytest **153 passed** (SQLite), coverage
+total 97%, `planner/wizard.py` 98% · eslint, tsc pass · vitest 16 passed · vite build pass. Not re-run for this change:
+PostgreSQL integration run, Compose smoke, gitleaks (no new dependencies, no new infra).
+
+
+## 2026-12-07 — M0 (foundation) and M1 (studio)
+
+### Status
+| Milestone | Status | Notes |
+|---|---|---|
+| M0 | **Accepted** | Fresh-checkout install, Compose healthy, IR schema + hash + deterministic tests |
+| M1 | **Accepted with listed debt** | Round-trip, invalid ports rejected, layout does not change hash; debt in BACKLOG "M1 leftovers" |
+
+### M0 acceptance (07-roadmap: "clone limpo; schema, hash e testes determinísticos")
+| Criterion | Evidence |
+|---|---|
+| Install from scratch | `pip install -r requirements-dev.txt`, `npm ci` (lockfile) — done in a fresh venv/node_modules |
+| Compose with health checks | `docker compose … up --build -d` → postgres, api, web all `healthy`; `/health/ready` → `{"database":"ok","registry":"ok"}` |
+| IR v2 schema | `packages/schemas/*.schema.json` generated from Pydantic; test fails when stale |
+| Deterministic hash | `tests/unit/test_ir.py`: stable across key order, node/edge order, layout, revision, provenance, identity metadata; changes on semantic edit |
+| Registry | 27 manifests (all `planned`, `executable: false`), 2 templates; every `componentRef` in `examples/` resolves |
+| Migrations | Alembic 0001 upgrade → downgrade → upgrade on SQLite and PostgreSQL 17; ORM ↔ migration diff empty |
+| CI | `.github/workflows/ci.yml` (python, web, docker smoke, gitleaks). **Not executed on GitHub** (no remote, no push authorised); every step was run locally |
+
+### M1 acceptance (07-roadmap + 02-ux "Aceite")
+| Criterion | Evidence |
+|---|---|
+| Round-trip without loss | API test `test_export_import_roundtrip_yaml_and_json`; browser: export r2 YAML → import via file input → same semantic hash, identical layout |
+| Invalid ports rejected (client and server) | Browser: embedding → chunker `parsed` rejected ("embedding.service.v1 is not compatible with document.parsed.v1"), no edge created; server rule tests for type/kind/direction/cardinality/self-loop/duplicate |
+| Layout does not change hash | Browser: drag node → commit → r2 has same semantic hash as r1, different content hash |
+| Create/edit without wizard | Palette (click/drag), inspector forms from JSON Schema, delete, duplicate, suggestions |
+| Subgraphs | Enterprise RAG template instantiated, drill-down + breadcrumb, qualified diagnostics (`enterprise-rag/embed`) |
+| Diagnostic click focuses node | Browser: clicking `'model': 'modelId' is not set` selected and centred the node; works across subgraph paths |
+| Undo/redo | Store tests (drag = one history entry, cap 100); toolbar + Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y |
+| Refresh preserves draft | Browser: reload with unsaved edits → "Restored unsaved local changes" |
+| No secret reaches the browser state/server | Browser: non-reference credential value never written to IR or autosave and reverted on blur; API rejects inline secrets without echoing them (tests) |
+| Optimistic concurrency | Browser: concurrent save → 412 banner, local changes kept, "Load server version" recovers |
+
+### Quality gates (real results, local, Windows 11, Python 3.14.2, Node 24.11.1, Docker 29.4.1)
+| Gate | Result |
+|---|---|
+| `ruff check` / `ruff format --check` | pass (51 files) |
+| `mypy` (strict) | pass, 37 source files |
+| `pytest` (SQLite) | **110 passed** |
+| `pytest tests/integration` (PostgreSQL 17 container) | **20 passed** |
+| Coverage | total 92% (api+core); `evalmesh_core` 96% (target ≥ 85%) |
+| `eslint` / `tsc -b` | pass |
+| `vitest` | **16 passed** (graph rules + store, fixtures read from the real registry files) |
+| `vite build` | pass (JS 449 kB, 141 kB gzip) |
+| Compose smoke | API ready, nginx → API proxy, SPA 200, CSP/X-Frame headers, legacy import via web port, API runs as uid 10001, no error/secret lines in API logs |
+| gitleaks v8.30.1 (container, `dir` mode over source dirs) | 0 findings |
+| `npm audit` / `pip-audit` | 0 known vulnerabilities |
+| CLI | `evalmesh validate examples/stack.yaml` → passed_with_warnings (0 blockers); legacy v1 migrates with 0 blockers |
+
+### Decisions (ADRs)
+0001 modular monolith · 0002 IR canonical form & hash (identity metadata excluded — found by round-trip test) ·
+0003 persistence & licences · 0004 subgraph representation · 0005 registry status gating · 0006 frontend state.
+
+### Bugs found and fixed during verification
+- Semantic hash included `metadata.id/project` → re-imported copies hashed differently (fixed, ADR-0002 updated).
+- StrictMode double boot raced two "Default" project creations (409) → guarded + idempotent.
+- Diagnostics panel collapsed to 1 px (grid rows shifted when the conflict banner is absent) → flex layout.
+- Controlled React Flow nodes lacked `measured` sizes → empty minimap → dimension changes now stored.
+- Entering a subgraph kept the old viewport → fit view on path change.
+
+### Files (main)
+`packages/core/evalmesh_core/{ir,registry,composition,harness,security,plugins}/`, `cli.py`, `schema_export.py`;
+`apps/api/evalmesh_api/{main,config,db,models,schemas,services,errors,deps}.py`, `routers/`, `migrations/`;
+`apps/web/src/{App.tsx,api,ir,store,components}`; `infra/compose/`; `.github/workflows/ci.yml`; `tests/`; `docs/`.
+
+### Known limitations / technical debt
+See `KNOWN_ISSUES.md` and `BACKLOG.md` (M1-D1 … M1-D11). Most important: no auth (localhost only), nothing executable,
+no E2E Playwright in CI yet, CI not yet run on GitHub.
+
+### Next steps (M2)
+Secret backend + credential refs → model adapters with contract tests (verify current SDK/LiteLLM versions and docs) →
+SSRF guard → worker/outbox (ADR) → ingestion + Qdrant + ACL retrieval with citations → runtime invoke endpoint.
