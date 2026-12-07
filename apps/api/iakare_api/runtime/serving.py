@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+from contextlib import AsyncExitStack
 from dataclasses import asdict
 from typing import Any
 
@@ -25,6 +26,7 @@ from iakare_runtime.executor import (
     InvokeResult,
     NotRunnable,
     OnDelta,
+    OnTool,
     ServingPlan,
     Tracer,
     compile_ingestion,
@@ -102,6 +104,7 @@ def status(session: Session, stack: Stack, registry: Registry, deps: RuntimeDeps
             "model": serving.model.config.get("modelId"),
             "retrieval": serving.retrieval is not None,
             "memory": serving.memory is not None,
+            "toolkits": [t.qid for t in serving.toolkits],
         }
     except NotRunnable as exc:
         out["serving"] = {"runnable": False, "reasons": exc.reasons, "notExecuted": []}
@@ -164,6 +167,7 @@ async def run(
     session_id: str | None,
     principal: str,
     on_delta: OnDelta | None = None,
+    on_tool: OnTool | None = None,
 ) -> tuple[Run, InvokeResult]:
     row, plan = preflight(session, stack, registry, revision)
 
@@ -177,19 +181,26 @@ async def run(
         if plan.embedder is not None:
             cfg = plan.embedder.config
             embed_provider = deps.provider_factory(embedding_kind(cfg), cfg, plan.embedder.credential_refs, lookup)
-        result = await invoke(
-            plan,
-            question,
-            principal=principal,
-            session_id=session_id,
-            model_provider=model_provider,
-            embed_provider=embed_provider,
-            retriever=deps.index if plan.retrieval else None,
-            knowledge=knowledge.DbKnowledge(session, stack),
-            memory=knowledge.DbMemory(session, stack) if plan.memory else None,
-            tracer=tracer,
-            on_delta=on_delta,
-        )
+        async with AsyncExitStack() as stack_ctx:
+            # One MCP session per toolkit for this request, closed when it ends (success or failure).
+            toolkits = [
+                await stack_ctx.enter_async_context(deps.toolkit_factory(t.qid, t.config, t.credential_refs, lookup)) for t in plan.toolkits
+            ]
+            result = await invoke(
+                plan,
+                question,
+                principal=principal,
+                session_id=session_id,
+                model_provider=model_provider,
+                embed_provider=embed_provider,
+                retriever=deps.index if plan.retrieval else None,
+                knowledge=knowledge.DbKnowledge(session, stack),
+                memory=knowledge.DbMemory(session, stack) if plan.memory else None,
+                toolkits=list(toolkits),
+                tracer=tracer,
+                on_delta=on_delta,
+                on_tool=on_tool,
+            )
     except RuntimeFailure as exc:
         run_row.status, run_row.error_code = "failed", exc.code.value
         run_row.model = str(plan.model.config.get("modelId"))

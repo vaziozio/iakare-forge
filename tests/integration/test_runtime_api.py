@@ -107,7 +107,7 @@ def test_not_runnable_design_explains_why(rt):
     client, *_ = rt
     sid = _stack(client, use_case="support_agent")
     r = _ask(client, sid, "hi")
-    assert r.status_code == 409 and any("MCP toolkit" in x["reason"] for x in r.json()["reasons"])
+    assert r.status_code == 409 and any("allow at least one tool" in x["reason"] for x in r.json()["reasons"])
 
 
 def test_upload_ingest_invoke_acl_delete(rt):

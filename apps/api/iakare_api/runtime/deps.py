@@ -11,13 +11,15 @@ from urllib.parse import urlsplit
 from fastapi import Request
 
 from iakare_api.config import Settings
-from iakare_runtime.factory import SecretLookup, provider_for
+from iakare_runtime.factory import SecretLookup, provider_for, toolkit_for
 from iakare_runtime.netguard import DEFAULT_ALLOWED_PORTS
 from iakare_runtime.providers.base import Provider
 from iakare_runtime.secrets import SecretBackendUnavailable, SecretCipher
+from iakare_runtime.tools.mcp_toolkit import McpToolkit
 from iakare_runtime.vector import QdrantIndex
 
 ProviderFactory = Callable[[str, dict[str, Any], dict[str, str], SecretLookup], Provider]
+ToolkitFactory = Callable[[str, dict[str, Any], dict[str, str], SecretLookup], McpToolkit]
 
 
 @dataclass
@@ -27,6 +29,7 @@ class RuntimeDeps:
     cipher_error: str | None
     provider_factory: ProviderFactory
     index_factory: Callable[[], QdrantIndex]
+    toolkit_factory: ToolkitFactory
     _index: QdrantIndex | None = field(default=None, repr=False)
 
     @property
@@ -50,12 +53,14 @@ def build_runtime(settings: Settings) -> RuntimeDeps:
     except SecretBackendUnavailable as exc:
         error = str(exc)
 
-    # The local model server the operator configured is trusted by port too (the SSRF guard still checks the address).
+    # Servers the operator configured (local models, demo MCP) are trusted by port too; the SSRF guard still checks
+    # every address.
     ports = DEFAULT_ALLOWED_PORTS
-    if settings.local_model_url:
-        local = urlsplit(settings.local_model_url)
-        with contextlib.suppress(ValueError):
-            ports = ports | {local.port or (443 if local.scheme == "https" else 80)}
+    for configured in (settings.local_model_url, settings.demo_mcp_url):
+        if configured:
+            parts = urlsplit(configured)
+            with contextlib.suppress(ValueError):
+                ports = ports | {parts.port or (443 if parts.scheme == "https" else 80)}
 
     def providers(kind: str, config: dict[str, Any], refs: dict[str, str], secrets: SecretLookup) -> Provider:
         return provider_for(kind, config, refs, secrets, allow_private_endpoints=settings.allow_private_endpoints, allowed_ports=ports)
@@ -64,7 +69,10 @@ def build_runtime(settings: Settings) -> RuntimeDeps:
         key = settings.qdrant_api_key.get_secret_value() if settings.qdrant_api_key else None
         return QdrantIndex(settings.qdrant_url, key)
 
-    return RuntimeDeps(settings, cipher, error, providers, index)
+    def toolkits(qid: str, config: dict[str, Any], refs: dict[str, str], secrets: SecretLookup) -> McpToolkit:
+        return toolkit_for(qid, config, refs, secrets, allow_private_endpoints=settings.allow_private_endpoints, allowed_ports=ports)
+
+    return RuntimeDeps(settings, cipher, error, providers, index, toolkits)
 
 
 def get_runtime(request: Request) -> RuntimeDeps:

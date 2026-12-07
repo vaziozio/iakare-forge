@@ -1,4 +1,4 @@
-# Local stack: PostgreSQL + Qdrant + API + Web. Ports bind to 127.0.0.1 only (local mode has no auth yet).
+# Local stack: PostgreSQL + Qdrant + API + Web + demo MCP server. Ports bind to 127.0.0.1 only (local mode has no auth yet).
 # Usage (from repo root):  cp .env.example .env  &&  docker compose --env-file .env -f infra/compose/docker-compose.yml up --build
 # Local mode (no API key, nothing leaves the machine): set IAKARE_LOCAL_MODEL_URL=http://ollama:11434/v1 in .env and add
 #   --profile local   (starts Ollama and pulls the two configured models once; ~3.2 GB image + ~1.5 GB of models)
@@ -53,13 +53,30 @@ services:
       IAKARE_LOCAL_CHAT_MODEL: ${IAKARE_LOCAL_CHAT_MODEL:-qwen3:1.7b}
       IAKARE_LOCAL_EMBED_MODEL: ${IAKARE_LOCAL_EMBED_MODEL:-all-minilm:22m}
       IAKARE_LOCAL_EMBED_MAX_TOKENS: ${IAKARE_LOCAL_EMBED_MAX_TOKENS:-256}
+      # Demo MCP server (fictional orders): support-agent designs from the wizard use it. Empty -> not prefilled.
+      IAKARE_DEMO_MCP_URL: ${IAKARE_DEMO_MCP_URL-http://mcp-demo:8090/mcp}
     depends_on:
       postgres:
         condition: service_healthy
       qdrant:
         condition: service_healthy
+      mcp-demo:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${IAKARE_API_PORT:-8000}:8000"
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+
+  # Demo MCP server: read-only order lookups over FICTIONAL data (apps/mcp-demo). Reachable only inside this network.
+  mcp-demo:
+    build:
+      context: ../..
+      dockerfile: apps/mcp-demo/Dockerfile
+    environment:
+      MCP_DEMO_ALLOWED_HOSTS: "mcp-demo:*,127.0.0.1:*,localhost:*"
+      MCP_DEMO_TOKEN: ${MCP_DEMO_TOKEN:-}
     read_only: true
     tmpfs: ["/tmp"]
     cap_drop: ["ALL"]

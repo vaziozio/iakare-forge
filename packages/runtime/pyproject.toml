@@ -5,10 +5,10 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "iakare-runtime"
 version = "0.2.0"
-description = "Iakare Forge runtime: model/embedding adapters, ingestion, Qdrant retrieval, secrets and executor"
+description = "Iakare Forge runtime: model/embedding adapters, ingestion, Qdrant retrieval, MCP tools, secrets and executor"
 license = "Apache-2.0"
 requires-python = ">=3.12"
-# Versions and licences verified 2026-12-07 (ADR-0009).
+# Versions and licences verified 2026-12-07 (ADR-0009; mcp and jsonschema: ADR-0012).
 dependencies = [
   "iakare-core==0.1.0",
   "google-genai==3.7.0",
@@ -16,6 +16,8 @@ dependencies = [
   "pypdf==7.3.0",
   "cryptography==51.0.1",
   "httpx==0.29.0",
+  "mcp==2.3.0",
+  "jsonschema==4.26.0",
 ]
 
 [tool.setuptools.packages.find]

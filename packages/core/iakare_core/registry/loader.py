@@ -36,6 +36,7 @@ REGISTERED_ADAPTERS: frozenset[str] = frozenset(
         "parser.pdf-text",
         "chunker.recursive",
         "ingestion.indexer",
+        "toolkit.mcp-http",
     )
 )
 

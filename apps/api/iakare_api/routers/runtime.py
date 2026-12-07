@@ -1,4 +1,4 @@
-"""M2 runtime endpoints: secrets (write-only), model discovery, knowledge base, readiness, invocation and run history."""
+"""Runtime endpoints: secrets (write-only), model and tool discovery, knowledge base, readiness, invocation, run history."""
 
 from __future__ import annotations
 
@@ -132,6 +132,46 @@ async def discover_models(body: DiscoverIn, session: SessionDep, settings: Setti
         if body.purpose is None or not m.purposes or body.purpose in m.purposes or "unknown" in m.purposes
     ]
     return {"provider": body.provider, "items": items, "source": "provider API"}
+
+
+class ToolDiscoverIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    baseUrl: str = Field(max_length=500)
+    credentialRef: str | None = Field(default=None, max_length=220)
+    timeoutMs: int | None = Field(default=None, ge=100, le=60000)
+
+
+@api.post("/connections/tools")
+async def discover_tools(body: ToolDiscoverIn, session: SessionDep, settings: SettingsDep, deps: RuntimeDep) -> dict[str, Any]:
+    """List the tools an MCP server reports (tools/list), with the effect the platform derives and a schema hash to pin.
+    Discovery only: nothing is called. Resources and prompts are not used by this version."""
+    refs = {"api": body.credentialRef} if body.credentialRef else {}
+    config: dict[str, Any] = {"baseUrl": body.baseUrl, "timeoutMs": body.timeoutMs}
+    try:
+        toolkit = deps.toolkit_factory("discovery", config, refs, make_lookup(session, settings.tenant_id, deps.cipher))
+        async with toolkit:
+            tools = await toolkit.discover()
+    except RuntimeFailure as exc:
+        raise serving.failure_problem(exc) from exc
+    items = [
+        {
+            "name": t.name,
+            "title": t.title,
+            "description": t.description,
+            "effect": t.effect,
+            "readOnlyHint": t.read_only_hint,
+            "destructiveHint": t.destructive_hint,
+            "schemaHash": t.schema_hash,
+            "inputSchema": t.input_schema,
+        }
+        for t in tools
+    ]
+    return {
+        "items": items,
+        "source": "MCP tools/list",
+        "policy": "Only tools you allow AND that the server declares read-only can run; writes need approval (not supported yet).",
+        "unsupported": ["resources", "prompts", "approval of write tools"],
+    }
 
 
 @api.get("/local-models")
@@ -326,6 +366,8 @@ def _invoke_body(run_row: Run, result: InvokeResult, principal: str) -> dict[str
         "latencyMs": run_row.latency_ms,
         "spans": run_row.spans,
         "principal": principal,
+        "toolCalls": result.tool_calls,
+        "stopReason": result.stop_reason,
     }
 
 
@@ -362,7 +404,8 @@ async def invoke_app_stream(
     deps: RuntimeDep,
     principal: PrincipalDep,
 ) -> StreamingResponse:
-    """Same as invoke, as server-sent events: `delta` {text}*, then `done` (the invoke body) or `error` (a problem)."""
+    """Same as invoke, as server-sent events: `tool` {step, tool, status, ...}* and `delta` {text}*, then `done` (the
+    invoke body) or `error` (a problem)."""
     stack = get_stack(session, settings.tenant_id, stack_id)
     serving.preflight(session, stack, registry, body.revision)  # 404/409 as plain problems, before the stream opens
     stack_pk = stack.id
@@ -378,6 +421,9 @@ async def invoke_app_stream(
                 async def on_delta(text: str) -> None:
                     await queue.put(("delta", {"text": text}))
 
+                async def on_tool(call: dict[str, Any]) -> None:
+                    await queue.put(("tool", call))
+
                 run_row, result = await serving.run(
                     s,
                     current,
@@ -388,6 +434,7 @@ async def invoke_app_stream(
                     session_id=body.sessionId,
                     principal=principal,
                     on_delta=on_delta,
+                    on_tool=on_tool,
                 )
                 await queue.put(("done", _invoke_body(run_row, result, principal)))
         except ProblemError as exc:

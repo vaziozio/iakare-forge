@@ -76,3 +76,27 @@ def runnable_stack(use_case: str = "docs_qa", memory: bool = False) -> StackSpec
 
 def stack_document(**kw: Any) -> dict[str, Any]:
     return runnable_stack(**kw).model_dump(mode="json", exclude_none=True)
+
+
+class ScriptedProvider(FakeProvider):
+    """TEST-ONLY: replays a fixed list of completions (text and/or tool calls), one per model call, then repeats the
+    last one. Used to drive the agent loop deterministically; it decides nothing."""
+
+    def __init__(self, script: list[Completion]) -> None:
+        super().__init__()
+        self.script = script
+
+    async def generate(self, request: ChatRequest) -> Completion:
+        self.requests.append(request)
+        return self.script[min(len(self.requests), len(self.script)) - 1]
+
+
+def support_stack(base_url: str = "http://mcp.test/mcp", allowed: tuple[str, ...] = ("get_order_status",), **agent: Any) -> StackSpec:
+    """Lean support-agent design with its open decisions filled in (toolkit URL and allowlist)."""
+    spec = runnable_stack("support_agent")
+    for node in spec.nodes:
+        if node.componentRef.startswith("toolkit."):
+            node.config.update(baseUrl=base_url, allowedTools=list(allowed))
+        if node.componentRef.startswith("agent."):
+            node.config.update(agent)
+    return spec

@@ -1,4 +1,4 @@
-# Workspace-level tool configuration (not a package). Packages: packages/core, packages/runtime, apps/api.
+# Workspace-level tool configuration (not a package). Packages: packages/core, packages/runtime, apps/api, apps/mcp-demo.
 
 [tool.ruff]
 line-length = 140
@@ -14,14 +14,14 @@ ignore = ["PLR0913", "PLR2004", "PLR0912", "PLR0915", "PLR0911", "PLR0917", "S10
 "apps/api/iakare_api/migrations/**" = ["I"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["iakare_core", "iakare_runtime", "iakare_api"]
+known-first-party = ["iakare_core", "iakare_runtime", "iakare_api", "iakare_mcp_demo"]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
-packages = ["iakare_core", "iakare_runtime", "iakare_api"]
-mypy_path = ["packages/core", "packages/runtime", "apps/api"]
+packages = ["iakare_core", "iakare_runtime", "iakare_api", "iakare_mcp_demo"]
+mypy_path = ["packages/core", "packages/runtime", "apps/api", "apps/mcp-demo"]
 exclude = ["migrations/"]
 
 [[tool.mypy.overrides]]
@@ -43,5 +43,5 @@ filterwarnings = [
 ]
 
 [tool.coverage.run]
-source = ["iakare_core", "iakare_runtime", "iakare_api"]
+source = ["iakare_core", "iakare_runtime", "iakare_api", "iakare_mcp_demo"]
 omit = ["*/migrations/*"]

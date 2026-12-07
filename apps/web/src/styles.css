@@ -1128,3 +1128,65 @@ ul.plain {
     visibility: hidden;
   }
 }
+
+/* M3: tools */
+.tool-picker {
+  margin: 8px 0 12px;
+}
+.tool-list {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0;
+  display: grid;
+  gap: 6px;
+}
+.tool-list .tool {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  background: var(--panel-2);
+}
+.tool-list .tool label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.tool-list .tool p {
+  margin: 4px 0 0 22px;
+}
+.effect {
+  font-size: 11px;
+  border-radius: 4px;
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+}
+.effect.read {
+  color: #86efac;
+}
+.effect.write,
+.effect.unknown {
+  color: #fca5a5;
+}
+.tool-calls {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 8px;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.tool-call {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--panel-2);
+  border-left: 3px solid var(--ok);
+}
+.tool-call.blocked,
+.tool-call.error,
+.tool-call.timeout {
+  border-left-color: var(--warn);
+}
+.tool-status {
+  font-weight: 600;
+}

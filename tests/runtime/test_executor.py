@@ -51,7 +51,8 @@ def _reasons(fn: Any) -> str:
 
 def test_compile_blocks_honestly(registry):
     support = runnable_stack("support_agent")
-    assert "MCP toolkit" in _reasons(lambda: compile_serving(support, registry))
+    why = _reasons(lambda: compile_serving(support, registry))
+    assert "'tools': 'baseUrl' is not set" in why and "allow at least one tool" in why
 
     # No documented fallback (OpenAI-compatible endpoint): an empty modelId still blocks.
     missing = runnable_stack()

@@ -56,6 +56,16 @@ cost is unsupported (no verified prices), cancellation = deadline · M2-8: 15 co
 | M25-5 | PII redaction guardrail before egress (moved forward from M3 guardrails) | P2 | Tests with synthetic PII only |
 
 ## M3 — MCP, agent, wizard, harness
+
+| ID | Item | Priority | Acceptance |
+|---|---|---|---|
+| M3-1 ✅ | MCP Streamable HTTP client (official SDK 2.3.0), discovery, allowlist/denylist, effect from annotations (restrict only), schema pinning, argument validation and budgets before the network | P0 | ADR-0012; refusals never reach the server (tests) |
+| M3-2 ✅ | Demo MCP server (fictional orders, read + destructive tool, bearer, DNS-rebinding protection) in Compose | P0 | CI smoke discovers it over the network |
+| M3-3 ✅ | Bounded agent loop with tool calling (OpenAI/compatible, Anthropic, Gemini), stop reasons, tool events in the stream | P0 | Live run with local qwen3:1.7b + demo server (PROGRESS) |
+| M3-4 | Input/output guardrails (size, injection signals, citation check, PII redaction before egress) | P0 | Unblocks Balanced/Robust designs |
+| M3-5 | LLM-assisted wizard: structured JSON validated by the harness, one repair, rule-based fallback | P1 | No private document sent without consent |
+| M3-6 | Human approval of write tools bound to exact arguments, tool hash, user and expiry | P2 | Needs login (M5) for a meaningful "user" |
+| M3-7 | Live tool-calling runs for Gemini, OpenAI and Anthropic | P1 | Owner's keys entered in the UI |
 MCP Streamable HTTP via official SDK (pinned), demo read-only MCP server, allowlist + deny writes, bounded agent loop,
 session memory, guardrails, wizard (Gemini default; OpenAI/Anthropic/custom selectable; structured JSON output validated
 by the harness; one repair attempt; deterministic template fallback), capacity/cost estimators with explicit unknowns.

@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, type Citation, type InvokeResult, type KnowledgeDoc, type Reason, type RuntimeStatus } from "../api/client";
+import {
+  api,
+  ApiError,
+  type Citation,
+  type InvokeResult,
+  type KnowledgeDoc,
+  type Reason,
+  type RuntimeStatus,
+  type ToolCallRecord,
+} from "../api/client";
 import { editorStore } from "../store";
 
 const PRINCIPAL_KEY = "iakare.principal";
@@ -393,6 +402,7 @@ function Ask({
   const [running, setRunning] = useState(false);
   const [open, setOpen] = useState<Citation | null>(null);
   const [partial, setPartial] = useState("");
+  const [liveTools, setLiveTools] = useState<ToolCallRecord[]>([]);
 
   const ask = async () => {
     setRunning(true);
@@ -400,10 +410,21 @@ function Ask({
     setOpen(null);
     setResult(null);
     setPartial("");
+    setLiveTools([]);
     try {
-      // Streamed: text appears as the model writes it; citations and the trace arrive with the final result.
-      setResult(await api.invokeStream(stackId, question, principal, (t) => setPartial((p) => p + t)));
+      // Streamed: tool calls and text appear as they happen; citations and the trace arrive with the final result.
+      setResult(
+        await api.invokeStream(
+          stackId,
+          question,
+          principal,
+          (t) => setPartial((p) => p + t),
+          undefined,
+          (call) => setLiveTools((calls) => [...calls, call]),
+        ),
+      );
       setPartial("");
+      setLiveTools([]);
       void onRun();
     } catch (err) {
       setResult(null);
@@ -442,14 +463,19 @@ function Ask({
           <ReasonList reasons={error.reasons} />
         </div>
       )}
-      {running && partial && (
+      {running && (partial || liveTools.length > 0) && (
         <div className="answer" aria-live="polite">
-          <p className="answer-text streaming">{partial}</p>
+          <ToolCalls calls={liveTools} />
+          {partial && <p className="answer-text streaming">{partial}</p>}
         </div>
       )}
       {result && (
         <div className="answer">
           {result.noEvidence && <p className="warn-line">No supporting passage was found in the documents this principal can read.</p>}
+          <ToolCalls calls={result.toolCalls ?? []} />
+          {result.stopReason === "max_steps" && (
+            <p className="warn-line">The agent stopped at its step or tool-call limit before finishing (see the agent's maxSteps).</p>
+          )}
           <p className="answer-text">
             <AnswerText text={result.answer} citations={result.citations} onOpen={setOpen} />
           </p>
@@ -506,6 +532,24 @@ function Ask({
         </div>
       )}
     </div>
+  );
+}
+
+const TOOL_STATUS: Record<ToolCallRecord["status"], string> = { ok: "✓", blocked: "⛔ refused", error: "✗ error", timeout: "⏱ timed out" };
+
+/** Tool calls of a run: name and outcome only (arguments and results are never shown or stored). */
+function ToolCalls({ calls }: { calls: ToolCallRecord[] }) {
+  if (!calls.length) return null;
+  return (
+    <ul className="tool-calls" aria-label="Tool calls">
+      {calls.map((c, i) => (
+        <li key={i} className={`tool-call ${c.status}`}>
+          <span className="tool-status">{TOOL_STATUS[c.status]}</span> <code>{c.tool}</code>
+          {c.status === "ok" || c.status === "error" ? <span className="muted small"> {Math.round(c.durationMs)} ms</span> : null}
+          {c.reason && c.status !== "ok" && <span className="muted small"> — {c.reason}</span>}
+        </li>
+      ))}
+    </ul>
   );
 }
 

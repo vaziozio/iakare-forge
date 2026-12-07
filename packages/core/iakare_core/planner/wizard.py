@@ -46,6 +46,14 @@ class LocalEndpoint(BaseModel):
     embedMaxTokens: int | None = None  # input window of the embedding model; chunks are sized to fit it
 
 
+class ToolServer(BaseModel):
+    """An MCP server configured by the operator of this installation (the demo server), with its known read-only tools."""
+
+    baseUrl: str
+    readTools: list[str]
+    description: str
+
+
 class ExecutionSummary(BaseModel):
     """Filled by the API from the runtime compiler; the core planner does not know about adapters."""
 
@@ -122,7 +130,9 @@ def _model(b: _Builder, inp: WizardInput, id_: str, row: float, col: float, labe
         b.creds(id_, api=f"secret://app/{inp.modelProvider}-api-key")
 
 
-def build_stack(inp: WizardInput, tier: Tier, local: LocalEndpoint | None = None) -> tuple[StackSpec, dict[str, list[str]], bool]:
+def build_stack(
+    inp: WizardInput, tier: Tier, local: LocalEndpoint | None = None, tool_server: ToolServer | None = None
+) -> tuple[StackSpec, dict[str, list[str]], bool]:
     local = local if inp.modelProvider == "self_hosted" else None
     b = _Builder()
     notes: dict[str, list[str]] = {"rationale": [], "tradeoffs": [], "assumptions": [], "unknowns": []}
@@ -169,11 +179,24 @@ def build_stack(inp: WizardInput, tier: Tier, local: LocalEndpoint | None = None
 
     if tools:
         b.node(
-            "tools", "toolkit.mcp-http@0.1.0", 3.5, 3, "Order lookup tools (MCP)", baseUrl=None, allowedTools=[], defaultEffect="deny_write"
+            "tools",
+            "toolkit.mcp-http@0.1.0",
+            3.5,
+            3,
+            "Order lookup tools (MCP)",
+            baseUrl=tool_server.baseUrl if tool_server else None,
+            allowedTools=list(tool_server.readTools) if tool_server else [],
+            defaultEffect="deny_write",
         )
         b.edge("tools", "tools", "agent", "toolkit", "dependency")
         notes["rationale"].append("An MCP toolkit gives the agent read-only tools; writes are denied by default.")
-        notes["unknowns"].append("MCP server URL and the exact tools available (discovered at connection time, never invented).")
+        if tool_server:
+            notes["assumptions"].append(
+                f"Uses the MCP server configured for this installation ({tool_server.description}); "
+                f"its read-only tool(s) {', '.join(tool_server.readTools)} are allowed. Discover tools in the inspector to review them."
+            )
+        else:
+            notes["unknowns"].append("MCP server URL and the exact tools available (discovered at connection time, never invented).")
 
     # Knowledge base (rows 0-1).
     if rag:
@@ -309,10 +332,12 @@ _TITLES: dict[Tier, tuple[str, str]] = {
 _PREFERRED: dict[str, Tier] = {"cost": "lean", "balanced": "balanced", "quality": "robust"}
 
 
-def recommend(inp: WizardInput, registry: Registry, local: LocalEndpoint | None = None) -> Recommendation:
+def recommend(
+    inp: WizardInput, registry: Registry, local: LocalEndpoint | None = None, tool_server: ToolServer | None = None
+) -> Recommendation:
     candidates: list[Candidate] = []
     for tier in ("lean", "balanced", "robust"):
-        stack, notes, external = build_stack(inp, tier, local)
+        stack, notes, external = build_stack(inp, tier, local, tool_server)
         report = validate_stack(stack, registry)
         if report.counts["blocker"]:
             continue  # never offer a structurally invalid candidate

@@ -37,7 +37,7 @@ jobs:
           python-version: "3.13"
       - run: pip install -r requirements-dev.txt
       - name: Lint
-        run: ruff check packages apps/api tests && ruff format --check packages apps/api tests
+        run: ruff check packages apps/api apps/mcp-demo tests && ruff format --check packages apps/api apps/mcp-demo tests
       - name: Type check
         run: mypy
       - name: Tests (SQLite)
@@ -94,6 +94,9 @@ jobs:
           docker compose -f infra/compose/docker-compose.yml up --build -d --wait --wait-timeout 180
           curl -fsS http://127.0.0.1:8000/health/ready
           curl -fsS http://127.0.0.1:8080/api/v1/registry
+          # Real MCP discovery over the Compose network (demo server, fictional data).
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/connections/tools -H "Content-Type: application/json" \
+            -d '{"baseUrl":"http://mcp-demo:8090/mcp"}' | grep -q '"get_order_status"'
           docker compose -f infra/compose/docker-compose.yml down -v
 
   secrets:

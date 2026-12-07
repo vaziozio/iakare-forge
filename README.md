@@ -27,9 +27,10 @@ fictional sample documents from [`examples/docs`](examples/docs).</sub>
 
 > **Status: pre-alpha.** Design, validation and versioning work; **M2 adds a first
 > runtime slice** — a saved design with a model, document ingestion and vector search really runs, answers cite your
-> documents and respect per-document access lists. The Gemini adapter is verified against the live API (*implemented*);
-> the other 14 runnable components are *experimental*; guardrails, MCP tools and
-> evaluation are still design-only, and no infrastructure is provisioned. **Local use only**: there is no login yet, so
+> documents and respect per-document access lists — and **M3 adds agents with MCP tools**: the agent calls read-only
+> tools on a real MCP server, and writes are refused before any network call. The Gemini adapter is verified against
+> the live API (*implemented*); the other 15 runnable components are *experimental*; guardrails and evaluation are
+> still design-only, and no infrastructure is provisioned. **Local use only**: there is no login yet, so
 > do not expose it on a network. See [roadmap](#roadmap-and-next-steps).
 
 ## What works today
@@ -50,6 +51,10 @@ fictional sample documents from [`examples/docs`](examples/docs).</sub>
   server; model IDs come from the provider's own list or a documented default, never guessed.
 - **Local mode, no API key** — an optional Compose profile runs a local model server (Ollama) with small open models
   (`qwen3:1.7b`, `all-minilm:22m`, Apache-2.0). The wizard fills them in and the whole flow runs on your machine.
+- **Agents with MCP tools (M3)** — a support agent calls tools on an MCP server over Streamable HTTP (official SDK).
+  *Discover tools* lists what the server offers; you allow read-only tools and their schema is pinned. Writes, unknown
+  tools, invalid arguments and spent budgets are refused before the network; step, tool-call and time limits stop
+  loops; tool calls show live in the Run panel. A demo MCP server with fictional orders ships in Compose.
 
 ![Editor with a wizard-generated support assistant](docs/media/editor.png)
 
@@ -81,7 +86,8 @@ without Docker: [docs/getting-started.md](docs/getting-started.md).
 apps/web        React 19 + React Flow + zustand      editor, wizard, diagnostics
 apps/api        FastAPI + SQLAlchemy + Alembic       projects, drafts, revisions, validation, wizard, runtime API, jobs
 packages/core   pure Python (Pydantic)               IR, registry, composition, harness, planner, plugin contracts
-packages/runtime adapters + executor                 model providers, ingestion, Qdrant with ACL, RAG with citations
+packages/runtime adapters + executor                 model providers, ingestion, Qdrant with ACL, RAG, MCP tools, agent loop
+apps/mcp-demo   MCP server (official SDK)            read-only demo tools over fictional data
 packages/schemas JSON Schemas generated from the IR  contract for external tools
 ```
 
@@ -100,6 +106,7 @@ Details in [docs/architecture/overview.md](docs/architecture/overview.md).
 | Run only immutable revisions; explain what cannot run | A run must be reproducible, and the UI must never imply that a design-only box executed | [0009](docs/adr/0009-m2-runtime-slice.md) |
 | Write-only envelope-encrypted secrets | Keys never return to the browser, logs or exports | [0010](docs/adr/0010-secret-backend.md) |
 | Job queue in the database, no Redis yet | Upload and job commit atomically; one less service for a local studio | [0011](docs/adr/0011-job-queue-without-redis.md) |
+| MCP tools run only if allowlisted *and* declared read-only; checks happen before the network | Server annotations can restrict, never grant; a model cannot talk its way into a write | [0012](docs/adr/0012-mcp-toolkit-and-agent-loop.md) |
 
 All decisions: [docs/adr](docs/adr/README.md).
 
@@ -135,7 +142,7 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 | Demo | Guided wizard (deterministic) + simplified studio | done |
 | M2 | Model adapters, ingestion, vector search with ACL, answers with citations | done (experimental) |
 | M2.5 | Fully local mode, browser tests, streaming, release hardening | in progress |
-| M3 | MCP tools, agent with tools, guardrails, LLM-assisted wizard | planned |
+| M3 | MCP tools, agent with tools, guardrails, LLM-assisted wizard | in progress (tools done) |
 | M4 | Traces, evaluation, CI quality gate, plan/apply | planned |
 | M5 | Login, roles, multi-tenant isolation | planned |
 
@@ -152,8 +159,8 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 - [ ] Close the DNS-rebinding window for custom endpoints (pin the resolved address per request).
 
 **M3 — agents that act, safely**
-- [ ] MCP toolkit over Streamable HTTP (official SDK), tool allowlist, writes denied by default, a demo read-only server.
-- [ ] Bounded agent loop with tools (step, tool-call and time limits) — unblocks the *support agent* designs.
+- [x] MCP toolkit over Streamable HTTP (official SDK), tool allowlist, writes denied by default, a demo read-only server.
+- [x] Bounded agent loop with tools (step, tool-call and time limits) — unblocks the *support agent* designs.
 - [ ] Input/output guardrails, including PII redaction before data is sent to a hosted model — unblocks *Balanced* and *Robust*.
 - [ ] LLM-assisted wizard (Gemini by default; OpenAI, Anthropic or a custom endpoint): structured JSON only, validated by
       the same harness, rule-based wizard kept as fallback and baseline. Private documents are never sent without consent.

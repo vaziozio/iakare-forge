@@ -13,6 +13,7 @@ import {
 import { KNOWN_POLICY_RULES, type ComponentManifest, type Diagnostic, type IRNode, type SubgraphInstance } from "../ir/types";
 import { editorStore, useEditor } from "../store";
 import { SchemaForm } from "./SchemaForm";
+import { ToolPicker } from "./ToolPicker";
 
 function useDiagnosticsFor(qid: string): Diagnostic[] {
   const report = useEditor((s) => s.report);
@@ -157,6 +158,15 @@ function NodeInspector({ node, manifest }: { node: IRNode; manifest?: ComponentM
         }
       />
       <ModelPicker node={node} onPick={(id) => update((n) => (n.config.modelId = id))} />
+      <ToolPicker
+        node={node}
+        onChange={(allowedTools, toolSchemaHashes) =>
+          update((n) => {
+            n.config.allowedTools = allowedTools;
+            n.config.toolSchemaHashes = toolSchemaHashes;
+          })
+        }
+      />
 
       {credentialNames.length > 0 && (
         <>

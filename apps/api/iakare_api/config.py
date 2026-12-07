@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     local_chat_model: str = "qwen3:1.7b"
     local_embed_model: str = "all-minilm:22m"
     local_embed_max_tokens: int | None = 256  # all-minilm:22m context per `ollama show` (Ollama 0.40.21)
+    # Demo MCP server (optional, apps/mcp-demo): fictional order data. Prefills support-agent designs from the wizard.
+    demo_mcp_url: str | None = None  # e.g. http://127.0.0.1:8090/mcp
 
 
 @lru_cache(maxsize=1)

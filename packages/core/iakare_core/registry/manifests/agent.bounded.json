@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "category": "agent",
   "displayName": "Bounded agent",
-  "description": "Typed single agent with a bounded tool loop (steps, tool calls, deadline, tokens, cost). M2 runtime: retrieval + one model call; tool calling (toolkit) is unsupported until M3.",
+  "description": "Typed single agent with a bounded tool loop: retrieval, then model calls that may request tools from its toolkits, stopped by steps, tool calls and the deadline (maxTokens bounds each model call). maxCostUsd is not enforced yet.",
   "documentationUrl": null,
   "capabilities": [
     "agent.tool_loop",

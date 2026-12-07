@@ -1,8 +1,9 @@
 """Compile an immutable revision into an execution plan and run it (spec 14, ADR-0009).
 
-M2 serving shape: runtime.http → agent.bounded → runtime.response; the agent depends on one model and optionally on
-retrieval.dense (→ vector.qdrant + embedding.provider) and memory.session. Anything else on the serving path blocks
-the invocation with a reason; nodes off the path are reported, never silently claimed as executed.
+Serving shape: runtime.http → agent.bounded → runtime.response; the agent depends on one model and optionally on
+retrieval.dense (→ vector.qdrant + embedding.provider), memory.session and MCP toolkits (M3: bounded tool loop, spec 12).
+Anything else on the serving path blocks the invocation with a reason; nodes off the path are reported, never
+silently claimed as executed.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import asyncio
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from iakare_core.composition.flatten import FlatGraph, FlatNode, flatten
 from iakare_core.ir.models import EdgeKind, StackSpec
@@ -20,7 +21,10 @@ from iakare_core.registry.loader import Registry
 from iakare_runtime import rag
 from iakare_runtime.errors import RuntimeFailure
 from iakare_runtime.factory import component_id, embedding_fingerprint
-from iakare_runtime.providers.base import ChatMessage, ChatRequest, Completion, Provider, StreamingProvider
+from iakare_runtime.providers.base import ChatMessage, ChatRequest, Completion, Provider, StreamingProvider, ToolCall, ToolDef
+
+if TYPE_CHECKING:
+    from iakare_runtime.tools.mcp_toolkit import ToolOutcome
 
 T = TypeVar("T")
 
@@ -55,6 +59,7 @@ class ServingPlan:
     memory: PlanNode | None = None
     not_executed: list[dict[str, str]] = field(default_factory=list)
     defaults: list[dict[str, Any]] = field(default_factory=list)
+    toolkits: tuple[PlanNode, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -84,8 +89,11 @@ class _Graph:
     def data_sources(self, qid: str, port: str) -> list[str]:
         return [e.source.node for e in self.flat.edges if e.kind == EdgeKind.data and e.target.node == qid and e.target.port == port]
 
+    def dependencies(self, qid: str, port: str) -> list[str]:
+        return [e.source.node for e in self.flat.edges if e.kind == EdgeKind.dependency and e.target.node == qid and e.target.port == port]
+
     def dependency(self, qid: str, port: str) -> str | None:
-        found = [e.source.node for e in self.flat.edges if e.kind == EdgeKind.dependency and e.target.node == qid and e.target.port == port]
+        found = self.dependencies(qid, port)
         return found[0] if found else None
 
     def require(self, qid: str | None, expected: tuple[str, ...], role: str) -> PlanNode | None:
@@ -117,6 +125,7 @@ SERVING_COMPONENTS = (
     "retrieval.dense",
     "vector.qdrant",
     "embedding.provider",
+    "toolkit.mcp-http",
     *MODEL_COMPONENTS,
 )
 # Every component the executor can run; tests keep this equal to the registry's REGISTERED_ADAPTERS.
@@ -173,11 +182,13 @@ def compile_serving(stack: StackSpec, registry: Registry) -> ServingPlan:
     agent = g.require(agents[0] if agents else None, ("agent.bounded",), "agent")
     response = g.require(path[-1] if len(path) > 1 else None, ("runtime.response",), "response")
     model = retrieval = vector = embedder = memory = None
+    toolkits: list[PlanNode] = []
     if agents:
         a = agents[0]
         model = g.require(g.dependency(a, "model"), MODEL_COMPONENTS, "model")
-        if g.dependency(a, "toolkit"):
-            g.reasons.append({"node": a, "reason": "tool calling (MCP toolkit) is not supported yet (planned for M3)"})
+        for t in g.dependencies(a, "toolkit"):
+            if (tk := g.require(t, ("toolkit.mcp-http",), "toolkit")) is not None:
+                toolkits.append(tk)
         if (r := g.dependency(a, "retrieval")) is not None:
             retrieval = g.require(r, ("retrieval.dense",), "retriever")
             vector = g.require(g.dependency(r, "index"), ("vector.qdrant",), "vector index")
@@ -187,10 +198,16 @@ def compile_serving(stack: StackSpec, registry: Registry) -> ServingPlan:
     _check_config(g, model, ("modelId", "baseUrl") if model and model.component == "model.openai-compatible" else ("modelId",))
     _check_config(g, embedder, _embedder_keys(embedder))
     _check_config(g, vector, ("collection",))
+    for tk in toolkits:
+        _check_config(g, tk, ("baseUrl",))
+        if not tk.config.get("allowedTools"):
+            g.reasons.append({"node": tk.qid, "reason": f"'{tk.qid}': allow at least one tool (Discover tools in the inspector)"})
+    if toolkits and agent and int(agent.config.get("maxToolCalls") or 0) == 0:
+        g.reasons.append({"node": agent.qid, "reason": f"'{agent.qid}': maxToolCalls is 0, so its toolkit could never be used"})
     if g.reasons or not (entry and agent and response and model):
         raise NotRunnable(g.reasons or [{"node": "", "reason": "incomplete serving path"}])
 
-    used = {p.qid for p in (entry, agent, response, model, retrieval, vector, embedder, memory) if p}
+    used = {p.qid for p in (entry, agent, response, model, retrieval, vector, embedder, memory, *toolkits) if p}
     not_executed = []
     for qid, fn in sorted(g.flat.nodes.items()):
         if qid in used:
@@ -200,7 +217,7 @@ def compile_serving(stack: StackSpec, registry: Registry) -> ServingPlan:
             "runs in the ingestion pipeline (Knowledge panel)" if comp in INGESTION_COMPONENTS else "not on the request path; not executed"
         )
         not_executed.append({"node": qid, "component": comp, "reason": why})
-    return ServingPlan(entry, agent, response, model, retrieval, vector, embedder, memory, not_executed, g.defaults)
+    return ServingPlan(entry, agent, response, model, retrieval, vector, embedder, memory, not_executed, g.defaults, tuple(toolkits))
 
 
 def compile_ingestion(stack: StackSpec, registry: Registry) -> IngestionPlan:
@@ -255,6 +272,18 @@ class Memory(Protocol):
     def append(self, session_id: str, messages: list[ChatMessage]) -> None: ...
 
 
+class Toolkit(Protocol):
+    """A connected toolkit (see iakare_runtime.tools.mcp_toolkit.McpToolkit); policy checks live inside it."""
+
+    qid: str
+
+    async def tools(self) -> list[ToolDef]: ...
+
+    def knows(self, name: str) -> bool: ...
+
+    async def call(self, call: ToolCall) -> ToolOutcome: ...
+
+
 class Retriever(Protocol):
     async def query(self, alias: str, vector: list[float], *, top_k: int, principal: str) -> list[Any]: ...
 
@@ -279,6 +308,8 @@ class InvokeResult:
     input_tokens: int | None
     output_tokens: int | None
     spans: list[Span]
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    stop_reason: str = "answered"  # answered | no_evidence | max_steps
 
 
 class Tracer:
@@ -306,6 +337,8 @@ def _timeout_s(node: PlanNode, deadline: float) -> float:
 
 
 OnDelta = Callable[[str], Awaitable[None]]
+OnTool = Callable[[dict[str, Any]], Awaitable[None]]
+STEP_LIMIT_ANSWER = "I could not finish this request within the agent's step limit."
 
 
 async def _generate(provider: Provider, request: ChatRequest, on_delta: OnDelta | None) -> Completion:
@@ -325,6 +358,18 @@ async def _generate(provider: Provider, request: ChatRequest, on_delta: OnDelta 
     return final
 
 
+@dataclass
+class _Usage:
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+    def add(self, c: Completion) -> None:
+        if c.input_tokens is not None:
+            self.input_tokens = (self.input_tokens or 0) + c.input_tokens
+        if c.output_tokens is not None:
+            self.output_tokens = (self.output_tokens or 0) + c.output_tokens
+
+
 async def invoke(
     plan: ServingPlan,
     question: str,
@@ -336,117 +381,222 @@ async def invoke(
     retriever: Retriever | None,
     knowledge: Knowledge | None,
     memory: Memory | None,
+    toolkits: list[Toolkit] | None = None,
     tracer: Tracer | None = None,
     on_delta: OnDelta | None = None,
+    on_tool: OnTool | None = None,
 ) -> InvokeResult:
-    """Run one request. With on_delta, answer text is pushed as it is generated (streaming providers) or once."""
+    """Run one request. With on_delta, answer text is pushed as it is generated (streaming providers) or once;
+    on_tool receives one event per tool call (name, status, duration; never arguments or results)."""
     tracer = tracer or Tracer()
     deadline_ms = int(plan.agent.config.get("deadlineMs") or 30000)
     deadline = time.monotonic() + deadline_ms / 1000
+    ctx = _Context(plan, principal, session_id, model_provider, embed_provider, retriever, knowledge, memory)
     try:
         async with asyncio.timeout(deadline_ms / 1000):
-            return await _run(
-                plan,
-                question,
-                principal,
-                session_id,
-                model_provider,
-                embed_provider,
-                retriever,
-                knowledge,
-                memory,
-                tracer,
-                deadline,
-                on_delta,
-            )
+            return await _run(ctx, question, toolkits or [], tracer, deadline, on_delta, on_tool)
     except TimeoutError:
         raise RuntimeFailure(ErrorCode.timeout, f"deadline of {deadline_ms} ms exceeded") from None
 
 
+@dataclass(frozen=True)
+class _Context:
+    plan: ServingPlan
+    principal: str
+    session_id: str | None
+    model_provider: Provider
+    embed_provider: Provider | None
+    retriever: Retriever | None
+    knowledge: Knowledge | None
+    memory: Memory | None
+
+
+async def _retrieve(ctx: _Context, question: str, tracer: Tracer, deadline: float) -> list[rag.Source] | None:
+    """Sources this principal may read; None when the knowledge base has no active index yet."""
+    plan = ctx.plan
+    if not (plan.retrieval and plan.vector and plan.embedder):
+        return []
+    knowledge, retriever, embed_provider = ctx.knowledge, ctx.retriever, ctx.embed_provider
+    if not (knowledge and retriever and embed_provider):
+        raise RuntimeFailure(ErrorCode.unavailable, "retrieval dependencies are not available")
+    active = knowledge.active_index(plan.vector.qid)
+    if active is None:
+        return None
+    if active.fingerprint != embedding_fingerprint(plan.embedder.config):
+        raise RuntimeFailure(
+            ErrorCode.invalid_input, "the embedding model changed since the documents were indexed: reindex the knowledge base"
+        )
+    emb = plan.embedder
+    qvec = (
+        await tracer.span(
+            "embed.query",
+            emb.qid,
+            lambda: embed_provider.embed(
+                str(emb.config["modelId"]), [question], dimensions=emb.config.get("dimensions"), timeout_s=_timeout_s(emb, deadline)
+            ),
+        )
+    )[0]
+    if len(qvec) != active.dimensions:
+        raise RuntimeFailure(ErrorCode.invalid_input, "query and index dimensions differ: reindex the knowledge base")
+    top_k = int(plan.retrieval.config.get("topK") or 5)
+    hits = await tracer.span(
+        "retrieve", plan.retrieval.qid, lambda: retriever.query(active.alias, qvec, top_k=top_k, principal=ctx.principal), topK=top_k
+    )
+    # Verify against the database: only chunks of active documents this principal may read (defence in depth).
+    records = knowledge.chunks(plan.vector.qid, [h.id for h in hits], ctx.principal)
+    candidates = [
+        rag.Source(0, h.id, records[h.id].document_id, records[h.id].filename, records[h.id].page, h.score, records[h.id].text)
+        for h in hits
+        if h.id in records
+    ]
+    sources = rag.assemble(candidates, plan.retrieval.config.get("tokenBudget"))
+    tracer.spans[-1].attributes.update(hits=len(hits), verified=len(candidates), used=len(sources))
+    return sources
+
+
+async def _offer_tools(toolkits: list[Toolkit], tracer: Tracer) -> tuple[list[ToolDef], dict[str, Toolkit]]:
+    """Discover every toolkit (policy applied inside); a name offered by two toolkits is offered only once."""
+    defs: list[ToolDef] = []
+    owner: dict[str, Toolkit] = {}
+    for tk in toolkits:
+        offered = await tracer.span("tools.discover", tk.qid, tk.tools)
+        collisions = [d.name for d in offered if d.name in owner]
+        for d in offered:
+            if d.name not in owner:
+                owner[d.name] = tk
+                defs.append(d)
+        tracer.spans[-1].attributes.update(offered=[d.name for d in offered if d.name not in collisions], collisions=collisions)
+    return defs, owner
+
+
+async def _call_tool(
+    call: ToolCall, owner: dict[str, Toolkit], toolkits: list[Toolkit], budget_left: bool, tracer: Tracer, agent_qid: str
+) -> tuple[ToolOutcome | None, str, str | None, str | None]:
+    """(outcome, status, reason, toolkit). Refusals are decided before any network: here (budget, unknown name) or in
+    the toolkit that discovered the name (its policy reason)."""
+    if not budget_left:
+        return None, "blocked", "tool call budget of the agent is exhausted", None
+    tk = owner.get(call.name) or next((t for t in toolkits if t.knows(call.name)), None)
+    if tk is None:
+        return None, "blocked", "unknown tool", None
+    outcome = await tracer.span("tool.call", tk.qid, lambda: tk.call(call), tool=call.name, agent=agent_qid)
+    tracer.spans[-1].status = "ok" if outcome.status == "ok" else outcome.status
+    tracer.spans[-1].attributes.update(
+        result=outcome.status, reason=outcome.reason, outputBytes=outcome.output_bytes, truncated=outcome.truncated
+    )
+    return outcome, outcome.status, outcome.reason, tk.qid
+
+
 async def _run(
-    plan: ServingPlan,
+    ctx: _Context,
     question: str,
-    principal: str,
-    session_id: str | None,
-    model_provider: Provider,
-    embed_provider: Provider | None,
-    retriever: Retriever | None,
-    knowledge: Knowledge | None,
-    memory: Memory | None,
+    toolkits: list[Toolkit],
     tracer: Tracer,
     deadline: float,
-    on_delta: OnDelta | None = None,
+    on_delta: OnDelta | None,
+    on_tool: OnTool | None,
 ) -> InvokeResult:
+    plan = ctx.plan
     history: list[ChatMessage] = []
-    if plan.memory and memory and session_id:
+    if plan.memory and ctx.memory and ctx.session_id:
         cfg = plan.memory.config
-        history = memory.load(session_id, max_messages=int(cfg.get("maxMessages") or 20), ttl_seconds=int(cfg.get("ttlSeconds") or 3600))
+        history = ctx.memory.load(
+            ctx.session_id, max_messages=int(cfg.get("maxMessages") or 20), ttl_seconds=int(cfg.get("ttlSeconds") or 3600)
+        )
 
-    sources: list[rag.Source] = []
-    if plan.retrieval and plan.vector and plan.embedder:
-        if not (knowledge and retriever and embed_provider):
-            raise RuntimeFailure(ErrorCode.unavailable, "retrieval dependencies are not available")
-        active = knowledge.active_index(plan.vector.qid)
-        if active is not None:
-            if active.fingerprint != embedding_fingerprint(plan.embedder.config):
-                raise RuntimeFailure(
-                    ErrorCode.invalid_input, "the embedding model changed since the documents were indexed: reindex the knowledge base"
-                )
-            emb = plan.embedder
-            ep = embed_provider
-            qvec = (
-                await tracer.span(
-                    "embed.query",
-                    emb.qid,
-                    lambda: ep.embed(
-                        str(emb.config["modelId"]), [question], dimensions=emb.config.get("dimensions"), timeout_s=_timeout_s(emb, deadline)
-                    ),
-                )
-            )[0]
-            if len(qvec) != active.dimensions:
-                raise RuntimeFailure(ErrorCode.invalid_input, "query and index dimensions differ: reindex the knowledge base")
-            top_k = int(plan.retrieval.config.get("topK") or 5)
-            hits = await tracer.span(
-                "retrieve", plan.retrieval.qid, lambda: retriever.query(active.alias, qvec, top_k=top_k, principal=principal), topK=top_k
-            )
-            # Verify against the database: only chunks of active documents this principal may read (defence in depth).
-            records = knowledge.chunks(plan.vector.qid, [h.id for h in hits], principal)
-            candidates = [
-                rag.Source(0, h.id, records[h.id].document_id, records[h.id].filename, records[h.id].page, h.score, records[h.id].text)
-                for h in hits
-                if h.id in records
-            ]
-            sources = rag.assemble(candidates, plan.retrieval.config.get("tokenBudget"))
-            tracer.spans[-1].attributes.update(hits=len(hits), verified=len(candidates), used=len(sources))
-        if not sources:
-            # No evidence: answer honestly without calling the model.
-            answer = rag.NO_EVIDENCE
-            if on_delta:
-                await on_delta(answer)
-            if plan.memory and memory and session_id:
-                memory.append(session_id, [ChatMessage("user", question), ChatMessage("assistant", answer)])
-            return InvokeResult(answer, [], [], True, str(plan.model.config.get("modelId")), None, None, tracer.spans)
+    def remember(answer: str) -> None:
+        # Only the question and the final answer are kept; tool calls and their results are never stored.
+        if plan.memory and ctx.memory and ctx.session_id:
+            ctx.memory.append(ctx.session_id, [ChatMessage("user", question), ChatMessage("assistant", answer)])
 
-    system = rag.SYSTEM_PROMPT if plan.retrieval else rag.CHAT_SYSTEM_PROMPT
+    found = await _retrieve(ctx, question, tracer, deadline)
+    sources = found or []
+    if plan.retrieval and not sources and not toolkits:
+        # No evidence and no tools: answer honestly without calling the model.
+        answer = rag.NO_EVIDENCE
+        if on_delta:
+            await on_delta(answer)
+        remember(answer)
+        model_id = str(plan.model.config.get("modelId"))
+        return InvokeResult(answer, [], [], True, model_id, None, None, tracer.spans, stop_reason="no_evidence")
+
+    tool_defs, owner = await _offer_tools(toolkits, tracer) if toolkits else ([], {})
+    system = rag.system_prompt(retrieval=plan.retrieval is not None, tools=bool(tool_defs), sources=bool(sources))
     content = rag.user_message(question, sources) if plan.retrieval else question
-    max_out = plan.model.config.get("maxOutputTokens") or plan.agent.config.get("maxTokens") or 1024
-    request = ChatRequest(
-        model=str(plan.model.config["modelId"]),
-        system=system,
-        messages=[*history, ChatMessage("user", content)],
-        max_output_tokens=int(max_out),
-        temperature=plan.model.config.get("temperature"),
-        timeout_s=_timeout_s(plan.model, deadline),
-        reasoning_effort=plan.model.config.get("reasoningEffort"),
-    )
-    completion = await tracer.span(
-        "model.generate", plan.model.qid, lambda: _generate(model_provider, request, on_delta), model=request.model
-    )
-    tracer.spans[-1].attributes["streamed"] = bool(on_delta and isinstance(model_provider, StreamingProvider))
-    tracer.spans[-1].attributes.update(inputTokens=completion.input_tokens, outputTokens=completion.output_tokens)
-    used, invalid = rag.cited(completion.text, sources)
-    if plan.memory and memory and session_id:
-        memory.append(session_id, [ChatMessage("user", question), ChatMessage("assistant", completion.text)])
+    messages: list[ChatMessage] = [*history, ChatMessage("user", content)]
+    max_out = int(plan.model.config.get("maxOutputTokens") or plan.agent.config.get("maxTokens") or 1024)
+    max_steps = int(plan.agent.config.get("maxSteps") or 6)
+    configured_calls = plan.agent.config.get("maxToolCalls")
+    max_calls = 3 if configured_calls is None else int(configured_calls)
+    usage = _Usage()
+    calls_made = 0
+    tool_log: list[dict[str, Any]] = []
+    final: Completion | None = None
+    stop_reason = "answered"
+    streamed = False
+
+    for step in range(1, max_steps + 1):
+        # Tools are offered while budget remains and this is not the last step: the last step must answer.
+        offer = tuple(tool_defs) if tool_defs and calls_made < max_calls and step < max_steps else ()
+        request = ChatRequest(
+            model=str(plan.model.config["modelId"]),
+            system=system,
+            messages=list(messages),
+            max_output_tokens=max_out,
+            temperature=plan.model.config.get("temperature"),
+            timeout_s=_timeout_s(plan.model, deadline),
+            reasoning_effort=plan.model.config.get("reasoningEffort"),
+            tools=offer,
+        )
+        # With tools on offer the text may precede a tool call, so it is only streamed once it is known to be final.
+        stream_now = on_delta if not offer else None
+        completion = await tracer.span(
+            "model.generate",
+            plan.model.qid,
+            lambda req=request, sink=stream_now: _generate(ctx.model_provider, req, sink),  # type: ignore[misc]
+            model=request.model,
+            step=step,
+        )
+        tracer.spans[-1].attributes.update(
+            streamed=bool(stream_now and isinstance(ctx.model_provider, StreamingProvider)),
+            inputTokens=completion.input_tokens,
+            outputTokens=completion.output_tokens,
+            toolsOffered=len(offer),
+            toolCalls=len(completion.tool_calls) if offer else 0,
+        )
+        usage.add(completion)
+        if not completion.tool_calls or not offer:
+            final, streamed = completion, stream_now is not None
+            if completion.tool_calls and not completion.text.strip():
+                stop_reason = "max_steps"  # asked for a tool when none was offered any more
+            break
+        messages.append(ChatMessage("assistant", completion.text, tool_calls=completion.tool_calls, raw=completion.raw))
+        for call in completion.tool_calls:
+            outcome, status, reason, toolkit_qid = await _call_tool(call, owner, toolkits, calls_made < max_calls, tracer, plan.agent.qid)
+            calls_made += 1
+            entry = {
+                "step": step,
+                "tool": call.name,
+                "toolkit": toolkit_qid,
+                "status": status,
+                "reason": reason,
+                "durationMs": outcome.duration_ms if outcome else 0.0,
+            }
+            tool_log.append(entry)
+            if on_tool:
+                await on_tool(entry)
+            text = outcome.content if outcome else f"Tool call refused: {reason}."
+            messages.append(ChatMessage("tool", text, tool_call_id=call.id, tool_name=call.name, is_error=status != "ok"))
+    else:
+        stop_reason = "max_steps"
+
+    answer = final.text if final is not None and final.text.strip() else STEP_LIMIT_ANSWER
+    if final is None or not final.text.strip():
+        stop_reason = "max_steps"
+    if on_delta and not streamed:
+        await on_delta(answer)
+    remember(answer)
+    used, invalid = rag.cited(answer, sources)
     citations = [
         {
             "n": s.n,
@@ -459,7 +609,18 @@ async def _run(
         }
         for s in used
     ]
-    no_evidence = bool(plan.retrieval) and completion.text.strip().startswith(rag.NO_EVIDENCE)
+    no_evidence = bool(plan.retrieval) and answer.strip().startswith(rag.NO_EVIDENCE)
+    if no_evidence and stop_reason == "answered":
+        stop_reason = "no_evidence"
     return InvokeResult(
-        completion.text, citations, invalid, no_evidence, request.model, completion.input_tokens, completion.output_tokens, tracer.spans
+        answer,
+        citations,
+        invalid,
+        no_evidence,
+        str(plan.model.config["modelId"]),
+        usage.input_tokens,
+        usage.output_tokens,
+        tracer.spans,
+        tool_log,
+        stop_reason,
     )

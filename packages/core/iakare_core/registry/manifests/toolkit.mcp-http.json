@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "category": "toolkit",
   "displayName": "MCP toolkit (Streamable HTTP)",
-  "description": "MCP client over Streamable HTTP. Tools are discovered, never invented; writes denied by default.",
+  "description": "MCP client over Streamable HTTP (official SDK). Tools are discovered, never invented. A tool runs only when it is in the allowlist and the server declares it read-only; writes and undeclared effects are denied (approval is not supported yet).",
   "documentationUrl": "https://modelcontextprotocol.io",
   "capabilities": [
     "toolkit.mcp",
@@ -47,7 +47,8 @@
           "type": "string",
           "maxLength": 200
         },
-        "uniqueItems": true
+        "uniqueItems": true,
+        "description": "Tools the agent may call, by name. Discover them in the inspector."
       },
       "deniedTools": {
         "type": "array",
@@ -55,7 +56,8 @@
           "type": "string",
           "maxLength": 200
         },
-        "uniqueItems": true
+        "uniqueItems": true,
+        "description": "Never offered, even when allowed."
       },
       "defaultEffect": {
         "enum": [
@@ -72,12 +74,21 @@
       "maxOutputBytes": {
         "type": "integer",
         "minimum": 1,
-        "maximum": 10485760
+        "maximum": 10485760,
+        "default": 16384
       },
       "maxCalls": {
         "type": "integer",
         "minimum": 1,
         "maximum": 1000
+      },
+      "toolSchemaHashes": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "description": "Schema hash approved per tool (set by Discover). A changed schema blocks the tool until it is allowed again."
       }
     }
   },
@@ -98,7 +109,8 @@
   ],
   "constraints": {
     "readinessRequired": [
-      "baseUrl"
+      "baseUrl",
+      "allowedTools"
     ]
   },
   "dataHandling": {
@@ -106,7 +118,7 @@
   },
   "targetMilestone": "M3",
   "license": "Apache-2.0",
-  "status": "planned",
-  "executable": false,
+  "status": "experimental",
+  "executable": true,
   "compatibilityVersion": "v2alpha1"
 }

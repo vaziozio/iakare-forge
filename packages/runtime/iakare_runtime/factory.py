@@ -11,6 +11,7 @@ from iakare_runtime.netguard import DEFAULT_ALLOWED_PORTS, check_endpoint
 from iakare_runtime.providers.base import Provider
 from iakare_runtime.providers.gemini import GeminiProvider
 from iakare_runtime.providers.http_providers import OPENAI_BASE, AnthropicProvider, OpenAIProvider
+from iakare_runtime.tools.mcp_toolkit import McpToolkit
 
 SecretLookup = Callable[[str], str]  # secret:// ref -> value; raises RuntimeFailure(unauthenticated) when missing
 
@@ -51,6 +52,24 @@ def provider_for(
         url = check_endpoint(str(base), allow_private=allow_private_endpoints, allowed_ports=allowed_ports)
         return OpenAIProvider(url, _credential(credential_refs, secrets, required=False), compatible=True)
     raise RuntimeFailure(ErrorCode.unsupported, f"no provider adapter for {kind!r}")
+
+
+def toolkit_for(
+    qid: str,
+    config: dict[str, Any],
+    credential_refs: dict[str, str],
+    secrets: SecretLookup,
+    *,
+    allow_private_endpoints: bool,
+    allowed_ports: frozenset[int] = DEFAULT_ALLOWED_PORTS,
+) -> McpToolkit:
+    """An MCP toolkit (not yet connected). The endpoint passes the SSRF guard; the bearer token, when a reference is
+    set, is resolved here and only ever sent as an HTTP header (never to a model)."""
+    base = config.get("baseUrl")
+    if not base:
+        raise RuntimeFailure(ErrorCode.invalid_input, f"{qid}: baseUrl is required for an MCP toolkit")
+    url = check_endpoint(str(base), allow_private=allow_private_endpoints, allowed_ports=allowed_ports)
+    return McpToolkit(qid, url, config, bearer=_credential(credential_refs, secrets, required=False))
 
 
 MODEL_KINDS = {

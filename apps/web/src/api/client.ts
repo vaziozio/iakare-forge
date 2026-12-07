@@ -105,7 +105,15 @@ export interface RuntimeStatus {
   revision: number | null;
   draftAhead: boolean;
   secretBackend: { configured: boolean; error: string | null };
-  serving: { runnable: boolean; reasons: Reason[]; notExecuted: Reason[]; model?: string; retrieval?: boolean; memory?: boolean };
+  serving: {
+    runnable: boolean;
+    reasons: Reason[];
+    notExecuted: Reason[];
+    model?: string;
+    retrieval?: boolean;
+    memory?: boolean;
+    toolkits?: string[];
+  };
   ingestion: { present: boolean; runnable: boolean; reasons: Reason[] };
   credentials: { ref: string; set: boolean }[];
   /** Empty settings that run with a documented default (never written back into the design). */
@@ -166,6 +174,29 @@ export interface InvokeResult {
   latencyMs: number;
   spans: Span[];
   principal: string;
+  toolCalls: ToolCallRecord[];
+  stopReason: "answered" | "no_evidence" | "max_steps";
+}
+
+/** One tool call made (or refused) during a run. Arguments and results are never returned. */
+export interface ToolCallRecord {
+  step: number;
+  tool: string;
+  toolkit: string | null;
+  status: "ok" | "blocked" | "error" | "timeout";
+  reason: string | null;
+  durationMs: number;
+}
+
+export interface DiscoveredTool {
+  name: string;
+  title: string | null;
+  description: string;
+  effect: "read" | "write" | "unknown";
+  readOnlyHint: boolean | null;
+  destructiveHint: boolean | null;
+  schemaHash: string;
+  inputSchema: Record<string, unknown>;
 }
 
 export interface DiscoveredModel {
@@ -267,6 +298,11 @@ export const api = {
       method: "POST",
       body: json({ provider, credentialRef, baseUrl, purpose }),
     }),
+  discoverTools: (baseUrl: string, credentialRef: string | null) =>
+    request<{ items: DiscoveredTool[]; policy: string; unsupported: string[] }>("/api/v1/connections/tools", {
+      method: "POST",
+      body: json({ baseUrl, credentialRef }),
+    }),
   knowledge: (stackId: string, principal: string) =>
     request<{ vectorNode: string; items: KnowledgeDoc[]; hiddenByAcl: number }>(`/api/v1/stacks/${encodeURIComponent(stackId)}/knowledge`, {
       headers: { "X-Iakare-Principal": principal },
@@ -315,13 +351,15 @@ export function parseSse(block: string): { event: string; data: unknown } | null
   return { event, data: JSON.parse(data.join("\n")) as unknown };
 }
 
-/** Ask with streaming: onDelta receives answer text as it is generated; resolves with the full result. */
+/** Ask with streaming: onDelta receives answer text as it is generated, onTool each tool call as it finishes;
+ * resolves with the full result. */
 async function invokeStream(
   stackId: string,
   question: string,
   principal: string,
   onDelta: (text: string) => void,
   sessionId?: string,
+  onTool?: (call: ToolCallRecord) => void,
 ): Promise<InvokeResult> {
   let res: Response;
   try {
@@ -353,6 +391,7 @@ async function invokeStream(
       buffer = buffer.slice(cut + 2);
       if (!parsed) continue;
       if (parsed.event === "delta") onDelta((parsed.data as { text: string }).text);
+      else if (parsed.event === "tool") onTool?.(parsed.data as ToolCallRecord);
       else if (parsed.event === "done") return parsed.data as InvokeResult;
       else if (parsed.event === "error") throw new ApiError(parsed.data as Problem);
     }

@@ -12,7 +12,7 @@ from google.genai import errors, types
 
 from iakare_core.plugins.contracts import ErrorCode
 from iakare_runtime.errors import RuntimeFailure, from_http_status
-from iakare_runtime.providers.base import ChatRequest, Completion, ModelInfo
+from iakare_runtime.providers.base import ChatMessage, ChatRequest, Completion, ModelInfo, ToolCall
 
 NAME = "gemini"
 
@@ -55,13 +55,24 @@ class GeminiProvider:
 
     @staticmethod
     def _contents(request: ChatRequest) -> tuple[list[types.Content], types.GenerateContentConfig]:
-        contents = [
-            types.Content(role="model" if m.role == "assistant" else "user", parts=[types.Part(text=m.content)]) for m in request.messages
-        ]
+        contents = _gemini_contents(request.messages)
+        tools = None
+        if request.tools:
+            tools = [
+                types.Tool(
+                    function_declarations=[
+                        types.FunctionDeclaration(name=t.name, description=t.description, parameters_json_schema=t.parameters)
+                        for t in request.tools
+                    ]
+                )
+            ]
         config = types.GenerateContentConfig(
             system_instruction=request.system,
             max_output_tokens=request.max_output_tokens,
             temperature=request.temperature,
+            tools=tools,
+            # The runtime executes tools itself, after its policy checks: the SDK must never call anything.
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True) if tools else None,
         )
         return contents, config
 
@@ -94,8 +105,15 @@ class GeminiProvider:
         contents, config = self._contents(request)
         client = self._client(request.timeout_s)
         resp = await self._call(client.aio.models.generate_content(model=request.model, contents=contents, config=config))
-        text = resp.text if isinstance(getattr(resp, "text", None), str) else None
-        if text is None:
+        content = resp.candidates[0].content if resp.candidates and resp.candidates[0].content else None
+        parts = list(content.parts or []) if content else []
+        text = "".join(p.text for p in parts if isinstance(p.text, str) and not p.thought)
+        calls = tuple(
+            ToolCall(p.function_call.id or f"call_{i}", p.function_call.name or "", dict(p.function_call.args or {}))
+            for i, p in enumerate(parts)
+            if p.function_call is not None
+        )
+        if not text and not calls:
             raise RuntimeFailure(ErrorCode.internal, f"{NAME}: response has no text (blocked or malformed)")
         usage = resp.usage_metadata
         return Completion(
@@ -104,6 +122,8 @@ class GeminiProvider:
             input_tokens=getattr(usage, "prompt_token_count", None),
             output_tokens=getattr(usage, "candidates_token_count", None),
             provider_request_id=getattr(resp, "response_id", None),
+            tool_calls=calls,
+            raw=content if calls else None,
         )
 
     async def embed(self, model: str, texts: list[str], *, dimensions: int | None, timeout_s: float) -> list[list[float]]:
@@ -132,3 +152,27 @@ class GeminiProvider:
             if name:
                 out.append(ModelInfo(id=name, display_name=m.display_name, purposes=purposes or ["unknown"]))
         return out
+
+
+def _gemini_contents(messages: list[ChatMessage]) -> list[types.Content]:
+    """The model turn that asked for tools is echoed as returned (it may carry thought signatures); consecutive tool
+    results become function_response parts of one user turn."""
+    out: list[types.Content] = []
+    for m in messages:
+        if m.role == "tool":
+            part = types.Part.from_function_response(
+                name=m.tool_name or "", response={"error": m.content} if m.is_error else {"result": m.content}, id=m.tool_call_id
+            )
+            if out and out[-1].role == "user" and out[-1].parts and out[-1].parts[0].function_response is not None:
+                out[-1].parts.append(part)
+            else:
+                out.append(types.Content(role="user", parts=[part]))
+        elif m.role == "assistant" and m.tool_calls:
+            if isinstance(m.raw, types.Content):
+                out.append(m.raw)
+            else:
+                calls = [types.Part(function_call=types.FunctionCall(id=c.id, name=c.name, args=c.arguments or {})) for c in m.tool_calls]
+                out.append(types.Content(role="model", parts=([types.Part(text=m.content)] if m.content else []) + calls))
+        else:
+            out.append(types.Content(role="model" if m.role == "assistant" else "user", parts=[types.Part(text=m.content)]))
+    return out

@@ -2,6 +2,7 @@
 -e packages/core
 -e packages/runtime
 -e apps/api
+-e apps/mcp-demo
 pytest==9.2.0
 pytest-cov==7.1.0
 httpx==0.29.0

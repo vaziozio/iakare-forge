@@ -1,5 +1,18 @@
 # Progress
 
+## 2026-12-07 — M3 part 1: MCP tools over Streamable HTTP, bounded agent loop
+
+| Check | Evidence |
+|---|---|
+| Dependencies verified | `mcp` 2.3.0 (MIT) and `jsonschema` 4.26.0 (MIT) from PyPI; client and server signatures checked against the installed SDK. Provider tool-calling formats from the official OpenAI, Anthropic and Gemini references (ADR-0012) |
+| Contracts | `tests/runtime/test_tool_calling_contracts.py`: tool definitions and tool-call round trips for OpenAI/compatible, Anthropic and Gemini (real SDK over a mock transport). Fixtures, not live output |
+| Toolkit | In-process MCP server: allowlist, write/unknown effect refused before the network, pinned schema drift blocks the tool, invalid JSON and schema mismatch refused, call budget, output truncation and control characters stripped, timeout reported as unknown outcome |
+| Demo server | Real uvicorn + Streamable HTTP: bearer token required when set, DNS-rebinding protection rejects foreign `Host`, discovery reports `get_order_status` read-only and `cancel_order` destructive |
+| Found by tests | The SDK reports HTTP 401 as an internal error → a response hook now maps 401/403 to `unauthenticated`; a refused write tool was reported as "unknown tool"; a small local model added `[1]` to tool results → stricter prompt when there are no sources |
+| Live run (local, no key) | `qwen3:1.7b` on Ollama + demo server: A1001 shipped, A1003 delivered, A1004 cancelled, answered from `get_order_status` (8–14 s); Z9999 → tool error and an honest answer; "cancel A1002" → no call made. In the browser: wizard support agent (Lean) → Discover tools → allow `get_order_status` → Save v1 → Ask showed the live tool row and the right answer |
+| Compose smoke | Fresh project: postgres, qdrant, mcp-demo, api and web healthy; `/api/v1/connections/tools` from the api container discovered both demo tools over the Compose network |
+| Gates | ruff, ruff format, mypy (69 files), pytest **279 passed, 2 opt-in skipped** (coverage 94%), schemas unchanged, pip-audit 0, `iakare validate`, eslint, Prettier check, tsc, vitest 18, vite build, npm audit 0, gitleaks 0 findings |
+
 ## 2026-12-07 — Local mode (no API key), streaming answers, Playwright flow
 
 | Check | Evidence |

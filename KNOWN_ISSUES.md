@@ -1,15 +1,15 @@
 # Known issues and limitations
 
-Status as of 2026-12-07 (M0, M1, M2).
+Status as of 2026-12-07 (M0, M1, M2, M3 part 1: MCP tools).
 
 ## Product limitations (by design at this milestone)
-- **Partial execution (M2).** 15 components have runtime adapters: HTTP entrypoint, bounded agent (no tools), response,
-  session memory, Gemini/OpenAI/Anthropic/OpenAI-compatible models, embedding provider, Qdrant, dense retrieval, upload,
-  PDF/TXT parser, recursive chunker, indexer. Only `model.gemini` is `implemented` (live run recorded in PROGRESS.md);
+- **Partial execution (M2/M3).** 16 components have runtime adapters: HTTP entrypoint, bounded agent (tool loop),
+  response, session memory, Gemini/OpenAI/Anthropic/OpenAI-compatible models, embedding provider, Qdrant, dense
+  retrieval, upload, PDF/TXT parser, recursive chunker, indexer, MCP toolkit. Only `model.gemini` is `implemented` (live run recorded in PROGRESS.md);
   the others stay `experimental` until a live run is recorded for them.
 - **Default model IDs can age.** Empty Gemini `modelId`s run with defaults checked on 2026-12-07; a run records the
   effective model, but a saved version without a pinned ID follows the default of the installed release. Pin a model
-  for reproducible runs. Guardrails, MCP tools, rerankers, evaluation and telemetry export are design-only (M3/M4) and block a run if
+  for reproducible runs. Guardrails, rerankers, evaluation and telemetry export are design-only (M3/M4) and block a run if
   they sit on the request path. Plan/Apply (provisioning) is not available.
 - Only **saved revisions** execute; drafts never do. The serving path must be `runtime.http → agent.bounded →
   runtime.response`.
@@ -25,6 +25,14 @@ Status as of 2026-12-07 (M0, M1, M2).
   not estimate cost, latency or capacity.
 - **Cost / capacity**: no estimates are shown. Pricing is "unknown" by design until a verified, dated price source exists.
 - **Validation is structural only**: it is not evidence of runtime behaviour, latency, quality or cost.
+- **MCP tools (ADR-0012).** Only tools that are allowlisted *and* declared read-only by the server run; there is no
+  human approval for writes yet, so write tools cannot be used at all. A server can still lie about being read-only:
+  allowlist only servers you trust. Resources, prompts, stdio servers and OAuth to MCP servers are not supported;
+  a static bearer token by reference is. One MCP session per request (no pooling). With tools on offer, the answer is
+  shown when it is final instead of word by word. Tool-calling quality depends on the model: small local models
+  sometimes add a `[n]` citation to a tool result (flagged as an invalid citation) or skip the tool.
+- **`maxCostUsd` on the agent is not enforced** (no verified price source); `maxTokens` bounds each model call, not the
+  whole run.
 
 ## Security
 - **No authentication in local mode.** Single tenant `local`. Compose binds ports to `127.0.0.1` only. Do not expose the

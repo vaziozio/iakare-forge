@@ -2,7 +2,23 @@
 
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased] — M2: first runtime slice
+## [Unreleased] — M3: agents with tools
+
+### Added
+- MCP toolkit over Streamable HTTP with the official SDK (`mcp` 2.3.0, ADR-0012): discovery
+  (`POST /api/v1/connections/tools`, effect and schema hash per tool), allowlist + denylist, writes and undeclared
+  effects refused, schema pinning, argument validation and budgets before any network call, bounded and sanitized
+  results, optional bearer credential by reference. `toolkit.mcp-http` is now executable (experimental).
+- Bounded agent loop: tool calling for OpenAI/compatible (incl. Ollama), Anthropic and Gemini; step, tool-call and
+  deadline limits with a typed `stopReason`; refusals and tool errors returned to the model as data; `tool` events in
+  the stream; `toolCalls` in the invoke result; spans without arguments or results.
+- Demo MCP server `apps/mcp-demo` (fictional orders: read-only `get_order_status`, destructive `cancel_order` that is
+  always refused) in Compose; `IAKARE_DEMO_MCP_URL` prefills support-agent designs, which now run (Lean).
+- Inspector **Discover tools**: allow read-only tools and pin their schema hash; write tools shown as blocked. The Run
+  panel lists tool calls live and in the result.
+- CI Compose smoke test discovers the demo server's tools over the network.
+
+## M2: first runtime slice
 
 ### Added
 - Local mode (no API key): Compose profile `local` with Ollama 0.40.21 and a one-shot model pull; settings

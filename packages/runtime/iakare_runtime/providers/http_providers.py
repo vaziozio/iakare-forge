@@ -10,7 +10,7 @@ import httpx
 
 from iakare_core.plugins.contracts import ErrorCode
 from iakare_runtime.errors import RuntimeFailure, from_http_status
-from iakare_runtime.providers.base import ChatRequest, Completion, ModelInfo
+from iakare_runtime.providers.base import ChatMessage, ChatRequest, Completion, ModelInfo, ToolCall
 
 OPENAI_BASE = "https://api.openai.com/v1"
 ANTHROPIC_BASE = "https://api.anthropic.com/v1"
@@ -93,6 +93,32 @@ def _malformed(name: str) -> RuntimeFailure:
     return RuntimeFailure(ErrorCode.internal, f"{name}: malformed response")
 
 
+def _json_args(raw: Any) -> dict[str, Any] | None:
+    """Tool arguments arrive as a JSON string (OpenAI) or an object (Anthropic); anything else is invalid (None)."""
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str):
+        try:
+            value = jsonlib.loads(raw or "{}")
+        except ValueError:
+            return None
+        return value if isinstance(value, dict) else None
+    return None
+
+
+def _openai_message(m: ChatMessage) -> dict[str, Any]:
+    if m.role == "tool":
+        return {"role": "tool", "tool_call_id": m.tool_call_id, "content": m.content}
+    out: dict[str, Any] = {"role": m.role, "content": m.content}
+    if m.tool_calls:
+        out["content"] = m.content or None
+        out["tool_calls"] = [
+            {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": jsonlib.dumps(c.arguments or {})}}
+            for c in m.tool_calls
+        ]
+    return out
+
+
 class OpenAIProvider(_HttpProvider):
     """OpenAI and OpenAI-compatible servers. OpenAI uses max_completion_tokens (max_tokens is deprecated there);
     compatible servers commonly accept only max_tokens."""
@@ -103,8 +129,14 @@ class OpenAIProvider(_HttpProvider):
         self.name = "openai-compatible" if compatible else "openai"
 
     def _chat_payload(self, request: ChatRequest) -> dict[str, Any]:
-        messages = [{"role": "system", "content": request.system}] + [{"role": m.role, "content": m.content} for m in request.messages]
+        messages = [{"role": "system", "content": request.system}] + [_openai_message(m) for m in request.messages]
         payload: dict[str, Any] = {"model": request.model, "messages": messages}
+        if request.tools:
+            # tool_choice is left out: "auto" is the default with tools, and Ollama does not accept the field.
+            payload["tools"] = [
+                {"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.parameters}}
+                for t in request.tools
+            ]
         if request.max_output_tokens:
             payload["max_tokens" if self.compatible else "max_completion_tokens"] = request.max_output_tokens
         if request.temperature is not None:
@@ -148,13 +180,20 @@ class OpenAIProvider(_HttpProvider):
         payload = self._chat_payload(request)
         body = await self._request("POST", "/chat/completions", timeout_s=request.timeout_s, json=payload)
         try:
-            text = body["choices"][0]["message"]["content"]
+            message = body["choices"][0]["message"]
+            text = message.get("content") or ""
             usage = body.get("usage") or {}
-        except (KeyError, IndexError, TypeError):
+            calls = tuple(
+                ToolCall(str(c["id"]), str(c["function"]["name"]), _json_args(c["function"].get("arguments")))
+                for c in (message.get("tool_calls") or [])
+            )
+        except (KeyError, IndexError, TypeError, AttributeError):
             raise _malformed(self.name) from None
         if not isinstance(text, str):
             raise _malformed(self.name)
-        return Completion(text, request.model, usage.get("prompt_tokens"), usage.get("completion_tokens"), body["_request_id"])
+        return Completion(
+            text, request.model, usage.get("prompt_tokens"), usage.get("completion_tokens"), body["_request_id"], tool_calls=calls
+        )
 
     async def embed(self, model: str, texts: list[str], *, dimensions: int | None, timeout_s: float) -> list[list[float]]:
         payload: dict[str, Any] = {"model": model, "input": texts}
@@ -191,19 +230,25 @@ class AnthropicProvider(_HttpProvider):
         if request.temperature is not None:
             # anthropic-version 2026-10-21 removed temperature/top_p/top_k (400 on every model).
             raise RuntimeFailure(ErrorCode.unsupported, "anthropic: temperature is not supported by API version 2026-10-21; unset it")
-        payload = {
+        payload: dict[str, Any] = {
             "model": request.model,
             "max_tokens": request.max_output_tokens or 1024,
             "system": request.system,
-            "messages": [{"role": m.role, "content": m.content} for m in request.messages],
+            "messages": _anthropic_messages(request.messages),
         }
+        if request.tools:
+            payload["tools"] = [{"name": t.name, "description": t.description, "input_schema": t.parameters} for t in request.tools]
         body = await self._request("POST", "/messages", timeout_s=request.timeout_s, json=payload)
         try:
-            text = "".join(b["text"] for b in body["content"] if b.get("type") == "text")
+            blocks = list(body["content"])
+            text = "".join(b["text"] for b in blocks if b.get("type") == "text")
+            calls = tuple(ToolCall(str(b["id"]), str(b["name"]), _json_args(b.get("input"))) for b in blocks if b.get("type") == "tool_use")
             usage = body.get("usage") or {}
         except (KeyError, TypeError):
             raise _malformed(self.name) from None
-        return Completion(text, request.model, usage.get("input_tokens"), usage.get("output_tokens"), body["_request_id"])
+        return Completion(
+            text, request.model, usage.get("input_tokens"), usage.get("output_tokens"), body["_request_id"], tool_calls=calls, raw=blocks
+        )
 
     async def embed(self, model: str, texts: list[str], *, dimensions: int | None, timeout_s: float) -> list[list[float]]:
         raise RuntimeFailure(ErrorCode.unsupported, "anthropic: no embedding API; choose another embedding provider")
@@ -214,3 +259,24 @@ class AnthropicProvider(_HttpProvider):
             return [ModelInfo(id=str(m["id"]), display_name=m.get("display_name"), purposes=["generate"]) for m in body["data"]]
         except (KeyError, TypeError):
             raise _malformed(self.name) from None
+
+
+def _anthropic_messages(messages: list[ChatMessage]) -> list[dict[str, Any]]:
+    """Assistant turns with tool calls are echoed with their content blocks; consecutive tool results are grouped
+    into one user turn of tool_result blocks (Messages API tool use, verified 2026-12-07)."""
+    out: list[dict[str, Any]] = []
+    for m in messages:
+        if m.role == "tool":
+            block = {"type": "tool_result", "tool_use_id": m.tool_call_id, "content": m.content, "is_error": m.is_error}
+            if out and out[-1]["role"] == "user" and isinstance(out[-1]["content"], list):
+                out[-1]["content"].append(block)
+            else:
+                out.append({"role": "user", "content": [block]})
+        elif m.role == "assistant" and m.tool_calls:
+            blocks = m.raw if isinstance(m.raw, list) else [{"type": "text", "text": m.content}] if m.content else []
+            if not isinstance(m.raw, list):
+                blocks = blocks + [{"type": "tool_use", "id": c.id, "name": c.name, "input": c.arguments or {}} for c in m.tool_calls]
+            out.append({"role": "assistant", "content": blocks})
+        else:
+            out.append({"role": m.role, "content": m.content})
+    return out
