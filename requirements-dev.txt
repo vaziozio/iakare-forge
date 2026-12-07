@@ -1,5 +1,6 @@
 # Pinned dev tooling (versions verified 2026-12-07). Install: pip install -r requirements-dev.txt
 -e packages/core
+-e packages/runtime
 -e apps/api
 pytest==9.2.0
 pytest-cov==7.1.0

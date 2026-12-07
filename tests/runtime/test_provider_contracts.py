@@ -1,0 +1,219 @@
+"""Contract tests: each adapter against recorded-shape HTTP fixtures (FIXTURE responses, not live provider output).
+
+Shapes follow the official API references verified 2026-12-07 (ADR-0009). Live checks are in tests/live (opt-in).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Any
+
+import httpx
+import httpx2
+import pytest
+
+from iakare_core.plugins.contracts import ErrorCode
+from iakare_runtime.errors import RuntimeFailure
+from iakare_runtime.providers.base import ChatMessage, ChatRequest
+from iakare_runtime.providers.gemini import GeminiProvider
+from iakare_runtime.providers.http_providers import ANTHROPIC_VERSION, AnthropicProvider, OpenAIProvider
+
+REQ = ChatRequest(model="m-1", system="sys", messages=[ChatMessage("user", "hi")], max_output_tokens=50, timeout_s=5)
+
+
+def run(coro: Any) -> Any:
+    return asyncio.run(coro)
+
+
+class Recorder:
+    def __init__(self, status: int = 200, body: Any = None, *, raise_exc: Exception | None = None, headers: dict[str, str] | None = None):
+        self.status, self.body, self.raise_exc, self.headers = status, body, raise_exc, headers or {}
+        self.requests: list[Any] = []
+
+    def __call__(self, request: Any) -> Any:
+        self.requests.append(request)
+        if self.raise_exc:
+            raise self.raise_exc
+        content = self.body if isinstance(self.body, bytes) else json.dumps(self.body).encode()
+        mod = httpx2 if isinstance(request, httpx2.Request) else httpx
+        return mod.Response(self.status, content=content, headers={"content-type": "application/json", **self.headers})
+
+    def sent(self) -> dict[str, Any]:
+        return dict(json.loads(self.requests[-1].content))
+
+
+# ---------------------------------------------------------------- OpenAI / compatible
+
+
+def openai(rec: Recorder, compatible: bool = False) -> OpenAIProvider:
+    return OpenAIProvider("https://api.example.test/v1", "sk-fixture", compatible=compatible, transport=httpx.MockTransport(rec))
+
+
+def test_openai_generate_maps_request_and_usage():
+    rec = Recorder(
+        body={
+            "choices": [{"message": {"role": "assistant", "content": "hello [1]"}}],
+            "usage": {"prompt_tokens": 7, "completion_tokens": 3},
+        },
+        headers={"x-request-id": "req_1"},
+    )
+    out = run(openai(rec).generate(REQ))
+    sent = rec.sent()
+    assert sent["messages"][0] == {"role": "system", "content": "sys"} and sent["max_completion_tokens"] == 50
+    assert "max_tokens" not in sent and "temperature" not in sent
+    assert rec.requests[-1].headers["authorization"] == "Bearer sk-fixture"
+    assert (out.text, out.input_tokens, out.output_tokens, out.provider_request_id) == ("hello [1]", 7, 3, "req_1")
+
+
+def test_openai_compatible_uses_max_tokens_and_optional_key():
+    rec = Recorder(body={"choices": [{"message": {"content": "ok"}}]})
+    provider = OpenAIProvider("http://local.test:8000/v1", None, compatible=True, transport=httpx.MockTransport(rec))
+    out = run(provider.generate(REQ))
+    assert rec.sent()["max_tokens"] == 50 and "authorization" not in rec.requests[-1].headers
+    assert out.input_tokens is None  # not reported -> unknown, never invented
+
+
+def test_openai_embeddings_sorted_by_index_with_dimensions():
+    rec = Recorder(body={"data": [{"index": 1, "embedding": [0.0, 1.0]}, {"index": 0, "embedding": [1.0, 0.0]}]})
+    vectors = run(openai(rec).embed("e-1", ["a", "b"], dimensions=2, timeout_s=5))
+    assert vectors == [[1.0, 0.0], [0.0, 1.0]] and rec.sent()["dimensions"] == 2
+
+
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [(401, ErrorCode.unauthenticated), (403, ErrorCode.forbidden), (429, ErrorCode.rate_limited), (500, ErrorCode.unavailable)],
+)
+def test_openai_error_statuses(status, code):
+    rec = Recorder(status, {"error": {"message": "secret detail sk-should-not-leak"}})
+    with pytest.raises(RuntimeFailure) as exc:
+        run(openai(rec).generate(REQ))
+    assert exc.value.code == code and "sk-should-not-leak" not in exc.value.message
+
+
+@pytest.mark.parametrize(
+    ("rec", "code"),
+    [
+        (Recorder(raise_exc=httpx.ReadTimeout("t")), ErrorCode.timeout),
+        (Recorder(raise_exc=httpx.ConnectError("c")), ErrorCode.unavailable),
+        (Recorder(body=b"<html>not json"), ErrorCode.internal),
+        (Recorder(body={"choices": []}), ErrorCode.internal),
+        (Recorder(status=302, body={}), ErrorCode.internal),  # redirects are not followed
+    ],
+)
+def test_openai_transport_and_malformed(rec, code):
+    with pytest.raises(RuntimeFailure) as exc:
+        run(openai(rec).generate(REQ))
+    assert exc.value.code == code
+
+
+# ---------------------------------------------------------------- Anthropic
+
+
+def anthropic(rec: Recorder) -> AnthropicProvider:
+    return AnthropicProvider("sk-ant-fixture", transport=httpx.MockTransport(rec))
+
+
+def test_anthropic_messages_contract():
+    rec = Recorder(
+        body={"content": [{"type": "text", "text": "Hi"}], "usage": {"input_tokens": 4, "output_tokens": 1}}, headers={"request-id": "r"}
+    )
+    out = run(anthropic(rec).generate(REQ))
+    req = rec.requests[-1]
+    assert req.url.path == "/v1/messages" and req.headers["anthropic-version"] == ANTHROPIC_VERSION
+    assert req.headers["authorization"] == "Bearer sk-ant-fixture"
+    sent = rec.sent()
+    assert sent["system"] == "sys" and sent["max_tokens"] == 50 and "temperature" not in sent
+    assert (out.text, out.input_tokens, out.output_tokens, out.provider_request_id) == ("Hi", 4, 1, "r")
+
+
+def test_anthropic_unsupported_operations_are_explicit():
+    rec = Recorder(body={})
+    with pytest.raises(RuntimeFailure) as exc:
+        run(anthropic(rec).generate(ChatRequest(model="m", system="s", messages=[], temperature=0.2)))
+    assert exc.value.code == ErrorCode.unsupported and not rec.requests
+    with pytest.raises(RuntimeFailure) as exc:
+        run(anthropic(rec).embed("m", ["x"], dimensions=None, timeout_s=1))
+    assert exc.value.code == ErrorCode.unsupported
+
+
+@pytest.mark.parametrize(
+    ("status", "code"), [(401, ErrorCode.unauthenticated), (529, ErrorCode.unavailable), (429, ErrorCode.rate_limited)]
+)
+def test_anthropic_errors(status, code):
+    rec = Recorder(status, {"type": "error", "error": {"type": "overloaded_error", "message": "x"}})
+    with pytest.raises(RuntimeFailure) as exc:
+        run(anthropic(rec).generate(REQ))
+    assert exc.value.code == code
+
+
+# ---------------------------------------------------------------- Gemini (official SDK over a mock httpx2 transport)
+
+
+def gemini(rec: Recorder) -> GeminiProvider:
+    return GeminiProvider("gm-fixture", http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(rec)))
+
+
+def test_gemini_generate_contract():
+    rec = Recorder(
+        body={
+            "candidates": [{"content": {"role": "model", "parts": [{"text": "Answer [1]"}]}, "finishReason": "STOP"}],
+            "usageMetadata": {"promptTokenCount": 11, "candidatesTokenCount": 2},
+            "responseId": "resp-1",
+        }
+    )
+    out = run(gemini(rec).generate(REQ))
+    req = rec.requests[-1]
+    assert req.url.path.endswith("/models/m-1:generateContent")
+    assert req.headers["x-goog-api-key"] == "gm-fixture"
+    sent = rec.sent()
+    assert sent["systemInstruction"]["parts"][0]["text"] == "sys"
+    assert sent["generationConfig"]["maxOutputTokens"] == 50
+    assert (out.text, out.input_tokens, out.output_tokens, out.provider_request_id) == ("Answer [1]", 11, 2, "resp-1")
+
+
+def test_gemini_embed_contract():
+    rec = Recorder(body={"embeddings": [{"values": [0.1, 0.2]}, {"values": [0.3, 0.4]}]})
+    assert run(gemini(rec).embed("e-1", ["a", "b"], dimensions=2, timeout_s=5)) == [[0.1, 0.2], [0.3, 0.4]]
+    assert "embed" in rec.requests[-1].url.path.lower()
+
+
+def test_gemini_embed_count_mismatch_is_an_error():
+    rec = Recorder(body={"embeddings": [{"values": [0.1]}]})
+    with pytest.raises(RuntimeFailure, match="expected 2"):
+        run(gemini(rec).embed("e-1", ["a", "b"], dimensions=None, timeout_s=5))
+
+
+@pytest.mark.parametrize(
+    ("rec", "code"),
+    [
+        (Recorder(400, {"error": {"code": 400, "message": "API key not valid", "status": "INVALID_ARGUMENT"}}), ErrorCode.unauthenticated),
+        (Recorder(400, {"error": {"code": 400, "message": "bad field", "status": "INVALID_ARGUMENT"}}), ErrorCode.invalid_input),
+        (Recorder(403, {"error": {"code": 403, "message": "denied", "status": "PERMISSION_DENIED"}}), ErrorCode.forbidden),
+        (Recorder(429, {"error": {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED"}}), ErrorCode.rate_limited),
+        (Recorder(500, {"error": {"code": 500, "message": "x", "status": "INTERNAL"}}), ErrorCode.unavailable),
+        (Recorder(raise_exc=httpx2.ReadTimeout("t")), ErrorCode.timeout),
+        (Recorder(body={"candidates": []}), ErrorCode.internal),
+    ],
+)
+def test_gemini_errors(rec, code):
+    with pytest.raises(RuntimeFailure) as exc:
+        run(gemini(rec).generate(REQ))
+    assert exc.value.code == code
+
+
+def test_gemini_list_models_maps_purposes():
+    rec = Recorder(
+        body={
+            "models": [
+                {"name": "models/chat-x", "displayName": "Chat X", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/embed-y", "supportedGenerationMethods": ["embedContent"]},
+            ]
+        }
+    )
+    models = run(gemini(rec).list_models(timeout_s=5))
+    assert [(m.id, m.purposes) for m in models] == [("chat-x", ["generate"]), ("embed-y", ["embed"])]
+
+
+def test_repr_never_shows_keys():
+    assert "fixture" not in repr(gemini(Recorder())) + repr(openai(Recorder())) + repr(anthropic(Recorder()))

@@ -1,0 +1,79 @@
+"""Build providers from IR node config + resolved credentials. The only place secrets are dereferenced."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from iakare_core.plugins.contracts import ErrorCode
+from iakare_runtime.errors import RuntimeFailure
+from iakare_runtime.netguard import check_endpoint
+from iakare_runtime.providers.base import Provider
+from iakare_runtime.providers.gemini import GeminiProvider
+from iakare_runtime.providers.http_providers import OPENAI_BASE, AnthropicProvider, OpenAIProvider
+
+SecretLookup = Callable[[str], str]  # secret:// ref -> value; raises RuntimeFailure(unauthenticated) when missing
+
+
+def component_id(ref: str) -> str:
+    return ref.split("@", 1)[0]
+
+
+def _credential(credential_refs: dict[str, str], secrets: SecretLookup, *, required: bool) -> str | None:
+    ref = credential_refs.get("api")
+    if not ref:
+        if required:
+            raise RuntimeFailure(ErrorCode.unauthenticated, "credential reference 'api' is not set on this component")
+        return None
+    return secrets(ref)
+
+
+def provider_for(
+    kind: str,
+    config: dict[str, Any],
+    credential_refs: dict[str, str],
+    secrets: SecretLookup,
+    *,
+    allow_private_endpoints: bool,
+) -> Provider:
+    """kind: gemini | openai | anthropic | openai-compatible."""
+    if kind == "gemini":
+        return GeminiProvider(_credential(credential_refs, secrets, required=True) or "")
+    if kind == "openai":
+        return OpenAIProvider(OPENAI_BASE, _credential(credential_refs, secrets, required=True), compatible=False)
+    if kind == "anthropic":
+        return AnthropicProvider(_credential(credential_refs, secrets, required=True) or "")
+    if kind == "openai-compatible":
+        base = config.get("baseUrl")
+        if not base:
+            raise RuntimeFailure(ErrorCode.invalid_input, "baseUrl is required for an OpenAI-compatible endpoint")
+        url = check_endpoint(str(base), allow_private=allow_private_endpoints)
+        return OpenAIProvider(url, _credential(credential_refs, secrets, required=False), compatible=True)
+    raise RuntimeFailure(ErrorCode.unsupported, f"no provider adapter for {kind!r}")
+
+
+MODEL_KINDS = {
+    "model.gemini": "gemini",
+    "model.openai": "openai",
+    "model.anthropic": "anthropic",
+    "model.openai-compatible": "openai-compatible",
+}
+
+
+def model_kind(ref: str) -> str:
+    kind = MODEL_KINDS.get(component_id(ref))
+    if not kind:
+        raise RuntimeFailure(ErrorCode.unsupported, f"{ref} is not a model component")
+    return kind
+
+
+def embedding_kind(config: dict[str, Any]) -> str:
+    kind = config.get("provider")
+    if kind not in ("gemini", "openai", "openai-compatible"):
+        raise RuntimeFailure(ErrorCode.invalid_input, "embedding provider is not set")
+    return str(kind)
+
+
+def embedding_fingerprint(config: dict[str, Any]) -> str:
+    """Identity of the vector space: same provider + model + requested dimensions (spec 11)."""
+    return f"{config.get('provider')}:{config.get('modelId')}:{config.get('dimensions') or 'native'}"

@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from iakare_core.ir.models import StackSpec
-from iakare_core.registry.loader import Registry, RegistryError
+from iakare_core.registry.loader import REGISTERED_ADAPTERS, Registry, RegistryError
 from iakare_core.registry.models import ComponentManifest
 
 
@@ -14,10 +14,12 @@ def test_every_example_ref_resolves(registry, stack_doc, legacy_doc):
             assert registry.get(node["componentRef"]) is not None, node["componentRef"]
 
 
-def test_nothing_is_executable(registry):
+def test_only_registered_adapters_are_executable(registry):
     comps = registry.components()
     assert len(comps) >= 20
-    assert all(not c.executable for c in comps)
+    assert {c.ref for c in comps if c.executable} == set(REGISTERED_ADAPTERS)
+    # Experimental until a live smoke test passes; nothing is claimed as implemented.
+    assert all(c.status.value == "experimental" for c in comps if c.executable)
     assert registry.summary()["implemented"] == 0
 
 

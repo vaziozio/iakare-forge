@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "iakare-runtime"
+version = "0.2.0"
+description = "Iakare Forge runtime: model/embedding adapters, ingestion, Qdrant retrieval, secrets and executor"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+# Versions and licences verified 2026-12-07 (ADR-0009).
+dependencies = [
+  "iakare-core==0.1.0",
+  "google-genai==3.7.0",
+  "qdrant-client==1.20.0",
+  "pypdf==7.3.0",
+  "cryptography==51.0.1",
+  "httpx==0.29.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["iakare_runtime*"]
+
+[tool.setuptools.package-data]
+iakare_runtime = ["py.typed"]

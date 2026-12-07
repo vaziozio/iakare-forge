@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "category": "agent",
   "displayName": "Bounded agent",
-  "description": "Typed single agent with a bounded tool loop (steps, tool calls, deadline, tokens, cost).",
+  "description": "Typed single agent with a bounded tool loop (steps, tool calls, deadline, tokens, cost). M2 runtime: retrieval + one model call; tool calling (toolkit) is unsupported until M3.",
   "documentationUrl": null,
   "capabilities": [
     "agent.tool_loop",
@@ -123,7 +123,7 @@
   ],
   "targetMilestone": "M3",
   "license": "Apache-2.0",
-  "status": "planned",
-  "executable": false,
+  "status": "experimental",
+  "executable": true,
   "compatibilityVersion": "v2alpha1"
 }

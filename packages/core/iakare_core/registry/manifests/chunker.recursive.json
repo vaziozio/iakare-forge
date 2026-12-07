@@ -35,13 +35,15 @@
         "type": "integer",
         "minimum": 64,
         "maximum": 8192,
-        "default": 512
+        "default": 512,
+        "description": "Approximate tokens (4 characters per token)."
       },
       "overlap": {
         "type": "integer",
         "minimum": 0,
         "maximum": 2048,
-        "default": 64
+        "default": 64,
+        "description": "Approximate tokens (4 characters per token)."
       }
     }
   },
@@ -56,7 +58,7 @@
   ],
   "targetMilestone": "M2",
   "license": "Apache-2.0",
-  "status": "planned",
-  "executable": false,
+  "status": "experimental",
+  "executable": true,
   "compatibilityVersion": "v2alpha1"
 }

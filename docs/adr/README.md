@@ -9,3 +9,6 @@
 | [0006](0006-frontend-editor-state.md) | Frontend editor state, history and autosave |
 | [0007](0007-deterministic-wizard.md) | Deterministic wizard before the LLM planner |
 | [0008](0008-rename-iakare-forge.md) | Rename to Iakare Forge, keep legacy documents readable |
+| [0009](0009-m2-runtime-slice.md) | M2 vertical slice and the runtime package |
+| [0010](0010-secret-backend.md) | Local secret backend with envelope encryption |
+| [0011](0011-job-queue-without-redis.md) | Database job queue instead of Redis for M2 |

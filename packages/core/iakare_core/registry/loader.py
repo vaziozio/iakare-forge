@@ -16,8 +16,28 @@ from iakare_core.registry.models import ComponentManifest, ComponentStatus, Subg
 
 REGISTRY_VERSION = "2026.12.0"
 
-# Adapters registered in code with passing contract tests. Empty until M2: nothing is executable yet.
-REGISTERED_ADAPTERS: frozenset[str] = frozenset()
+# Component refs with a runtime adapter in iakare_runtime and passing contract tests (ADR-0005, ADR-0009).
+# tests/runtime/test_registry_adapters.py keeps this list and the runtime in sync.
+REGISTERED_ADAPTERS: frozenset[str] = frozenset(
+    f"{c}@0.1.0"
+    for c in (
+        "runtime.http",
+        "runtime.response",
+        "agent.bounded",
+        "memory.session",
+        "model.gemini",
+        "model.openai",
+        "model.anthropic",
+        "model.openai-compatible",
+        "embedding.provider",
+        "vector.qdrant",
+        "retrieval.dense",
+        "source.upload",
+        "parser.pdf-text",
+        "chunker.recursive",
+        "ingestion.indexer",
+    )
+)
 
 
 class RegistryError(ValueError):

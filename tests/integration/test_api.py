@@ -6,6 +6,7 @@ from pathlib import Path
 from iakare_core.ir.canonical import semantic_hash
 from iakare_core.ir.models import StackSpec
 from iakare_core.ir.yaml_io import load_document
+from iakare_core.registry.loader import REGISTERED_ADAPTERS
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = (ROOT / "examples/stack.yaml").read_text(encoding="utf-8")
@@ -29,7 +30,9 @@ def test_registry_endpoints(client):
     info = client.get("/api/v1/registry").json()
     assert info["statusCounts"]["implemented"] == 0
     comps = client.get("/api/v1/registry/components").json()
-    assert all(c["executable"] is False for c in comps)
+    executable = {f"{c['id']}@{c['version']}" for c in comps if c["executable"]}
+    assert executable == set(REGISTERED_ADAPTERS)  # only components with a runtime adapter (M2)
+    assert all(c["status"] == "experimental" for c in comps if c["executable"])
     one = client.get("/api/v1/registry/components/model.gemini/0.1.0")
     assert one.status_code == 200 and one.json()["category"] == "model"
     assert client.get("/api/v1/registry/components/model.gemini/9.0.0").status_code == 404
