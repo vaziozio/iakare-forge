@@ -2,6 +2,26 @@
 
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased] — M2: first runtime slice
+
+### Added
+- `packages/runtime` (`iakare-runtime` 0.2.0): Gemini (google-genai 3.7.0), OpenAI, Anthropic and OpenAI-compatible
+  adapters with a shared error contract; PDF/TXT parsing (pypdf 7.3.0), recursive chunker, Qdrant index with versioned
+  collections behind an alias and mandatory ACL filter (qdrant-client 1.20.0); RAG with numbered citations; executor
+  that compiles a saved revision into a serving plan and explains what cannot run.
+- Encrypted, write-only secret store (ADR-0010) and SSRF guard for custom endpoints.
+- Database job queue + in-process worker with bounded retries (ADR-0011); migration `0002_runtime` (reversible).
+- Endpoints: secrets, model discovery, runtime status, knowledge base (upload, list, visibility, delete, retry,
+  reindex), `POST /runtime/v1/apps/{id}/invoke`, run history (metadata only).
+- Studio: **▶ Run** panel (readiness, credentials, knowledge base, ask with clickable citations and trace), "Pick model
+  from provider", wizard cards say whether a design can run in this version.
+- Compose: Qdrant v1.20.3 service; CI runs the Qdrant server test. ADR-0009, 0010, 0011.
+
+### Changed
+- 15 registry components are `experimental` + `executable` (none `implemented` yet).
+- The one-click demo is now a runnable document Q&A assistant (Lean design).
+- Fixed a latent import cycle between `iakare_core.composition` and `iakare_core.harness`.
+
 ## [0.1.0] — 2026-12-07 — First public version
 
 ### Added

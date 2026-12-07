@@ -1,5 +1,22 @@
 # Progress
 
+## 2026-12-07 — M2: first runtime slice (documents → index → retrieval with ACL → model → cited answer)
+
+| Check | Evidence |
+|---|---|
+| Dependencies verified | google-genai 3.7.0, qdrant-client 1.20.0 / server v1.20.3, pypdf 7.3.0, cryptography 51.0.1 (pinned, licences in ADR-0009); SDK signatures checked by introspection of the installed packages |
+| Provider contracts | `tests/runtime/test_provider_contracts.py`: OpenAI, compatible, Anthropic over `httpx.MockTransport`; Gemini through the real SDK over `httpx2.MockTransport` — 401/403/429/5xx/timeout/malformed/redirect, keys never in `repr` or messages. Fixtures, not live output |
+| Found by tests | Gemini returns **400** (not 401) for an invalid key → now mapped to `unauthenticated`; latent import cycle core.composition ↔ core.harness |
+| ACL | In-memory Qdrant (unit + API) and **real Qdrant v1.20.3 server** (`-m qdrant`, passed): other principal's private chunk never reaches the prompt; visibility change and delete take effect immediately |
+| API end-to-end | `tests/integration/test_runtime_api.py` with TEST-ONLY fake providers: write-only secrets, readiness, drafts never run, upload → job → index, citations with file/page, reindex with alias swap and fingerprint guard, retries (2 failures → indexed; 5 → failed), OCR-less PDF fails without retry, retry after storing a key, runs store no text |
+| Gates | ruff + format, mypy strict (63 files), pytest **235 passed, 2 opt-in skipped** (coverage 94%), PostgreSQL 17 integration **32 passed**, eslint, tsc, vitest 16, vite build, schemas unchanged, pip-audit and npm audit 0 vulnerabilities, gitleaks 0 findings |
+| Compose smoke | postgres + qdrant + api + web healthy (qdrant read-only, cap_drop ALL). Through nginx: revision 201, status `serving/ingestion runnable, qdrant reachable, secret backend configured`, upload 201, worker processed the job and failed it honestly without a key; invoke → 424 "credential … is not set" |
+| Browser | Demo → Lean card "Can run in this version", others "Design only for now" → Run panel: Save as v1 → readiness names missing `modelId`s, credential field (password, write-only) |
+| UX bug found in the browser | Credentials were hidden until the plan compiled, but the key is needed first to discover model IDs → now listed from every executable component |
+
+**Not verified yet:** a run against the live Gemini API. It needs the owner's key entered in the UI (never by the
+agent). Until that run is recorded here, every adapter stays `experimental`.
+
 ## 2026-12-07 — v0.1.0: public-repo readiness and rename to Iakare Forge
 
 | Check | Evidence |

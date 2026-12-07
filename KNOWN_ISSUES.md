@@ -1,10 +1,23 @@
 # Known issues and limitations
 
-Status as of 2026-12-07 (M0 + M1).
+Status as of 2026-12-07 (M0, M1, M2).
 
 ## Product limitations (by design at this milestone)
-- **Nothing executes.** All 27 registry components are `planned`; no runtime adapter exists. The UI shows this on every node
-  and the validator emits `node.not_executable`. Plan/Apply buttons are disabled.
+- **Partial execution (M2).** 15 components have runtime adapters and are `experimental`: HTTP entrypoint, bounded agent
+  (no tools), response, session memory, Gemini/OpenAI/Anthropic/OpenAI-compatible models, embedding provider, Qdrant,
+  dense retrieval, upload, PDF/TXT parser, recursive chunker, indexer. None is `implemented` until a live provider run is
+  recorded. Guardrails, MCP tools, rerankers, evaluation and telemetry export are design-only (M3/M4) and block a run if
+  they sit on the request path. Plan/Apply (provisioning) is not available.
+- Only **saved revisions** execute; drafts never do. The serving path must be `runtime.http → agent.bounded →
+  runtime.response`.
+- **Anthropic has no embedding API**: Anthropic designs with documents need an embedding provider from another vendor.
+- Newer Gemini models ignore `temperature`; Anthropic API version 2026-10-21 rejects it (the adapter refuses explicitly).
+- Context budgets and chunk sizes use an approximation of **4 characters per token** (labelled in the UI/manifests).
+- PDFs without a text layer (scans) fail with "OCR not supported". Encrypted PDFs are refused.
+- **Reindex re-embeds the stored chunks**; a changed chunk size/overlap only applies to documents uploaded afterwards
+  (BACKLOG M2-F2). The previous collection is dropped right after the alias swap; a query in flight at that instant can
+  fail once.
+- Usage numbers are **provider-reported** token counts; no cost is computed (no verified price source).
 - **Wizard is rule-based** (ADR-0007): no LLM planner yet (M3). No planner model is called anywhere. The wizard does
   not estimate cost, latency or capacity.
 - **Cost / capacity**: no estimates are shown. Pricing is "unknown" by design until a verified, dated price source exists.
@@ -14,7 +27,17 @@ Status as of 2026-12-07 (M0 + M1).
 - **No authentication in local mode.** Single tenant `local`. Compose binds ports to `127.0.0.1` only. Do not expose the
   API on a network until OIDC/RBAC (M5). Tenant scoping exists in every query and is tested at API level, not with RLS.
 - Secret detection (inline secrets) is heuristic (key names + common token formats); it is a guard, not a guarantee.
-- No secret backend yet: credential references (`secret://…`) are stored but never resolved.
+- **The principal is not authenticated.** `X-Iakare-Principal` (default `local-user`) selects which documents a request
+  may retrieve; local mode trusts it. ACL filtering is real (Qdrant payload filter + database re-check) but anyone who can
+  reach the API can claim any principal. Do not expose the API before M5 (BACKLOG M2-F1).
+- Secret store: Fernet envelope encryption with the master key in `IAKARE_SECRETS_MASTER_KEY` (outside the database).
+  Without it, credentials cannot be stored (explicit 503). Losing the key makes stored credentials unreadable; rotation by
+  listing several keys (ADR-0010). No external KMS yet.
+- SSRF guard for OpenAI-compatible endpoints checks every resolved address before each request, but DNS can still change
+  between the check and the connection (rebinding window, BACKLOG M2-F3). Private addresses are allowed by default
+  (`IAKARE_ALLOW_PRIVATE_ENDPOINTS=true`, for local model servers); metadata and link-local are always blocked.
+- Conversation memory stores user questions and answers in `session_turns` when the design includes `memory.session`;
+  runs (`runs` table) store metadata only (no prompt, answer or document text).
 
 ## Technical debt
 - TypeScript IR types are hand-maintained (`apps/web/src/ir/types.ts`) — BACKLOG M1-D1.
@@ -24,7 +47,11 @@ Status as of 2026-12-07 (M0 + M1).
 - Semantic hash does not inject schema defaults: `{}` and `{"x": <default>}` hash differently (ADR-0002).
 - `window.prompt`/`confirm` are used for revision message and new-stack name.
 - Auto-layout is a simple layered layout; large graphs place many sources in one column.
-- `LICENSE` file not added yet: packages declare Apache-2.0 per the spec suggestion; the owner must confirm before release.
+- Job worker is single-node and in-process (ADR-0011): conditional claims prevent double execution, but there is no
+  sharding or priority. Uploads are stored in the database (`document_blobs`); fine for a local studio, not for large
+  corpora.
+- API endpoints use synchronous SQLAlchemy sessions inside async handlers for runtime calls (short blocking DB calls on
+  the event loop). Acceptable locally; revisit with an async driver before load tests.
 
 ## Environment notes
 - Local Node 24.11 is below jsdom 31's engine range; web tests run in the Node environment (pure logic), so jsdom is not used.

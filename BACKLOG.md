@@ -30,6 +30,31 @@ Every item needs tests, docs and evidence before it is marked done (AGENTS.md De
 | M2-7 | Runtime `/runtime/v1/apps/{id}/invoke` with ExecutionContext (deadline, budget, cancellation) | P0 | Release isolation |
 | M2-8 | Mark adapters `implemented` only after contract tests; registry `REGISTERED_ADAPTERS` | P0 | Status visible in palette |
 
+**Status 2026-12-07** (ADR-0009/0010/0011, evidence in PROGRESS.md):
+M2-1 done (write-only Fernet envelope store; "test connection" = model discovery) · M2-2 done with contract fixtures;
+live check opt-in (`tests/live`) · M2-3 done (resolved-IP matrix; DNS-rebinding window documented) · M2-4 done
+**without Redis** (DB outbox + in-process worker, ADR-0011) · M2-5 done (PDF text layer/TXT; OCR unsupported) ·
+M2-6 done (Qdrant payload filter + DB re-check) · M2-7 done for the agent→model(+retrieval, memory) path; budget in
+cost is unsupported (no verified prices), cancellation = deadline · M2-8: 15 components `experimental` +
+`executable`; none `implemented` until a live provider run is recorded.
+
+| ID | Follow-up found in M2 | Priority | Note |
+|---|---|---|---|
+| M2-F1 | Authentication: replace the trusted `X-Iakare-Principal` header with OIDC subject | P0 before network exposure | M5 scope |
+| M2-F2 | Re-chunk on reindex when chunker config changes (today reindex re-embeds stored chunks) | P1 | |
+| M2-F3 | Pin resolved IP for OpenAI-compatible calls (close DNS-rebinding window) | P1 | custom transport |
+| M2-F4 | Streaming answers (SSE) | P2 | |
+| M2-F5 | Playwright flow: wizard → run panel → upload → ask (with fake provider profile) | P1 | extends M1-D5 |
+
+## M2.5 — Local, private and easy to try
+| ID | Item | Priority | Acceptance |
+|---|---|---|---|
+| M25-1 | Live Gemini run recorded in PROGRESS; promote verified adapters to `implemented` | P0 | Owner's key entered in the UI, never by the agent |
+| M25-2 | Optional Compose profile with a self-hosted, OpenAI-compatible model server (chat + embeddings); verify image version, licence and endpoints first | P0 | Demo answers with citations with no API key and no egress. Checked 2026-12-07: Ollama v0.40.21 (MIT) image is ~3.5 GB; llama.cpp server (MIT) is lighter but needs one server per model; embedding.provider also needs a `baseUrl` field for compatible endpoints |
+| M25-3 | Playwright flow on the local profile in CI (M2-F5) | P1 | Green on GitHub |
+| M25-4 | First GitHub CI run, badge, cited-answer screenshot/GIF, tag v0.2.0 | P1 | Owner authorises the push |
+| M25-5 | PII redaction guardrail before egress (moved forward from M3 guardrails) | P2 | Tests with synthetic PII only |
+
 ## M3 — MCP, agent, wizard, harness
 MCP Streamable HTTP via official SDK (pinned), demo read-only MCP server, allowlist + deny writes, bounded agent loop,
 session memory, guardrails, wizard (Gemini default; OpenAI/Anthropic/custom selectable; structured JSON output validated

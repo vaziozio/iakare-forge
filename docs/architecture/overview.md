@@ -1,4 +1,4 @@
-# Architecture overview (M0/M1)
+# Architecture overview (M0–M2)
 
 ```mermaid
 flowchart LR
@@ -16,10 +16,25 @@ flowchart LR
     REG --> H
     PL[Plugin SDK contracts]
   end
+  subgraph Runtime[iakare_runtime - M2]
+    EX[Executor: revision -> serving / ingestion plan] --> PR[Provider adapters\nGemini, OpenAI, Anthropic, compatible]
+    EX --> VX[Qdrant index\nversioned collections + alias + ACL]
+    ING[Parse / chunk / embed] --> VX
+  end
   UI -- REST JSON --> R
   S --> Core
+  S --> Runtime
+  W[In-process worker\njobs table] --> ING
+  VX --> Q[(Qdrant)]
   CLI[iakare CLI] --> Core
 ```
+
+## Runtime (M2)
+`POST /runtime/v1/apps/{stack}/invoke` loads an immutable revision, compiles it (`compile_serving`) and runs
+`entry → agent → response` with the model, optional retrieval (embed query → Qdrant with ACL filter → re-check chunks in
+the database → numbered sources) and optional session memory. Uploads are stored and an `ingest` job is written in the
+same transaction; the worker parses, chunks, embeds and indexes into a versioned collection and publishes the alias.
+Secrets are decrypted only in `iakare_runtime.factory` when an adapter is built. See ADR-0009/0010/0011.
 
 ## Single source of truth
 The `StackSpec` document is what the canvas edits, what the API stores (draft + immutable revisions), what YAML/JSON

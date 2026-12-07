@@ -17,7 +17,7 @@ belongs in the semantic hash.
 
 ## 2. Registry and ports (`registry/`, `registry/manifests/`)
 - What is a port contract (type, kind, direction, cardinality)? Who checks it on the client and on the server?
-- Why are all components `planned` with `executable: false`? What must happen before one becomes `implemented`?
+- Why are most components `planned`, 15 `experimental`, and none `implemented`? What evidence promotes a component?
 - How does a template become a subgraph instance, and why does the instance copy the graph (ADR-0004)?
 
 Exercise: write a new manifest (e.g. a reranker) with a JSON Schema config, add it to a design, and connect it.
@@ -51,7 +51,19 @@ Exercise: add a fourth use case (e.g. "summarise meeting notes") with its rules 
 
 Exercise: add keyboard shortcut `?` that opens a small help overlay listing the shortcuts.
 
-## 7. Operations
+## 7. Runtime (`packages/runtime`, `apps/api/iakare_api/runtime`, ADR-0009..0011)
+- Why does only a saved revision run? What does `compile_serving` refuse and how does the reason reach the UI?
+- Follow one question end to end: which spans are created, where is the ACL applied **twice**, and why twice?
+- Why are vectors stored without text? What breaks if the embedding model changes (fingerprint), and how does reindex
+  swap without downtime?
+- Envelope encryption: what is the data key, what is the master key, how does rotation work, what happens without a key?
+- Why a database job table instead of Redis? How does the claim avoid double execution? Which errors are retried?
+- SSRF: which addresses are always blocked, which only when private endpoints are disabled, and what is the rebinding gap?
+
+Exercise: add a `retrieval.dense` option `minScore` that drops hits below a threshold, with an executor test and an API
+test; decide whether it belongs in the embedding fingerprint.
+
+## 8. Operations
 - Why are containers read-only, non-root, with ports bound to 127.0.0.1?
 - What does each CI job prove? What would you add first when going to production?
 
