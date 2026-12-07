@@ -27,6 +27,9 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U iakare -d iakare_test"
           --health-interval 5s --health-timeout 3s --health-retries 10
+      qdrant:
+        image: qdrant/qdrant:v1.20.3
+        ports: ["6333:6333"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -43,6 +46,12 @@ jobs:
         env:
           IAKARE_TEST_DATABASE_URL: postgresql+psycopg://iakare:ci-only-not-a-secret@localhost:5432/iakare_test
         run: pytest tests/integration
+      - name: Tests (Qdrant server)
+        env:
+          IAKARE_TEST_QDRANT_URL: http://localhost:6333
+        run: |
+          for i in $(seq 1 30); do curl -sf http://localhost:6333/readyz && break; sleep 2; done
+          pytest -m qdrant
       - name: Schemas up to date
         run: python -m iakare_core.schema_export packages/schemas && git diff --exit-code packages/schemas
       - name: Dependency audit
