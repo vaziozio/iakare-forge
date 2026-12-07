@@ -145,7 +145,10 @@ function NodeInspector({ node, manifest }: { node: IRNode; manifest?: ComponentM
       {credentialNames.length > 0 && (
         <>
           <h4>Credential references</h4>
-          <p className="muted">Only secret:// references are stored. Secret values are never entered here.</p>
+          <p className="muted">
+            This is only the <em>name</em> of the secret, not the key. Paste the API key itself in <strong>▶ Run</strong> →{" "}
+            <strong>Credentials</strong> (top right); it is stored encrypted and never written into the design.
+          </p>
           {credentialNames.map((name) => (
             <CredentialField
               key={name}
