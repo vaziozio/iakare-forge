@@ -12,6 +12,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   blank canvas, import, list of architectures.
 
 ### Changed
+- Product renamed to **Iakare Forge** (UI, page title, API title, CLI help, docs). Technical identifiers
+  (`evalmesh_*` packages, `evalmesh` CLI, `EVALMESH_*` env vars, `evalmesh.io` IR apiVersion) are unchanged.
 - Studio decluttered: catalog hidden behind "Add component", side panel only when something is selected (or
   "Architecture settings"), secondary actions in a "More" menu, checks collapsed into a one-line status bar,
   minimap removed, banner explaining wizard-generated designs and yellow (pending) boxes.

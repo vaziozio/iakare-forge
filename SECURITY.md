@@ -1,6 +1,6 @@
 # Security policy
 
-EvalMesh is pre-alpha. Local mode has **no authentication**: run it on localhost only.
+Iakare Forge is pre-alpha. Local mode has **no authentication**: run it on localhost only.
 
 Report vulnerabilities privately to the maintainers (do not open a public issue). Include steps to reproduce and impact.
 

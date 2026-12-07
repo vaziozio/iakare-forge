@@ -212,3 +212,4 @@ ul.plain { padding-left: 16px; margin: 4px 0; }
 .facts .ok { color: #86efac; border-color: #14532d; }
 .facts .warn { color: #fcd34d; border-color: #78350f; }
 @media (max-width: 900px) { .start-cards, .candidates { grid-template-columns: 1fr 1fr; } }
+.home-brand { font-weight: 700; color: var(--accent); letter-spacing: .3px; margin-bottom: 14px; font-size: 14px; }

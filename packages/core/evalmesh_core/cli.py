@@ -55,7 +55,7 @@ def cmd_migrate(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="evalmesh", description="EvalMesh architecture tooling")
+    parser = argparse.ArgumentParser(prog="evalmesh", description="Iakare Forge architecture tooling")
     sub = parser.add_subparsers(dest="command", required=True)
     v = sub.add_parser("validate", help="Structural validation of a StackSpec")
     v.add_argument("file")

@@ -94,16 +94,33 @@ export interface Recommendation {
   candidates: Candidate[];
 }
 
+const API_UNREACHABLE: Problem = {
+  type: "about:blank",
+  title: "Iakare Forge API is not reachable",
+  status: 0,
+  detail: "Start the API (see docs/getting-started.md) and try again.",
+};
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  const res = await fetch(path, { ...init, headers });
+  let res: Response;
+  try {
+    res = await fetch(path, { ...init, headers });
+  } catch {
+    // Network-level failure: the web server (and its /api proxy) is not reachable at all.
+    throw new ApiError({ ...API_UNREACHABLE, detail: "The web server stopped responding. Restart it and reload the page." });
+  }
   if (!res.ok) {
     let problem: Problem;
     try {
       problem = (await res.json()) as Problem;
     } catch {
-      problem = { type: "about:blank", title: res.statusText || "Request failed", status: res.status };
+      // Non-JSON 5xx from the dev proxy or nginx means the API process behind it is down.
+      problem =
+        res.status >= 500
+          ? { ...API_UNREACHABLE, status: res.status }
+          : { type: "about:blank", title: res.statusText || "Request failed", status: res.status };
     }
     throw new ApiError(problem);
   }

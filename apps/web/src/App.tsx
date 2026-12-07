@@ -292,9 +292,9 @@ function Studio() {
   if (bootError) {
     return (
       <div className="boot-error">
-        <h2>Cannot reach the EvalMesh API</h2>
+        <h2>Cannot reach the Iakare Forge API</h2>
         <p>{bootError}</p>
-        <p className="muted">Start the API (see docs/getting-started.md) and reload.</p>
+        <p className="muted">Then reload this page.</p>
       </div>
     );
   }

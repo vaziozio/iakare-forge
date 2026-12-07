@@ -25,7 +25,7 @@ log = logging.getLogger("evalmesh.api")
 def create_app(settings: Settings | None = None, registry: Registry | None = None) -> FastAPI:
     settings = settings or get_settings()
     logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    app = FastAPI(title="EvalMesh API", version=__version__, openapi_url="/api/v1/openapi.json", docs_url="/api/docs", redoc_url=None)
+    app = FastAPI(title="Iakare Forge API", version=__version__, openapi_url="/api/v1/openapi.json", docs_url="/api/docs", redoc_url=None)
     app.state.settings = settings
     app.state.db = Database(settings.database_url)
     app.state.registry = registry or load_builtin_registry()

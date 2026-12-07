@@ -11,6 +11,7 @@ export function Home(props: {
   return (
     <div className="home">
       <section className="hero">
+        <div className="home-brand">◆ Iakare Forge</div>
         <h1>Design an AI application, visually.</h1>
         <p className="muted">
           Answer three questions and get validated architectures you can edit on a canvas, export as YAML and version. Nothing is

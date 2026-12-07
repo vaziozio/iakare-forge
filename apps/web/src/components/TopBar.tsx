@@ -38,7 +38,7 @@ export function TopBar(p: Props) {
   return (
     <header className="topbar">
       <button className="link brand" onClick={p.onHome} title="Back to start">
-        ◆ EvalMesh
+        ◆ Iakare Forge
       </button>
       <nav className="breadcrumb" aria-label="Subgraph path">
         <button className="link crumb" onClick={() => st.setPath([])}>

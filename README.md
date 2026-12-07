@@ -1,4 +1,7 @@
-# EvalMesh — AI Engineering Studio (v2)
+# Iakare Forge — AI Engineering Studio (v2)
+
+> Product name: **Iakare Forge**. Technical identifiers keep the original `evalmesh` prefix for compatibility:
+> Python packages `evalmesh_core` / `evalmesh_api`, CLI `evalmesh`, env vars `EVALMESH_*`, IR `apiVersion: evalmesh.io/v2alpha1`.
 
 Nome provisório. Especificação para implementação de um produto open source, self-hosted, que transforma requisitos de uma aplicação de IA em uma arquitetura editável, validada e executável de aplicações, RAG, agentes, MCP, infraestrutura, observabilidade, avaliações e operação. O objetivo é integrar ferramentas existentes, não reimplementar cada backend nem prometer produção pronta sem evidências.
 
