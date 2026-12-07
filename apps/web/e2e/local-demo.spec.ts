@@ -20,7 +20,7 @@ test("local demo: design, index a document and get a cited answer", async ({ pag
   await page.getByRole("button", { name: "▶ Run" }).click();
   await page.getByRole("button", { name: "Save as v1" }).click();
   await expect(page.getByText(/The request path can run with model/)).toBeVisible();
-  await expect(page.getByText("Credentials")).toHaveCount(0); // local mode needs no key
+  await expect(page.getByRole("heading", { name: "Credentials" })).toHaveCount(0); // local mode needs no key
 
   await page.locator('input[type="file"][accept*=".pdf"]').setInputFiles(policy);
   const doc = page.locator(".docs li").filter({ hasText: "sample-travel-policy.txt" });

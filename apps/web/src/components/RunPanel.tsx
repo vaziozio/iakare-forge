@@ -126,7 +126,7 @@ export function RunPanel({ stackId, latestRevision, onSaveVersion }: Props) {
           to pin it.
         </p>
       ))}
-      {!status.secretBackend.configured && (
+      {!status.secretBackend.configured && status.credentials.length > 0 && (
         <p className="warn-line">
           Credentials cannot be stored: the API has no master key. Set <code>IAKARE_SECRETS_MASTER_KEY</code> (see .env.example) and restart
           the API.
