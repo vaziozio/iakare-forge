@@ -1,0 +1,480 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, ApiError, type Citation, type InvokeResult, type KnowledgeDoc, type Reason, type RuntimeStatus } from "../api/client";
+import { editorStore } from "../store";
+
+const PRINCIPAL_KEY = "iakare.principal";
+
+interface Props {
+  stackId: string;
+  latestRevision: number;
+  onSaveVersion: () => Promise<void>;
+}
+
+function errorText(err: unknown): { text: string; reasons: Reason[] } {
+  if (err instanceof ApiError) return { text: err.message, reasons: err.problem.reasons ?? [] };
+  return { text: err instanceof Error ? err.message : String(err), reasons: [] };
+}
+
+/** Run a saved version: credentials, knowledge base and questions with cited answers (M2). */
+export function RunPanel({ stackId, latestRevision, onSaveVersion }: Props) {
+  const [status, setStatus] = useState<RuntimeStatus | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [principal, setPrincipal] = useState(() => localStorage.getItem(PRINCIPAL_KEY) ?? "local-user");
+  const [docs, setDocs] = useState<KnowledgeDoc[]>([]);
+  const [hidden, setHidden] = useState(0);
+  const [busy, setBusy] = useState(false);
+
+  const refresh = useCallback(async () => {
+    try {
+      const s = await api.runtimeStatus(stackId);
+      setStatus(s);
+      setStatusError(null);
+      if (s.ingestion.runnable) {
+        const k = await api.knowledge(stackId, principal);
+        setDocs(k.items);
+        setHidden(k.hiddenByAcl);
+      } else {
+        setDocs([]);
+      }
+    } catch (err) {
+      setStatusError(errorText(err).text);
+    }
+  }, [stackId, principal]);
+
+  useEffect(() => {
+    const t = setTimeout(() => void refresh(), 0); // async fetch; state is set when the response arrives
+    return () => clearTimeout(t);
+  }, [refresh, latestRevision]);
+
+  // Poll while documents are being ingested.
+  const pending = docs.some((d) => d.status === "queued" || d.status === "processing");
+  useEffect(() => {
+    if (!pending) return;
+    const t = setInterval(() => void refresh(), 2000);
+    return () => clearInterval(t);
+  }, [pending, refresh]);
+
+  useEffect(() => localStorage.setItem(PRINCIPAL_KEY, principal), [principal]);
+
+  const saveVersion = async () => {
+    setBusy(true);
+    try {
+      await onSaveVersion();
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (statusError) {
+    return (
+      <div className="inspector run">
+        <h3>Run</h3>
+        <p className="error">{statusError}</p>
+        <button onClick={() => void refresh()}>Retry</button>
+      </div>
+    );
+  }
+  if (!status) return <div className="inspector run muted">Checking what can run…</div>;
+
+  const missingKeys = status.credentials.filter((c) => !c.set);
+  const canAsk = status.serving.runnable && missingKeys.length === 0 && status.secretBackend.configured;
+
+  return (
+    <div className="inspector run">
+      <h3>
+        Run <span className="muted small">{status.revision ? `version v${status.revision}` : "no saved version"}</span>
+      </h3>
+      <p className="muted small">
+        Runs a saved, immutable version of this design with real providers. Drafts never execute. Component status is{" "}
+        <span className="badge experimental">experimental</span> until verified against a live provider.
+      </p>
+
+      {(status.revision === null || status.draftAhead) && (
+        <div className="run-callout">
+          {status.revision === null ? "Save a version of this design to run it." : "The design has changes that are not in the saved version."}
+          <button className="primary" disabled={busy} onClick={() => void saveVersion()}>
+            Save as v{(status.revision ?? 0) + 1}
+          </button>
+        </div>
+      )}
+
+      <h4>Readiness</h4>
+      {status.serving.runnable ? (
+        <p className="ok-line">✓ The request path can run{status.serving.model ? ` with model ${status.serving.model}` : ""}.</p>
+      ) : (
+        <ReasonList reasons={status.serving.reasons} />
+      )}
+      {!status.secretBackend.configured && (
+        <p className="warn-line">
+          Credentials cannot be stored: the API has no master key. Set <code>IAKARE_SECRETS_MASTER_KEY</code> (see .env.example) and restart the API.
+        </p>
+      )}
+      {status.vectorStore && !status.vectorStore.reachable && (
+        <p className="warn-line">Qdrant is not reachable (probe failed). Start it: docker compose … up -d qdrant (docs/getting-started.md).</p>
+      )}
+
+      {status.credentials.length > 0 && (
+        <>
+          <h4>Credentials</h4>
+          {status.credentials.map((c) => (
+            <CredentialRow key={c.ref} cref={c.ref} set={c.set} disabled={!status.secretBackend.configured} onChange={refresh} />
+          ))}
+        </>
+      )}
+
+      {status.ingestion.present && (
+        <Knowledge
+          stackId={stackId}
+          status={status}
+          docs={docs}
+          hidden={hidden}
+          principal={principal}
+          onChange={refresh}
+        />
+      )}
+
+      <h4>Ask</h4>
+      <div className="field">
+        <label htmlFor="run-principal">Ask as (principal for document access)</label>
+        <input id="run-principal" value={principal} onChange={(e) => setPrincipal(e.target.value.trim() || "local-user")} />
+        <span className="muted small">Not a login: local mode trusts this value. It filters which documents can be retrieved.</span>
+      </div>
+      <Ask stackId={stackId} principal={principal} enabled={canAsk} notExecuted={status.serving.notExecuted} onRun={refresh} />
+    </div>
+  );
+}
+
+function ReasonList({ reasons }: { reasons: Reason[] }) {
+  if (!reasons.length) return null;
+  return (
+    <ul className="reasons">
+      {reasons.map((r, i) => (
+        <li key={i}>
+          {r.node ? (
+            <button className="link" onClick={() => editorStore.getState().select({ kind: "item", id: r.node })}>
+              {r.node}
+            </button>
+          ) : null}{" "}
+          {r.reason.replace(`'${r.node}': `, "")}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function CredentialRow({ cref, set, disabled, onChange }: { cref: string; set: boolean; disabled: boolean; onChange: () => Promise<void> }) {
+  const [value, setValue] = useState("");
+  const [replacing, setReplacing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const editing = !set || replacing;
+
+  const save = async () => {
+    try {
+      await api.putSecret(cref, value);
+      setValue(""); // never kept in state after it is sent
+      setError(null);
+      setReplacing(false);
+      await onChange();
+    } catch (err) {
+      setError(errorText(err).text);
+    }
+  };
+
+  return (
+    <div className="cred">
+      <div className="cred-head">
+        <code>{cref}</code>
+        {set ? <span className="badge implemented">stored</span> : <span className="badge unknown">missing</span>}
+        {set && !editing && (
+          <button className="link small" onClick={() => setReplacing(true)}>
+            replace
+          </button>
+        )}
+      </div>
+      {editing && (
+        <form
+          className="cred-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (value) void save();
+          }}
+        >
+          <input
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="Paste API key (write-only)"
+            value={value}
+            disabled={disabled}
+            onChange={(e) => setValue(e.target.value)}
+            aria-label={`Value for ${cref}`}
+          />
+          <button type="submit" disabled={disabled || !value}>
+            Store
+          </button>
+        </form>
+      )}
+      <span className="muted small">Encrypted at rest; the value is never shown or exported.</span>
+      {error && <span className="error">{error}</span>}
+    </div>
+  );
+}
+
+function Knowledge(props: {
+  stackId: string;
+  status: RuntimeStatus;
+  docs: KnowledgeDoc[];
+  hidden: number;
+  principal: string;
+  onChange: () => Promise<void>;
+}) {
+  const { stackId, status, docs, hidden, principal, onChange } = props;
+  const [visibility, setVisibility] = useState<"everyone" | "private">("everyone");
+  const [error, setError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const kb = status.knowledge;
+
+  const run = async (fn: () => Promise<unknown>) => {
+    try {
+      setError(null);
+      await fn();
+      await onChange();
+    } catch (err) {
+      setError(errorText(err).text);
+    }
+  };
+
+  const upload = async (files: FileList) => {
+    setUploading(true);
+    for (const f of Array.from(files)) await run(() => api.uploadDocument(stackId, f, principal, visibility));
+    setUploading(false);
+  };
+
+  return (
+    <>
+      <h4>Knowledge base</h4>
+      {!status.ingestion.runnable ? (
+        <ReasonList reasons={status.ingestion.reasons} />
+      ) : (
+        <>
+          <p className="muted small">
+            PDF (with a text layer) or plain text. Files are parsed, chunked, embedded with the embedding model of the saved version and stored in
+            Qdrant with an access list.
+          </p>
+          <div className="upload-row">
+            <select value={visibility} onChange={(e) => setVisibility(e.target.value as "everyone" | "private")} aria-label="Visibility">
+              <option value="everyone">Visible to everyone</option>
+              <option value="private">Only {principal}</option>
+            </select>
+            <button disabled={uploading || !status.revision} onClick={() => fileRef.current?.click()}>
+              {uploading ? "Uploading…" : "Add documents…"}
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              hidden
+              multiple
+              accept=".pdf,.txt,.md,application/pdf,text/plain"
+              onChange={(e) => {
+                if (e.target.files?.length) void upload(e.target.files);
+                e.target.value = "";
+              }}
+            />
+          </div>
+          {docs.length === 0 && <p className="muted small">No documents yet{hidden ? ` you can see (${hidden} private to others)` : ""}.</p>}
+          <ul className="docs">
+            {docs.map((d) => (
+              <li key={d.id}>
+                <div className="doc-head">
+                  <strong title={d.filename}>{d.filename}</strong>
+                  <span className={`badge doc-${d.status}`}>{d.status}</span>
+                </div>
+                <div className="muted small">
+                  {d.pages != null && `${d.pages} page${d.pages === 1 ? "" : "s"} · `}
+                  {d.status === "indexed" && `${d.chunks} chunks · `}
+                  {d.visibility === "everyone" ? "everyone" : `only ${d.owner}`}
+                  {d.owner === principal && (
+                    <>
+                      {" · "}
+                      <button
+                        className="link small"
+                        onClick={() => void run(() => api.setVisibility(stackId, d.id, d.visibility === "everyone" ? "private" : "everyone", principal))}
+                      >
+                        make {d.visibility === "everyone" ? "private" : "visible to everyone"}
+                      </button>
+                    </>
+                  )}
+                  {" · "}
+                  <button
+                    className="link small danger-link"
+                    onClick={() => window.confirm(`Remove ${d.filename} from the knowledge base?`) && void run(() => api.deleteDocument(stackId, d.id, principal))}
+                  >
+                    remove
+                  </button>
+                </div>
+                {d.error && (
+                  <span className="error small">
+                    {d.error}{" "}
+                    {d.status === "failed" && (
+                      <button className="link small" onClick={() => void run(() => api.retryDocument(stackId, d.id, principal))}>
+                        retry
+                      </button>
+                    )}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+          {hidden > 0 && docs.length > 0 && <p className="muted small">{hidden} document(s) private to other principals are hidden.</p>}
+          {kb && (
+            <p className="muted small">
+              Index {kb.activeVersion ? `v${kb.activeVersion} · ${kb.chunks} chunks · ${kb.fingerprint}` : "not built yet"}{" "}
+              {kb.activeVersion && (
+                <button
+                  className="link small"
+                  title="Re-embed all documents with the embedding model of the latest saved version, then switch atomically"
+                  onClick={() => void run(() => api.reindex(stackId))}
+                >
+                  reindex
+                </button>
+              )}
+            </p>
+          )}
+        </>
+      )}
+      {error && <span className="error">{error}</span>}
+    </>
+  );
+}
+
+function Ask({ stackId, principal, enabled, notExecuted, onRun }: { stackId: string; principal: string; enabled: boolean; notExecuted: Reason[]; onRun: () => Promise<void> }) {
+  const [question, setQuestion] = useState("");
+  const [result, setResult] = useState<InvokeResult | null>(null);
+  const [error, setError] = useState<{ text: string; reasons: Reason[] } | null>(null);
+  const [running, setRunning] = useState(false);
+  const [open, setOpen] = useState<Citation | null>(null);
+
+  const ask = async () => {
+    setRunning(true);
+    setError(null);
+    setOpen(null);
+    try {
+      setResult(await api.invoke(stackId, question, principal));
+      void onRun();
+    } catch (err) {
+      setResult(null);
+      setError(errorText(err));
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  return (
+    <div className="ask">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (question.trim()) void ask();
+        }}
+      >
+        <textarea
+          rows={3}
+          maxLength={4000}
+          placeholder={enabled ? "Ask a question…" : "Complete the readiness steps above to ask a question."}
+          value={question}
+          disabled={!enabled}
+          onChange={(e) => setQuestion(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && question.trim()) void ask();
+          }}
+        />
+        <button type="submit" className="primary" disabled={!enabled || running || !question.trim()}>
+          {running ? "Running…" : "Ask"}
+        </button>
+      </form>
+      {error && (
+        <div className="error">
+          {error.text}
+          <ReasonList reasons={error.reasons} />
+        </div>
+      )}
+      {result && (
+        <div className="answer">
+          {result.noEvidence && <p className="warn-line">No supporting passage was found in the documents this principal can read.</p>}
+          <p className="answer-text">
+            <AnswerText text={result.answer} citations={result.citations} onOpen={setOpen} />
+          </p>
+          {open && (
+            <blockquote className="source">
+              <div className="muted small">
+                [{open.n}] {open.filename}, page {open.page} · similarity {open.score}
+              </div>
+              {open.text}
+            </blockquote>
+          )}
+          {result.citations.length > 0 && (
+            <div className="chips">
+              {result.citations.map((c) => (
+                <button key={c.n} className="chip" onClick={() => setOpen(open?.n === c.n ? null : c)}>
+                  [{c.n}] {c.filename} p.{c.page}
+                </button>
+              ))}
+            </div>
+          )}
+          {result.invalidCitations.length > 0 && (
+            <p className="warn-line small">The model cited sources that were not provided: {result.invalidCitations.map((n) => `[${n}]`).join(" ")}</p>
+          )}
+          <p className="muted small">
+            v{result.revision} · {result.model} · {Math.round(result.latencyMs)} ms
+            {result.usage.inputTokens != null && ` · ${result.usage.inputTokens} in / ${result.usage.outputTokens ?? "?"} out tokens (provider-reported)`}
+          </p>
+          <details>
+            <summary className="muted small">Trace ({result.spans.length} steps)</summary>
+            <ul className="spans">
+              {result.spans.map((s, i) => (
+                <li key={i}>
+                  <code>{s.name}</code> {s.node && <span className="muted">{s.node}</span>} <span>{s.duration_ms} ms</span>{" "}
+                  {s.status !== "ok" && <span className="error">{s.status}</span>}
+                </li>
+              ))}
+            </ul>
+          </details>
+          {notExecuted.length > 0 && (
+            <details>
+              <summary className="muted small">Not executed on this request ({notExecuted.length})</summary>
+              <ul className="spans">
+                {notExecuted.map((n) => (
+                  <li key={n.node}>
+                    <code>{n.node}</code> <span className="muted">{n.reason}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AnswerText({ text, citations, onOpen }: { text: string; citations: Citation[]; onOpen: (c: Citation) => void }) {
+  const byN = new Map(citations.map((c) => [c.n, c]));
+  const parts = text.split(/(\[\d{1,3}\])/g);
+  return (
+    <>
+      {parts.map((part, i) => {
+        const m = /^\[(\d{1,3})\]$/.exec(part);
+        const c = m ? byN.get(Number(m[1])) : undefined;
+        return c ? (
+          <button key={i} className="cite" title={`${c.filename}, page ${c.page}`} onClick={() => onOpen(c)}>
+            {part}
+          </button>
+        ) : (
+          <span key={i}>{part}</span>
+        );
+      })}
+    </>
+  );
+}

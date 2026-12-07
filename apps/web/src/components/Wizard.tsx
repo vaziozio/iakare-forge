@@ -16,10 +16,11 @@ export const DEFAULT_INPUT: WizardInput = {
 /** The one-click demo: a support assistant over help-center docs with an order-lookup tool. */
 export const DEMO_INPUT: WizardInput = {
   ...DEFAULT_INPUT,
-  name: "demo-support-assistant",
-  useCase: "support_agent",
-  priority: "balanced",
-  expectedDailyUsers: 500,
+  name: "demo-policy-assistant",
+  useCase: "docs_qa",
+  modelProvider: "gemini",
+  priority: "cost",
+  expectedDailyUsers: 50,
 };
 
 interface Choice<T extends string> {
@@ -226,6 +227,18 @@ function CandidateCard({ c, busy, onUse }: { c: Candidate; busy: boolean; onUse:
         <span>{c.components.length} components</span>
         <span className="ok">✓ structurally valid</span>
         <span className={c.dataLeavesNetwork ? "warn" : "ok"}>{c.dataLeavesNetwork ? "Data sent to provider" : "Data stays in your network"}</span>
+        {c.execution && (
+          <span
+            className={c.execution.canRun ? "ok" : "warn"}
+            title={
+              c.execution.canRun
+                ? `Runs in this version after you set: ${c.execution.needsConfig.join("; ") || "nothing"}`
+                : `Design only for now: ${c.execution.blockers.join("; ")}`
+            }
+          >
+            {c.execution.canRun ? "▶ Can run in this version" : "Design only for now"}
+          </span>
+        )}
       </div>
       <details open={c.recommended}>
         <summary>Why</summary>

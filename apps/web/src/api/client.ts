@@ -2,6 +2,9 @@
 import type { ComponentManifest, Diagnostic, StackSpec, SubgraphTemplate, ValidationReport } from "../ir/types";
 
 export interface Problem {
+  reasons?: { node: string; reason: string }[];
+  code?: string;
+  retryable?: boolean;
   type: string;
   title: string;
   status: number;
@@ -86,6 +89,87 @@ export interface Candidate {
   unknowns: string[];
   dataLeavesNetwork: boolean;
   validation: { status: string; blockers: number; warnings: number; pendingNodes: string[] };
+  /** From the real runtime compiler: can this design run in this version (after filling needsConfig)? */
+  execution?: { canRun: boolean; needsConfig: string[]; blockers: string[] } | null;
+}
+
+// ---------------------------------------------------------------- runtime (M2)
+
+export interface Reason {
+  node: string;
+  reason: string;
+  component?: string;
+}
+
+export interface RuntimeStatus {
+  revision: number | null;
+  draftAhead: boolean;
+  secretBackend: { configured: boolean; error: string | null };
+  serving: { runnable: boolean; reasons: Reason[]; notExecuted: Reason[]; model?: string; retrieval?: boolean; memory?: boolean };
+  ingestion: { present: boolean; runnable: boolean; reasons: Reason[] };
+  credentials: { ref: string; set: boolean }[];
+  knowledge: {
+    vectorNode: string;
+    activeVersion: number | null;
+    fingerprint: string | null;
+    chunks: number;
+    documents: Record<string, number>;
+  } | null;
+  vectorStore?: { reachable: boolean };
+}
+
+export interface KnowledgeDoc {
+  id: string;
+  filename: string;
+  mime: string;
+  sizeBytes: number;
+  status: "queued" | "processing" | "indexed" | "failed";
+  error: string | null;
+  pages: number | null;
+  chunks: number;
+  visibility: "everyone" | "private";
+  owner: string;
+  revision: number;
+  createdAt: string;
+}
+
+export interface Citation {
+  n: number;
+  chunkId: string;
+  documentId: string;
+  filename: string;
+  page: number;
+  score: number;
+  text: string;
+}
+
+export interface Span {
+  name: string;
+  node: string | null;
+  start_ms: number;
+  duration_ms: number;
+  status: string;
+  attributes: Record<string, unknown>;
+}
+
+export interface InvokeResult {
+  runId: string;
+  revision: number;
+  answer: string;
+  citations: Citation[];
+  invalidCitations: number[];
+  noEvidence: boolean;
+  model: string;
+  usage: { inputTokens: number | null; outputTokens: number | null; source: string };
+  latencyMs: number;
+  spans: Span[];
+  principal: string;
+}
+
+export interface DiscoveredModel {
+  id: string;
+  displayName: string | null;
+  purposes: string[];
 }
 
 export interface Recommendation {
@@ -163,6 +247,49 @@ export const api = {
     request<{ report: ValidationReport }>("/api/v1/validations", { method: "POST", body: json({ document }) }),
   validateStack: (stackId: string) =>
     request<{ id: string; report: ValidationReport }>("/api/v1/validations", { method: "POST", body: json({ stackId }) }),
+
+  // Runtime (M2). Secret values go out once (PUT) and never come back.
+  runtimeStatus: (stackId: string) => request<RuntimeStatus>(`/api/v1/stacks/${encodeURIComponent(stackId)}/runtime/status`),
+  putSecret: (ref: string, value: string) => request<string>("/api/v1/secrets", { method: "PUT", body: json({ ref, value }) }),
+  deleteSecret: (ref: string) => request<string>(`/api/v1/secrets?ref=${encodeURIComponent(ref)}`, { method: "DELETE" }),
+  discoverModels: (provider: string, credentialRef: string | null, baseUrl: string | null, purpose: "generate" | "embed") =>
+    request<{ items: DiscoveredModel[] }>("/api/v1/connections/models", {
+      method: "POST",
+      body: json({ provider, credentialRef, baseUrl, purpose }),
+    }),
+  knowledge: (stackId: string, principal: string) =>
+    request<{ vectorNode: string; items: KnowledgeDoc[]; hiddenByAcl: number }>(`/api/v1/stacks/${encodeURIComponent(stackId)}/knowledge`, {
+      headers: { "X-Iakare-Principal": principal },
+    }),
+  uploadDocument: (stackId: string, file: File, principal: string, visibility: "everyone" | "private") =>
+    request<KnowledgeDoc>(
+      `/api/v1/stacks/${encodeURIComponent(stackId)}/knowledge/documents?filename=${encodeURIComponent(file.name)}&visibility=${visibility}`,
+      { method: "POST", body: file, headers: { "Content-Type": "application/octet-stream", "X-Iakare-Principal": principal } },
+    ),
+  setVisibility: (stackId: string, docId: string, visibility: "everyone" | "private", principal: string) =>
+    request<KnowledgeDoc>(`/api/v1/stacks/${encodeURIComponent(stackId)}/knowledge/documents/${encodeURIComponent(docId)}`, {
+      method: "PATCH",
+      body: json({ visibility }),
+      headers: { "X-Iakare-Principal": principal },
+    }),
+  deleteDocument: (stackId: string, docId: string, principal: string) =>
+    request<string>(`/api/v1/stacks/${encodeURIComponent(stackId)}/knowledge/documents/${encodeURIComponent(docId)}`, {
+      method: "DELETE",
+      headers: { "X-Iakare-Principal": principal },
+    }),
+  retryDocument: (stackId: string, docId: string, principal: string) =>
+    request<KnowledgeDoc>(`/api/v1/stacks/${encodeURIComponent(stackId)}/knowledge/documents/${encodeURIComponent(docId)}/retry`, {
+      method: "POST",
+      headers: { "X-Iakare-Principal": principal },
+    }),
+  reindex: (stackId: string) =>
+    request<{ jobId: string; status: string }>(`/api/v1/stacks/${encodeURIComponent(stackId)}/knowledge/reindex`, { method: "POST" }),
+  invoke: (stackId: string, question: string, principal: string, sessionId?: string) =>
+    request<InvokeResult>(`/runtime/v1/apps/${encodeURIComponent(stackId)}/invoke`, {
+      method: "POST",
+      body: json({ question, sessionId }),
+      headers: { "X-Iakare-Principal": principal },
+    }),
 };
 
 /** Turn a 422 problem (schema error / inline secret) into diagnostics so the panel can show it. */

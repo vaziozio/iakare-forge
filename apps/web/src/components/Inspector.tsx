@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { api, type DiscoveredModel } from "../api/client";
 import { compatibleComponents, connectedPorts, getContainer, itemPorts, positionOf, qualify, SECRET_REF } from "../ir/graph";
 import { KNOWN_POLICY_RULES, type ComponentManifest, type Diagnostic, type IRNode, type SubgraphInstance } from "../ir/types";
 import { editorStore, useEditor } from "../store";
@@ -137,6 +138,7 @@ function NodeInspector({ node, manifest }: { node: IRNode; manifest?: ComponentM
           })
         }
       />
+      <ModelPicker node={node} onPick={(id) => update((n) => (n.config.modelId = id))} />
 
       {credentialNames.length > 0 && (
         <>
@@ -466,5 +468,64 @@ function StackInspector() {
         )}
       </dl>
     </aside>
+  );
+}
+
+const MODEL_PROVIDERS: Record<string, string> = {
+  "model.gemini": "gemini",
+  "model.openai": "openai",
+  "model.anthropic": "anthropic",
+  "model.openai-compatible": "openai-compatible",
+};
+
+/** Lists the model IDs the provider itself reports for the stored credential (never a built-in guess list). */
+function ModelPicker({ node, onPick }: { node: IRNode; onPick: (id: string) => void }) {
+  const component = node.componentRef.split("@")[0] ?? "";
+  const isEmbedding = component === "embedding.provider";
+  const provider = isEmbedding ? (node.config.provider as string | undefined) : MODEL_PROVIDERS[component];
+  const [models, setModels] = useState<DiscoveredModel[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  if (!isEmbedding && !MODEL_PROVIDERS[component]) return null;
+
+  const load = async () => {
+    if (!provider) return setError("Choose the provider first.");
+    setLoading(true);
+    setError(null);
+    try {
+      const baseUrl = (node.config.baseUrl as string | undefined) ?? null;
+      const res = await api.discoverModels(provider, node.credentialRefs.api ?? null, baseUrl, isEmbedding ? "embed" : "generate");
+      setModels(res.items);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="model-picker">
+      <button onClick={() => void load()} disabled={loading} title="Ask the provider which models this credential can use">
+        {loading ? "Asking provider…" : "Pick model from provider…"}
+      </button>
+      {error && <span className="error small">{error} (store the key in ▶ Run first)</span>}
+      {models && (
+        <select
+          aria-label="Models reported by the provider"
+          value=""
+          onChange={(e) => {
+            if (e.target.value) onPick(e.target.value);
+          }}
+        >
+          <option value="">{models.length} models reported by {provider} — choose…</option>
+          {models.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.id}
+              {m.displayName && m.displayName !== m.id ? ` — ${m.displayName}` : ""}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
   );
 }

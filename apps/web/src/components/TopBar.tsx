@@ -5,6 +5,8 @@ interface Props {
   latestRevision: number;
   busy: boolean;
   paletteOpen: boolean;
+  runOpen: boolean;
+  onToggleRun: () => void;
   onHome: () => void;
   onTogglePalette: () => void;
   onSettings: () => void;
@@ -71,6 +73,9 @@ export function TopBar(p: Props) {
       <button className="primary" onClick={p.onSave} disabled={p.busy || !dirty} title="Save draft (Ctrl+S)">
         Save
       </button>
+      <button className={p.runOpen ? "on run-btn" : "run-btn"} onClick={p.onToggleRun} title="Run a saved version with real providers">
+        ▶ Run
+      </button>
       <div className="menu" ref={menuRef}>
         <button onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu}>
           More ▾
@@ -84,8 +89,8 @@ export function TopBar(p: Props) {
             <MenuItem label="Architecture settings" onPick={p.onSettings} hint="policies, requirements" close={close} />
             <MenuItem label="Run validation & record" onPick={p.onValidate} close={close} />
             <hr />
-            <button role="menuitem" disabled title="Plan/apply arrive with the compiler (M4); nothing can execute yet.">
-              Deploy <span className="muted small">not available yet</span>
+            <button role="menuitem" disabled title="Plan/apply (provisioning infrastructure) arrives with the compiler (M4).">
+              Deploy <span className="muted small">not available yet (M4)</span>
             </button>
           </div>
         )}

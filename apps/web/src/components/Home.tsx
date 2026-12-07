@@ -14,8 +14,9 @@ export function Home(props: {
         <div className="home-brand">◆ Iakare Forge</div>
         <h1>Design an AI application, visually.</h1>
         <p className="muted">
-          Answer three questions and get validated architectures you can edit on a canvas, export as YAML and version. Nothing is
-          deployed or executed in this version.
+          Answer three questions and get validated architectures you can edit on a canvas, export as YAML and version. Then run
+          the saved version: upload documents, add your own API key and ask questions with cited answers. Infrastructure is not
+          provisioned in this version.
         </p>
       </section>
 
@@ -23,7 +24,7 @@ export function Home(props: {
         <button className="start-card featured" onClick={props.onDemo}>
           <span className="choice-icon">▶</span>
           <strong>Try the demo</strong>
-          <span className="muted">A customer support assistant with document search, an order-lookup tool and quality monitoring — one click.</span>
+          <span className="muted">A policy assistant that answers from your documents with citations. Upload a PDF, add a Gemini key, ask.</span>
         </button>
         <button className="start-card" onClick={props.onWizard}>
           <span className="choice-icon">✨</span>
