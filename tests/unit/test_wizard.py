@@ -42,7 +42,9 @@ def test_model_ids_are_never_guessed(registry: Registry) -> None:
     assert models
     assert all(n.config.get("modelId") is None for n in models)
     _, report = validate_document(stack.model_dump(mode="json"), registry)
-    assert {"model", "embed", "judge"} <= {k for k, v in report.nodeStates.items() if v == "pending"}
+    # The design keeps modelId empty; validation only announces the documented default that will be used.
+    announced = {q for d in report.diagnostics if d.ruleId == "node.config_default" for q in d.nodeIds}
+    assert {"model", "embed", "judge"} <= announced
 
 
 def test_deterministic_output() -> None:

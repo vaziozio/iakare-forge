@@ -5,6 +5,12 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased] — M2: first runtime slice
 
 ### Added
+- Documented model defaults: an empty `modelId` on Gemini (chat `gemini-3.5-flash-lite`, embeddings
+  `gemini-embedding-001`, checked against the official model pages on 2026-12-07) runs with that default instead of
+  blocking. Manifests declare it in `constraints.fallbacks` (value, source URL, verification date); the design is never
+  rewritten, validation reports `node.config_default` (info), the Run panel and inspector say which default will be
+  used, and each run records the effective model. Providers without a documented default still block.
+- The Run panel lists credentials before the first version is saved, at the top of the panel.
 - `packages/runtime` (`iakare-runtime` 0.2.0): Gemini (google-genai 3.7.0), OpenAI, Anthropic and OpenAI-compatible
   adapters with a shared error contract; PDF/TXT parsing (pypdf 7.3.0), recursive chunker, Qdrant index with versioned
   collections behind an alias and mandatory ACL filter (qdrant-client 1.20.0); RAG with numbered citations; executor

@@ -99,12 +99,31 @@ export function RunPanel({ stackId, latestRevision, onSaveVersion }: Props) {
         </div>
       )}
 
+      {status.credentials.length > 0 && (
+        <>
+          <h4>Credentials</h4>
+          <p className="muted small">Paste your provider API key here. It is encrypted at rest and never shown again.</p>
+          {status.credentials.map((c) => (
+            <CredentialRow key={c.ref} cref={c.ref} set={c.set} disabled={!status.secretBackend.configured} onChange={refresh} />
+          ))}
+        </>
+      )}
+
       <h4>Readiness</h4>
       {status.serving.runnable ? (
         <p className="ok-line">✓ The request path can run{status.serving.model ? ` with model ${status.serving.model}` : ""}.</p>
       ) : (
         <ReasonList reasons={status.serving.reasons} />
       )}
+      {status.defaults.map((d) => (
+        <p key={`${d.node}:${d.key}`} className="warn-line" role="status">
+          No model chosen for <code>{d.node}</code>: the default <code>{String(d.value)}</code> will be used.{" "}
+          <button className="link" onClick={() => editorStore.getState().select({ kind: "item", id: d.node })}>
+            Pick a model
+          </button>{" "}
+          to pin it.
+        </p>
+      ))}
       {!status.secretBackend.configured && (
         <p className="warn-line">
           Credentials cannot be stored: the API has no master key. Set <code>IAKARE_SECRETS_MASTER_KEY</code> (see .env.example) and restart the API.
@@ -112,15 +131,6 @@ export function RunPanel({ stackId, latestRevision, onSaveVersion }: Props) {
       )}
       {status.vectorStore && !status.vectorStore.reachable && (
         <p className="warn-line">Qdrant is not reachable (probe failed). Start it: docker compose … up -d qdrant (docs/getting-started.md).</p>
-      )}
-
-      {status.credentials.length > 0 && (
-        <>
-          <h4>Credentials</h4>
-          {status.credentials.map((c) => (
-            <CredentialRow key={c.ref} cref={c.ref} set={c.set} disabled={!status.secretBackend.configured} onChange={refresh} />
-          ))}
-        </>
       )}
 
       {status.ingestion.present && (

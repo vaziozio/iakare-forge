@@ -41,9 +41,74 @@
       "title": "ComponentStatus",
       "type": "string"
     },
+    "ConfigFallback": {
+      "additionalProperties": false,
+      "description": "A documented default used when a readiness key is left empty, so a design can run before it is tuned.\n\nThe design is never rewritten: validation reports the fallback as info, and the runtime records the\neffective value on every run. Values must be checked against the provider's official documentation.",
+      "properties": {
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "source": {
+          "description": "Official documentation page the value was checked against.",
+          "title": "Source",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            }
+          ],
+          "title": "Value"
+        },
+        "verifiedOn": {
+          "format": "date",
+          "title": "Verifiedon",
+          "type": "string"
+        },
+        "whenProvider": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Applies only when config.provider equals this value.",
+          "title": "Whenprovider"
+        }
+      },
+      "required": [
+        "key",
+        "value",
+        "source",
+        "verifiedOn"
+      ],
+      "title": "ConfigFallback",
+      "type": "object"
+    },
     "Constraints": {
       "additionalProperties": false,
       "properties": {
+        "fallbacks": {
+          "items": {
+            "$ref": "#/$defs/ConfigFallback"
+          },
+          "title": "Fallbacks",
+          "type": "array"
+        },
         "readinessRequired": {
           "description": "Config keys that must be non-null for the node to be 'configured'.",
           "items": {

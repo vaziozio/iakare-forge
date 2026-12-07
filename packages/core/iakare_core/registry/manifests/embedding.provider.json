@@ -74,6 +74,15 @@
   "constraints": {
     "readinessRequired": [
       "modelId"
+    ],
+    "fallbacks": [
+      {
+        "key": "modelId",
+        "value": "gemini-embedding-001",
+        "whenProvider": "gemini",
+        "source": "https://aistudio.google.com/docs/embeddings",
+        "verifiedOn": "2026-12-07"
+      }
     ]
   },
   "dataHandling": {

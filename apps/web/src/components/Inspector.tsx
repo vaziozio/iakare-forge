@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { api, type DiscoveredModel } from "../api/client";
-import { compatibleComponents, connectedPorts, getContainer, itemPorts, positionOf, qualify, SECRET_REF } from "../ir/graph";
+import { activeFallbacks, compatibleComponents, connectedPorts, getContainer, itemPorts, positionOf, qualify, SECRET_REF } from "../ir/graph";
 import { KNOWN_POLICY_RULES, type ComponentManifest, type Diagnostic, type IRNode, type SubgraphInstance } from "../ir/types";
 import { editorStore, useEditor } from "../store";
 import { SchemaForm } from "./SchemaForm";
@@ -70,6 +70,7 @@ function NodeInspector({ node, manifest }: { node: IRNode; manifest?: ComponentM
   const fieldErrors = useMemo(() => {
     const out: Record<string, string[]> = {};
     for (const d of diags) {
+      if (d.severity === "info") continue; // e.g. a documented default: shown as a note, not an error
       const m = d.path?.match(/^config\.([^.]+)/);
       if (m?.[1]) out[m[1]] = [...(out[m[1]] ?? []), d.message];
     }
@@ -131,6 +132,7 @@ function NodeInspector({ node, manifest }: { node: IRNode; manifest?: ComponentM
         value={node.config}
         errors={fieldErrors}
         readiness={manifest.constraints.readinessRequired}
+        fallbacks={activeFallbacks(manifest, node.config)}
         onChange={(key, value) =>
           update((n) => {
             if (value === undefined) delete n.config[key];

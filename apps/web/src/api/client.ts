@@ -108,6 +108,8 @@ export interface RuntimeStatus {
   serving: { runnable: boolean; reasons: Reason[]; notExecuted: Reason[]; model?: string; retrieval?: boolean; memory?: boolean };
   ingestion: { present: boolean; runnable: boolean; reasons: Reason[] };
   credentials: { ref: string; set: boolean }[];
+  /** Empty settings that run with a documented default (never written back into the design). */
+  defaults: { node: string; key: string; value: string | number | boolean; source: string }[];
   knowledge: {
     vectorNode: string;
     activeVersion: number | null;

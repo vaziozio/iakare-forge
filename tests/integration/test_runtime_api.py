@@ -88,6 +88,8 @@ def test_readiness_and_drafts_are_never_executed(rt):
     sid = client.post("/api/v1/stacks", json={"projectId": project["id"], "document": stack_document()}).json()["id"]
     status = client.get(f"/api/v1/stacks/{sid}/runtime/status").json()
     assert status["revision"] is None and status["serving"]["runnable"] is False
+    # The key can be stored before the first version is saved (it is needed to discover models).
+    assert status["credentials"] == [{"ref": KEY_REF, "set": False}]
     assert _ask(client, sid, "hi").status_code == 409
     client.post(f"/api/v1/stacks/{sid}/revisions", json={})
     status = client.get(f"/api/v1/stacks/{sid}/runtime/status").json()
@@ -286,3 +288,23 @@ def test_failed_document_can_be_retried_after_storing_the_key(rt):
     drain()
     statuses = {d["filename"]: d["status"] for d in client.get(f"/api/v1/stacks/{sid}/knowledge").json()["items"]}
     assert statuses == {"policy.txt": "indexed", "ship.txt": "indexed"}
+
+
+def test_empty_model_ids_run_with_announced_defaults(rt):
+    client, *_ = rt
+    doc = stack_document()
+    for n in doc["nodes"]:
+        if n["id"] in ("model", "embed"):
+            n["config"]["modelId"] = None
+    project = client.post("/api/v1/projects", json={"name": "d"}).json()
+    sid = client.post("/api/v1/stacks", json={"projectId": project["id"], "document": doc}).json()["id"]
+    client.post(f"/api/v1/stacks/{sid}/revisions", json={})
+    client.put("/api/v1/secrets", json={"ref": KEY_REF, "value": SECRET_VALUE})
+    status = client.get(f"/api/v1/stacks/{sid}/runtime/status").json()
+    assert status["serving"]["runnable"] is True
+    defaults = {d["node"]: d["value"] for d in status["defaults"]}
+    assert set(defaults) == {"model", "embed"}
+    r = _ask(client, sid, "hi")
+    assert r.status_code == 200, r.text
+    assert r.json()["model"] == defaults["model"]  # no documents yet: answered without evidence, model recorded
+    assert any(run["model"] == defaults["model"] for run in client.get(f"/api/v1/stacks/{sid}/runs").json()["items"])

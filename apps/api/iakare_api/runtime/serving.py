@@ -77,9 +77,17 @@ def status(session: Session, stack: Stack, registry: Registry, deps: RuntimeDeps
         "serving": {"runnable": False, "reasons": [{"node": "", "reason": "save a revision of the design first"}], "notExecuted": []},
         "ingestion": {"present": False, "runnable": False, "reasons": []},
         "credentials": [],
+        "defaults": [],
         "knowledge": None,
     }
     if row is None:
+        # Nothing runs yet, but the key can be stored now (it is needed to discover model IDs).
+        try:
+            draft_refs = _credential_refs(StackSpec.model_validate(stack.draft), registry)
+        except ValueError:
+            draft_refs = set()
+        have = stored_refs(session, stack.tenant_id, draft_refs)
+        out["credentials"] = [{"ref": r, "set": r in have} for r in sorted(draft_refs)]
         return out
     spec = knowledge.revision_spec(row)
     serving: ServingPlan | None = None
@@ -102,6 +110,11 @@ def status(session: Session, stack: Stack, registry: Registry, deps: RuntimeDeps
     except NotRunnable as exc:
         absent = any("no ingestion pipeline" in r["reason"] for r in exc.reasons)
         out["ingestion"] = {"present": not absent, "runnable": False, "reasons": [] if absent else exc.reasons}
+    seen: set[tuple[str, str]] = set()
+    for d in (serving.defaults if serving else []) + (ingestion.defaults if ingestion else []):
+        if (d["node"], d["key"]) not in seen:
+            seen.add((d["node"], d["key"]))
+            out["defaults"].append(d)
     refs = _credential_refs(spec, registry)
     have = stored_refs(session, stack.tenant_id, refs)
     out["credentials"] = [{"ref": r, "set": r in have} for r in sorted(refs)]

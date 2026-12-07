@@ -123,7 +123,13 @@ export interface ComponentManifest {
   configSchema: JsonSchema;
   credentialSchema: JsonSchema;
   deploymentModes: DeploymentMode[];
-  constraints: { requiresAnyInput: string[]; requiredExampleFields: string[]; readinessRequired: string[] };
+  constraints: {
+    requiresAnyInput: string[];
+    requiredExampleFields: string[];
+    readinessRequired: string[];
+    /** Documented defaults used at run time when a readiness key is empty. */
+    fallbacks: ConfigFallback[];
+  };
   license: string;
   dataHandling: { egress: "none" | "external" | "configurable"; requiresEgressConsent: boolean; maySendToJudge: string[] };
   status: ComponentStatus;
@@ -175,3 +181,11 @@ export const KNOWN_POLICY_RULES = [
   "redact_payloads",
   "fail_closed_on_missing_evidence",
 ] as const;
+
+export interface ConfigFallback {
+  key: string;
+  value: string | number | boolean;
+  whenProvider?: string | null;
+  source: string;
+  verifiedOn: string;
+}

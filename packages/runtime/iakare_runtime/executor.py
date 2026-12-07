@@ -54,6 +54,7 @@ class ServingPlan:
     embedder: PlanNode | None = None
     memory: PlanNode | None = None
     not_executed: list[dict[str, str]] = field(default_factory=list)
+    defaults: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -64,6 +65,7 @@ class IngestionPlan:
     indexer: PlanNode
     embedder: PlanNode
     vector: PlanNode
+    defaults: list[dict[str, Any]] = field(default_factory=list)
 
 
 class _Graph:
@@ -71,6 +73,7 @@ class _Graph:
         self.flat: FlatGraph = flatten(stack)
         self.registry = registry
         self.reasons: list[dict[str, str]] = []
+        self.defaults: list[dict[str, Any]] = []
 
     def node(self, qid: str) -> FlatNode:
         return self.flat.nodes[qid]
@@ -120,12 +123,20 @@ SERVING_COMPONENTS = (
 EXECUTABLE_COMPONENTS = frozenset(SERVING_COMPONENTS + INGESTION_COMPONENTS)
 
 
-def _check_config(plan_node: PlanNode | None, keys: tuple[str, ...], reasons: list[dict[str, str]]) -> None:
+def _check_config(g: _Graph, plan_node: PlanNode | None, keys: tuple[str, ...]) -> None:
+    """Empty keys take the manifest's documented fallback (recorded in plan.defaults); otherwise they block."""
     if plan_node is None:
         return
+    manifest = g.registry.get(g.node(plan_node.qid).node.componentRef)
     for key in keys:
-        if plan_node.config.get(key) in (None, ""):
-            reasons.append({"node": plan_node.qid, "reason": f"'{plan_node.qid}': '{key}' is not set"})
+        if plan_node.config.get(key) not in (None, ""):
+            continue
+        fb = manifest.constraints.fallback_for(key, plan_node.config) if manifest else None
+        if fb is not None:
+            plan_node.config[key] = fb.value
+            g.defaults.append({"node": plan_node.qid, "key": key, "value": fb.value, "source": fb.source})
+        else:
+            g.reasons.append({"node": plan_node.qid, "reason": f"'{plan_node.qid}': '{key}' is not set"})
 
 
 def compile_serving(stack: StackSpec, registry: Registry) -> ServingPlan:
@@ -167,9 +178,9 @@ def compile_serving(stack: StackSpec, registry: Registry) -> ServingPlan:
             embedder = g.require(g.dependency(r, "embedder"), ("embedding.provider",), "embedder")
         if (m := g.dependency(a, "memory")) is not None:
             memory = g.require(m, ("memory.session",), "memory")
-    _check_config(model, ("modelId",), g.reasons)
-    _check_config(embedder, ("provider", "modelId"), g.reasons)
-    _check_config(vector, ("collection",), g.reasons)
+    _check_config(g, model, ("modelId",))
+    _check_config(g, embedder, ("provider", "modelId"))
+    _check_config(g, vector, ("collection",))
     if g.reasons or not (entry and agent and response and model):
         raise NotRunnable(g.reasons or [{"node": "", "reason": "incomplete serving path"}])
 
@@ -183,7 +194,7 @@ def compile_serving(stack: StackSpec, registry: Registry) -> ServingPlan:
             "runs in the ingestion pipeline (Knowledge panel)" if comp in INGESTION_COMPONENTS else "not on the request path; not executed"
         )
         not_executed.append({"node": qid, "component": comp, "reason": why})
-    return ServingPlan(entry, agent, response, model, retrieval, vector, embedder, memory, not_executed)
+    return ServingPlan(entry, agent, response, model, retrieval, vector, embedder, memory, not_executed, g.defaults)
 
 
 def compile_ingestion(stack: StackSpec, registry: Registry) -> IngestionPlan:
@@ -201,11 +212,11 @@ def compile_ingestion(stack: StackSpec, registry: Registry) -> IngestionPlan:
     upload = g.require(upload_src[0] if upload_src else None, ("source.upload",), "upload source")
     embedder = g.require(g.dependency(ix, "embedder"), ("embedding.provider",), "embedder")
     vector = g.require(g.dependency(ix, "index"), ("vector.qdrant",), "vector index")
-    _check_config(embedder, ("provider", "modelId"), g.reasons)
-    _check_config(vector, ("collection",), g.reasons)
+    _check_config(g, embedder, ("provider", "modelId"))
+    _check_config(g, vector, ("collection",))
     if g.reasons or not (indexer and chunker and parser and upload and embedder and vector):
         raise NotRunnable(g.reasons or [{"node": "", "reason": "incomplete ingestion pipeline"}])
-    return IngestionPlan(upload, parser, chunker, indexer, embedder, vector)
+    return IngestionPlan(upload, parser, chunker, indexer, embedder, vector, g.defaults)
 
 
 # ---------------------------------------------------------------- execution

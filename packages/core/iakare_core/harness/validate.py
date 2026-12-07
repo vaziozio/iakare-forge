@@ -82,7 +82,16 @@ def _check_nodes(graph: FlatGraph, registry: Registry, diags: list[Diagnostic]) 
                     )
                 )
         for key in manifest.constraints.readinessRequired:
-            if node.config.get(key) is None:
+            if (fb := manifest.constraints.fallback_for(key, node.config)) is not None:
+                diags.append(
+                    make_diagnostic(
+                        "node.config_default",
+                        f"'{qid}': '{key}' is not set: the default '{fb.value}' will be used",
+                        node_ids=[qid],
+                        path=f"config.{key}",
+                    )
+                )
+            elif node.config.get(key) is None:
                 diags.append(
                     make_diagnostic("node.config_incomplete", f"'{qid}': '{key}' is not set", node_ids=[qid], path=f"config.{key}")
                 )

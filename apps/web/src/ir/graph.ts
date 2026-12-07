@@ -288,6 +288,7 @@ export function normalizeManifest(m: ComponentManifest): ComponentManifest {
       requiresAnyInput: m.constraints?.requiresAnyInput ?? [],
       requiredExampleFields: m.constraints?.requiredExampleFields ?? [],
       readinessRequired: m.constraints?.readinessRequired ?? [],
+      fallbacks: m.constraints?.fallbacks ?? [],
     },
     dataHandling: {
       egress: m.dataHandling?.egress ?? "none",
@@ -297,4 +298,16 @@ export function normalizeManifest(m: ComponentManifest): ComponentManifest {
     status: m.status ?? "planned",
     executable: m.executable ?? false,
   };
+}
+
+/** Fallback values that apply to this config right now (key -> value), mirroring the server's resolver. */
+export function activeFallbacks(manifest: ComponentManifest, config: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const fb of manifest.constraints.fallbacks) {
+    const current = config[fb.key];
+    if (current !== null && current !== undefined && current !== "") continue;
+    if (fb.whenProvider && fb.whenProvider !== config.provider) continue;
+    if (!(fb.key in out)) out[fb.key] = String(fb.value);
+  }
+  return out;
 }

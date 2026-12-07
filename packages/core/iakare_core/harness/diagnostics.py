@@ -91,6 +91,13 @@ RULES: dict[str, Rule] = {
             remediation="Fill the required value before planning or running.",
         ),
         Rule(
+            id="node.config_default",
+            version=1,
+            severity=Severity.info,
+            title="Default value will be used",
+            remediation="Runs use the documented default shown here. Pick a value to pin it in the design.",
+        ),
+        Rule(
             id="node.credential_unknown",
             version=1,
             severity=Severity.blocker,

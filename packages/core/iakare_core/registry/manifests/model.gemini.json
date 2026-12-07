@@ -79,6 +79,14 @@
   "constraints": {
     "readinessRequired": [
       "modelId"
+    ],
+    "fallbacks": [
+      {
+        "key": "modelId",
+        "value": "gemini-3.5-flash-lite",
+        "source": "https://aistudio.google.com/docs/models",
+        "verifiedOn": "2026-12-07"
+      }
     ]
   },
   "dataHandling": {

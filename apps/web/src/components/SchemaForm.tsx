@@ -8,13 +8,15 @@ interface Props {
   onChange: (key: string, value: unknown) => void;
   errors: Record<string, string[]>;
   readiness: string[];
+  /** Empty keys that will run with a documented default (key -> value). */
+  fallbacks?: Record<string, string>;
 }
 
 function types(s: JsonSchema): string[] {
   return Array.isArray(s.type) ? s.type : s.type ? [s.type] : [];
 }
 
-export function SchemaForm({ schema, value, onChange, errors, readiness }: Props) {
+export function SchemaForm({ schema, value, onChange, errors, readiness, fallbacks = {} }: Props) {
   const props = Object.entries(schema.properties ?? {});
   if (!props.length) return <p className="muted">No configuration.</p>;
   const required = new Set(schema.required ?? []);
@@ -26,7 +28,8 @@ export function SchemaForm({ schema, value, onChange, errors, readiness }: Props
           name={key}
           schema={s}
           value={value[key]}
-          required={required.has(key) || readiness.includes(key)}
+          required={required.has(key) || (readiness.includes(key) && !(key in fallbacks))}
+          fallback={fallbacks[key]}
           errors={errors[key] ?? []}
           onChange={(v) => onChange(key, v)}
         />
@@ -40,6 +43,7 @@ function Field({
   schema,
   value,
   required,
+  fallback,
   errors,
   onChange,
 }: {
@@ -47,6 +51,7 @@ function Field({
   schema: JsonSchema;
   value: unknown;
   required: boolean;
+  fallback?: string;
   errors: string[];
   onChange: (v: unknown) => void;
 }) {
@@ -124,7 +129,7 @@ function Field({
       <input
         id={id}
         value={typeof value === "string" ? value : ""}
-        placeholder={nullable ? "unset" : ""}
+        placeholder={fallback ? `default: ${fallback}` : nullable ? "unset" : ""}
         autoComplete="off"
         onChange={(e) => {
           const v = e.target.value;
@@ -149,6 +154,11 @@ function Field({
         {required && <b className="req">*</b>}
       </label>
       {control}
+      {fallback && (
+        <small className="warn-line" role="status">
+          Not set: the default <code>{fallback}</code> will be used. {name === "modelId" ? "Pick a model" : "Set a value"} to pin it.
+        </small>
+      )}
       {schema.description && <small className="muted">{schema.description}</small>}
       {secretWarning && <small className="error">That looks like a secret. Use a credential reference (secret://…) instead.</small>}
       {errors.map((e) => (

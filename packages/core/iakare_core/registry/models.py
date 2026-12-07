@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
@@ -63,6 +64,22 @@ class PortSpec(BaseModel):
     description: str | None = None
 
 
+class ConfigFallback(BaseModel):
+    """A documented default used when a readiness key is left empty, so a design can run before it is tuned.
+
+    The design is never rewritten: validation reports the fallback as info, and the runtime records the
+    effective value on every run. Values must be checked against the provider's official documentation.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str
+    value: str | int | float | bool
+    whenProvider: str | None = Field(default=None, description="Applies only when config.provider equals this value.")
+    source: str = Field(description="Official documentation page the value was checked against.")
+    verifiedOn: date
+
+
 class Constraints(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -71,6 +88,16 @@ class Constraints(BaseModel):
     readinessRequired: list[str] = Field(
         default_factory=list, description="Config keys that must be non-null for the node to be 'configured'."
     )
+    fallbacks: list[ConfigFallback] = Field(default_factory=list)
+
+    def fallback_for(self, key: str, config: dict[str, Any]) -> ConfigFallback | None:
+        """The fallback for an empty readiness key, or None when the key is set or no fallback applies."""
+        if config.get(key) not in (None, ""):
+            return None
+        for fb in self.fallbacks:
+            if fb.key == key and (fb.whenProvider is None or fb.whenProvider == config.get("provider")):
+                return fb
+        return None
 
 
 class DataHandling(BaseModel):

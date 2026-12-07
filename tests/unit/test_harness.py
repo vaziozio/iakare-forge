@@ -31,7 +31,11 @@ def test_example_has_no_blockers(stack_doc, registry):
     assert report.status == "passed_with_warnings"
     assert report.counts["blocker"] == 0
     assert report.executable is False
-    assert report.nodeStates["model"] == "pending"
+    # An empty Gemini modelId runs with the documented default: reported as info, never written into the design.
+    assert report.nodeStates["model"] == "configured"
+    defaults = [d for d in report.diagnostics if d.ruleId == "node.config_default" and d.nodeIds == ["model"]]
+    assert len(defaults) == 1 and defaults[0].severity == "info" and "will be used" in defaults[0].message
+    assert node(stack_doc, "model")["config"].get("modelId") is None
     assert report.nodeStates["chunk"] == "configured"
 
 

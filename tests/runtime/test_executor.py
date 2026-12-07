@@ -53,8 +53,10 @@ def test_compile_blocks_honestly(registry):
     support = runnable_stack("support_agent")
     assert "MCP toolkit" in _reasons(lambda: compile_serving(support, registry))
 
+    # No documented fallback (OpenAI-compatible endpoint): an empty modelId still blocks.
     missing = runnable_stack()
-    next(n for n in missing.nodes if n.id == "model").config.pop("modelId")
+    node = next(n for n in missing.nodes if n.id == "model")
+    node.componentRef, node.config = "model.openai-compatible@0.1.0", {"baseUrl": "http://127.0.0.1:1/v1"}
     assert "'modelId' is not set" in _reasons(lambda: compile_serving(missing, registry))
 
     disabled = runnable_stack()
@@ -208,3 +210,28 @@ def test_citation_parsing_and_budget():
     assert [s.n for s in kept] == [1, 2] and len({s.chunk_id for s in kept}) == 2
     used, invalid = rag.cited("A [2] B [1][2] C [7]", kept)
     assert [s.n for s in used] == [2, 1] and invalid == [7]
+
+
+def test_empty_model_ids_run_with_documented_defaults(registry):
+    stack = runnable_stack()
+    for n in stack.nodes:
+        if n.id in ("model", "embed"):
+            n.config["modelId"] = None
+    plan = compile_serving(stack, registry)
+    gemini = registry.get("model.gemini@0.1.0").constraints.fallbacks[0].value
+    embed = registry.get("embedding.provider@0.1.0").constraints.fallbacks[0].value
+    assert plan.model.config["modelId"] == gemini
+    assert plan.embedder is not None and plan.embedder.config["modelId"] == embed
+    assert {(d["node"], d["value"]) for d in plan.defaults} == {("model", gemini), ("embed", embed)}
+    assert all(d["source"].startswith("https://") for d in plan.defaults)
+    # The revision itself is never rewritten.
+    assert next(n for n in stack.nodes if n.id == "model").config["modelId"] is None
+    ing = compile_ingestion(stack, registry)
+    assert ing.embedder.config["modelId"] == embed and len(ing.defaults) == 1
+
+
+def test_embedding_default_only_for_its_provider(registry):
+    stack = runnable_stack()
+    embed = next(n for n in stack.nodes if n.id == "embed")
+    embed.config.update(provider="openai", modelId=None)
+    assert "'embed': 'modelId' is not set" in _reasons(lambda: compile_ingestion(stack, registry))
