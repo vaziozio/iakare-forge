@@ -1,5 +1,7 @@
 # Iakare Forge
 
+[![CI](https://github.com/vaziozio/iakare-forge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/vaziozio/iakare-forge/actions/workflows/ci.yml) ![Status: experimental](https://img.shields.io/badge/status-experimental-orange) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
 > 🧪 **Experimental — a portfolio project in continuous development.** It exists to reproduce and explore an idea, not
 > as a finished product. Local use only.
 
@@ -87,7 +89,7 @@ All decisions: [docs/adr](docs/adr/README.md).
 Lint (ruff, eslint), strict typing (mypy, tsc), 230+ Python tests (unit, provider contract fixtures, ACL against an
 in-memory and a real Qdrant, API end-to-end with test-only fake providers, migrations on SQLite and PostgreSQL),
 frontend tests, schema drift check, secret scanning (gitleaks) and dependency audits — see
-[.github/workflows/ci.yml](.github/workflows/ci.yml). Latest local results are recorded in [PROGRESS.md](PROGRESS.md).
+[.github/workflows/ci.yml](.github/workflows/ci.yml). CI runs on every push to `main`; detailed local results are recorded in [PROGRESS.md](PROGRESS.md).
 
 ## Your keys, your data
 

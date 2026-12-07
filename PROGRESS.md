@@ -14,6 +14,8 @@
 | Browser | Demo → Lean card "Can run in this version", others "Design only for now" → Run panel: Save as v1 → readiness names missing `modelId`s, credential field (password, write-only) |
 | UX bug found in the browser | Credentials were hidden until the plan compiled, but the key is needed first to discover model IDs → now listed from every executable component |
 
+**GitHub:** published at github.com/vaziozio/iakare-forge. The first CI run failed (tests imported `tests.runtime`, which plain `pytest` could not resolve on Linux); fixed with `pythonpath` in pytest config — second run green on all jobs (python incl. PostgreSQL and Qdrant server, web, docker smoke, gitleaks).
+
 **Not verified yet:** a run against the live Gemini API. It needs the owner's key entered in the UI (never by the
 agent). Until that run is recorded here, every adapter stays `experimental`.
 
