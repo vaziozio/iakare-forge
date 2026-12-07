@@ -11,7 +11,7 @@ import { DEMO_INPUT, Wizard } from "./components/Wizard";
 import type { StackSpec } from "./ir/types";
 import { editorStore, useEditor } from "./store";
 
-const LOCAL_KEY = (id: string) => `evalmesh.draft.${id}`;
+const LOCAL_KEY = (id: string) => `iakare.draft.${id}`;
 
 interface LocalDraft {
   draftVersion: number;
@@ -117,12 +117,17 @@ function Studio() {
         }
         if (!project) throw new Error("No project available");
         setProjectId(project.id);
-        await refreshStacks(project.id);
+        const list = await refreshStacks(project.id);
+        // Deep links for docs and demos: #demo opens the one-click demo, #stack=<id> opens an architecture.
+        const hash = window.location.hash;
+        const linked = /^#stack=([\w-]+)$/.exec(hash)?.[1];
+        if (hash === "#demo") setView({ name: "wizard", demo: true });
+        else if (linked && list.some((s) => s.id === linked)) await openStack(linked);
       } catch (err) {
         setBootError(err instanceof Error ? err.message : String(err));
       }
     })();
-  }, [refreshStacks]);
+  }, [refreshStacks, openStack]);
 
   // Autosave to localStorage so a refresh never loses the draft.
   useEffect(() => {

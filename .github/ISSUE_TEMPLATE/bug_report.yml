@@ -1,0 +1,14 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: {label: What happened, description: "Steps to reproduce, expected and actual result."}
+    validations: {required: true}
+  - type: textarea
+    id: env
+    attributes: {label: Environment, description: "Version/commit, OS, Docker or local, browser."}
+  - type: textarea
+    id: logs
+    attributes: {label: Logs or correlation ID, description: "Remove any secret or personal data before pasting."}

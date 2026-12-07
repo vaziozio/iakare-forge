@@ -1,5 +1,19 @@
 # Progress
 
+## 2026-12-07 — v0.1.0: public-repo readiness and rename to Iakare Forge
+
+| Check | Evidence |
+|---|---|
+| Rename (ADR-0008) | `git grep -i evalmesh` outside specs/history only finds the legacy apiVersion constants and the v1 example |
+| Legacy documents | New test: `evalmesh.io/v2alpha1` imports with a note and loads as a stored draft; the existing local SQLite DB (renamed file) opened all previous drafts in the browser |
+| Gates | ruff + format, mypy strict (40 files), pytest **154 passed** (coverage 97%), PostgreSQL 17 integration **21 passed**, eslint, tsc, vitest 16, vite build, schema export stable |
+| Compose smoke | `iakare` project: postgres, api, web healthy; `/health/ready` ok; wizard through nginx returns `iakare-forge/v2alpha1`; 0 error lines in API logs |
+| Secrets | gitleaks v8.30.1 over all staged files: no leaks |
+| Screenshots | `docs/media/*.png` captured with headless Edge against a fresh, empty database via `#demo` / `#stack=<id>` |
+
+Not done here: CI has still never run on GitHub (no remote yet); no GIF recorded.
+
+
 ## 2026-12-07 — Guided demo: home, wizard, simplified studio
 
 Goal: make the proposal demonstrable in under a minute. User feedback: the studio UI was too confusing.

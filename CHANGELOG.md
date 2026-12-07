@@ -2,7 +2,22 @@
 
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased] — Guided demo (wizard + simplified studio)
+## [0.1.0] — 2026-12-07 — First public version
+
+### Added
+- Apache-2.0 `LICENSE` and `NOTICE`; English `README.md` with screenshots, key decisions and AI-assisted development note.
+- `CONTRIBUTING.md`, issue and pull request templates; private vulnerability reporting in `SECURITY.md`.
+- Deep links: `#demo` opens the one-click demo, `#stack=<id>` opens an architecture.
+- `docs/STUDY_GUIDE.md` (maintainer checklist) and `docs/articles/deterministic-wizard.md` (draft article).
+- ADR-0008.
+
+### Changed
+- Technical rename (ADR-0008): packages `iakare_core` / `iakare_api`, CLI `iakare`, env prefix `IAKARE_`, IR apiVersion
+  `iakare-forge/v2alpha1`, Compose project `iakare`. `evalmesh.io/v2alpha1` documents and stored drafts still load and
+  are rewritten under the new name; `evalmesh.io/v1alpha1` keeps its migration.
+- PT-BR specifications moved to `docs/spec/`.
+
+## Guided demo (wizard + simplified studio)
 
 ### Added
 - Deterministic wizard (`evalmesh_core.planner.wizard`, ADR-0007): 3 questions → lean / balanced / robust candidates,
