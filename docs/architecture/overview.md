@@ -5,11 +5,11 @@ flowchart LR
   subgraph Browser
     UI[Studio: React + React Flow\nzustand store holds the IR]
   end
-  subgraph API[evalmesh_api - FastAPI]
+  subgraph API[iakare_api - FastAPI]
     R[Routers /api/v1] --> S[Services: draft / revisions / import / export]
     S --> DB[(PostgreSQL / SQLite)]
   end
-  subgraph Core[evalmesh_core - pure Python]
+  subgraph Core[iakare_core - pure Python]
     IR[IR v2alpha1 + canonical hash] --- REG[Registry manifests + templates]
     IR --- CMP[Composition: flatten subgraphs]
     CMP --> H[Harness: structural rules]
@@ -18,7 +18,7 @@ flowchart LR
   end
   UI -- REST JSON --> R
   S --> Core
-  CLI[evalmesh CLI] --> Core
+  CLI[iakare CLI] --> Core
 ```
 
 ## Single source of truth

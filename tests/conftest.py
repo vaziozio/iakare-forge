@@ -6,8 +6,8 @@ from typing import Any
 
 import pytest
 
-from evalmesh_core.ir.yaml_io import load_document
-from evalmesh_core.registry.loader import Registry, load_builtin_registry
+from iakare_core.ir.yaml_io import load_document
+from iakare_core.registry.loader import Registry, load_builtin_registry
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"

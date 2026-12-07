@@ -5,7 +5,7 @@
 
 ## Decision
 - SQLAlchemy 2 + Alembic. PostgreSQL 17 in Docker Compose. SQLite allowed for local dev and unit/integration tests
-  (`EVALMESH_DATABASE_URL`). JSON columns use `JSON` with a `JSONB` variant on PostgreSQL.
+  (`IAKARE_DATABASE_URL`). JSON columns use `JSON` with a `JSONB` variant on PostgreSQL.
 - Drafts live on `stacks` (mutable, `draft_version` used as ETag / `If-Match`); revisions are immutable rows in
   `stack_revisions`. All rows carry `tenant_id` (single `local` tenant until auth lands in M5).
 - Timestamps stored in UTC.

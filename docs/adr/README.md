@@ -8,3 +8,4 @@
 | [0005](0005-component-status-and-registry.md) | Registry manifests as data, status gating |
 | [0006](0006-frontend-editor-state.md) | Frontend editor state, history and autosave |
 | [0007](0007-deterministic-wizard.md) | Deterministic wizard before the LLM planner |
+| [0008](0008-rename-iakare-forge.md) | Rename to Iakare Forge, keep legacy documents readable |

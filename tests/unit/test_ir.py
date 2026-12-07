@@ -6,13 +6,13 @@ import random
 import pytest
 from pydantic import ValidationError
 
-from evalmesh_core.ir.canonical import canonical_json, content_hash, semantic_hash
-from evalmesh_core.ir.models import StackSpec, parse_component_ref
+from iakare_core.ir.canonical import canonical_json, content_hash, semantic_hash
+from iakare_core.ir.models import StackSpec, parse_component_ref
 
 
 def test_example_parses(stack_doc):
     spec = StackSpec.model_validate(stack_doc)
-    assert spec.apiVersion == "evalmesh.io/v2alpha1"
+    assert spec.apiVersion == "iakare-forge/v2alpha1"
     assert len(spec.nodes) == 21
     assert len(spec.edges) == 28
 
@@ -71,7 +71,7 @@ def test_canonical_json_sorted_and_compact():
         lambda d: d["nodes"][3]["credentialRefs"].__setitem__("api", "plain-value"),
         lambda d: d["edges"][0].__setitem__("kind", "magic"),
         lambda d: d["nodes"][0].__setitem__("id", "1bad"),
-        lambda d: d.__setitem__("apiVersion", "evalmesh.io/v9"),
+        lambda d: d.__setitem__("apiVersion", "iakare.io/v9"),
     ],
 )
 def test_schema_rejects_invalid(stack_doc, mutation):

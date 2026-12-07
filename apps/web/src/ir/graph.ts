@@ -16,7 +16,7 @@ export type Registry = Map<string, ComponentManifest>;
 
 export function emptyStack(name = "untitled"): StackSpec {
   return {
-    apiVersion: "evalmesh.io/v2alpha1",
+    apiVersion: "iakare-forge/v2alpha1",
     kind: "StackSpec",
     metadata: { name, environment: "development", revision: 0 },
     requirements: {},
@@ -267,7 +267,7 @@ export function addEdge(container: Container, source: Endpoint, target: Endpoint
 const SECRET_KEY = /^(api[_-]?key|apikey|secret|client[_-]?secret|password|passwd|access[_-]?token|auth[_-]?token|bearer[_-]?token|token|private[_-]?key|secret[_-]?key|signing[_-]?key)$/i;
 const SECRET_VALUE = [/sk-[A-Za-z0-9_-]{20,}/, /AIza[0-9A-Za-z_-]{35}/, /gh[pousr]_[A-Za-z0-9]{36,}/, /AKIA[0-9A-Z]{16}/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/];
 
-/** Mirror of evalmesh_core.security.secrets: block obvious secrets before they leave the browser state. */
+/** Mirror of iakare_core.security.secrets: block obvious secrets before they leave the browser state. */
 export function looksLikeSecret(key: string, value: unknown): boolean {
   if (typeof value !== "string" || !value) return false;
   if (value.startsWith("secret://")) return false;

@@ -472,13 +472,13 @@
       "type": "object"
     }
   },
-  "$id": "https://evalmesh.dev/schemas/stackspec.v2alpha1.schema.json",
+  "$id": "https://iakare.dev/schemas/stackspec.v2alpha1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
     "apiVersion": {
-      "const": "evalmesh.io/v2alpha1",
-      "default": "evalmesh.io/v2alpha1",
+      "const": "iakare-forge/v2alpha1",
+      "default": "iakare-forge/v2alpha1",
       "title": "Apiversion",
       "type": "string"
     },

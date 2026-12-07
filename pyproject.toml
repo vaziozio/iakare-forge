@@ -11,29 +11,29 @@ ignore = ["PLR0913", "PLR2004", "PLR0912", "PLR0915", "PLR0911", "PLR0917", "S10
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S", "PLR", "B"]
-"apps/api/evalmesh_api/migrations/**" = ["I"]
+"apps/api/iakare_api/migrations/**" = ["I"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["evalmesh_core", "evalmesh_api"]
+known-first-party = ["iakare_core", "iakare_api"]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
-packages = ["evalmesh_core", "evalmesh_api"]
+packages = ["iakare_core", "iakare_api"]
 mypy_path = ["packages/core", "apps/api"]
 exclude = ["migrations/"]
 
 [[tool.mypy.overrides]]
-module = ["evalmesh_api.migrations.*"]
+module = ["iakare_api.migrations.*"]
 ignore_errors = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q --strict-markers"
-markers = ["postgres: requires EVALMESH_TEST_DATABASE_URL pointing at PostgreSQL"]
+markers = ["postgres: requires IAKARE_TEST_DATABASE_URL pointing at PostgreSQL"]
 filterwarnings = ["ignore:Using `httpx` with `starlette.testclient` is deprecated"]
 
 [tool.coverage.run]
-source = ["evalmesh_core", "evalmesh_api"]
+source = ["iakare_core", "iakare_api"]
 omit = ["*/migrations/*"]

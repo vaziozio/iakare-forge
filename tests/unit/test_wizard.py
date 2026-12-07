@@ -4,12 +4,12 @@ import itertools
 
 import pytest
 
-from evalmesh_core.harness.validate import validate_document
-from evalmesh_core.ir.canonical import semantic_hash
-from evalmesh_core.ir.models import StackSpec
-from evalmesh_core.planner.wizard import WizardInput, build_stack, recommend
-from evalmesh_core.registry.loader import Registry
-from evalmesh_core.security.secrets import find_inline_secrets
+from iakare_core.harness.validate import validate_document
+from iakare_core.ir.canonical import semantic_hash
+from iakare_core.ir.models import StackSpec
+from iakare_core.planner.wizard import WizardInput, build_stack, recommend
+from iakare_core.registry.loader import Registry
+from iakare_core.security.secrets import find_inline_secrets
 
 USE_CASES = ["chat", "docs_qa", "support_agent"]
 PROVIDERS = ["gemini", "openai", "anthropic", "self_hosted"]

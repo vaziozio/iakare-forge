@@ -9,7 +9,7 @@ A demo needs a guided path ("answer a few questions → get an architecture") be
 project rules forbid letting an LLM choose secrets, invent plugins or grant permissions.
 
 ## Decision
-- `evalmesh_core.planner.wizard` composes candidates (lean / balanced / robust) from **registered components only**,
+- `iakare_core.planner.wizard` composes candidates (lean / balanced / robust) from **registered components only**,
   by explicit rules over a small `WizardInput` (use case, data sensitivity, model provider, priority, evaluation, users).
 - Every candidate is validated by the same harness as hand-made designs; candidates with blockers are never returned.
 - Values the wizard cannot know are left **unset** (model IDs, MCP URL, self-hosted endpoint, embedding provider for

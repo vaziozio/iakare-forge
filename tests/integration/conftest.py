@@ -9,8 +9,8 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 
-from evalmesh_api.config import Settings
-from evalmesh_api.main import create_app
+from iakare_api.config import Settings
+from iakare_api.main import create_app
 
 API_DIR = Path(__file__).resolve().parents[2] / "apps" / "api"
 
@@ -23,7 +23,7 @@ def alembic_config(url: str) -> Config:
 
 @pytest.fixture
 def db_url(tmp_path) -> Iterator[str]:
-    pg = os.environ.get("EVALMESH_TEST_DATABASE_URL")
+    pg = os.environ.get("IAKARE_TEST_DATABASE_URL")
     if pg:
         cfg = alembic_config(pg)
         command.downgrade(cfg, "base")

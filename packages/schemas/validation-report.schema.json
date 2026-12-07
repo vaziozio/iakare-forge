@@ -94,7 +94,7 @@
       "type": "string"
     }
   },
-  "$id": "https://evalmesh.dev/schemas/validation-report.schema.json",
+  "$id": "https://iakare.dev/schemas/validation-report.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "counts": {

@@ -1,4 +1,4 @@
-// Hand-maintained mirror of packages/schemas (ADR-0006). Keep in sync with evalmesh_core.ir.models.
+// Hand-maintained mirror of packages/schemas (ADR-0006). Keep in sync with iakare_core.ir.models.
 
 export type EdgeKind = "data" | "dependency" | "control" | "telemetry";
 export type DeploymentMode = "existing" | "local" | "managed";
@@ -67,7 +67,7 @@ export interface Policy {
 }
 
 export interface StackSpec extends Container {
-  apiVersion: "evalmesh.io/v2alpha1";
+  apiVersion: "iakare-forge/v2alpha1";
   kind: "StackSpec";
   metadata: {
     name: string;

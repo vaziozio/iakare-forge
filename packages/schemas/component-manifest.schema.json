@@ -201,7 +201,7 @@
       "type": "object"
     }
   },
-  "$id": "https://evalmesh.dev/schemas/component-manifest.schema.json",
+  "$id": "https://iakare.dev/schemas/component-manifest.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {

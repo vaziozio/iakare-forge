@@ -4,8 +4,8 @@ import copy
 
 import pytest
 
-from evalmesh_core.harness.validate import validate_document, validate_stack
-from evalmesh_core.ir.models import StackSpec
+from iakare_core.harness.validate import validate_document, validate_stack
+from iakare_core.ir.models import StackSpec
 
 
 def rules(report, severity=None):
@@ -109,7 +109,7 @@ def test_missing_required_credential_is_pending(stack_doc, registry):
 
 def test_cycle_detected(registry):
     doc = {
-        "apiVersion": "evalmesh.io/v2alpha1",
+        "apiVersion": "iakare-forge/v2alpha1",
         "kind": "StackSpec",
         "metadata": {"name": "cycle"},
         "nodes": [
@@ -128,7 +128,7 @@ def test_cycle_detected(registry):
 
 
 def test_invalid_schema_returns_report_without_stack(registry):
-    stack, report = validate_document({"apiVersion": "evalmesh.io/v2alpha1", "kind": "StackSpec"}, registry)
+    stack, report = validate_document({"apiVersion": "iakare-forge/v2alpha1", "kind": "StackSpec"}, registry)
     assert stack is None
     assert report.status == "blocked"
     assert "schema.invalid" in rules(report)
@@ -137,7 +137,7 @@ def test_invalid_schema_returns_report_without_stack(registry):
 def test_schema_errors_do_not_echo_values(registry):
     secret = "sk-should-never-appear-0123456789abcdef"
     doc = {
-        "apiVersion": "evalmesh.io/v2alpha1",
+        "apiVersion": "iakare-forge/v2alpha1",
         "kind": "StackSpec",
         "metadata": {"name": "x"},
         "nodes": [{"id": "m", "componentRef": "model.gemini@0.1.0", "credentialRefs": {"api": secret}}],

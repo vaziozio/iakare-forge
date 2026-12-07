@@ -17,8 +17,8 @@ import type { EdgeKind } from "../ir/types";
 import { editorStore, useEditor } from "../store";
 import { nodeTypes, type ComponentFlowNode, type SubgraphFlowNode } from "./nodes";
 
-export const DND_COMPONENT = "application/x-evalmesh-component";
-export const DND_TEMPLATE = "application/x-evalmesh-template";
+export const DND_COMPONENT = "application/x-iakare-component";
+export const DND_TEMPLATE = "application/x-iakare-template";
 
 const EDGE_STYLE: Record<EdgeKind, React.CSSProperties> = {
   data: { stroke: "#4f8cff", strokeWidth: 2 },

@@ -1,18 +1,18 @@
 # Local stack: PostgreSQL + API + Web. Ports bind to 127.0.0.1 only (local mode has no auth yet).
 # Usage (from repo root):  cp .env.example .env  &&  docker compose --env-file .env -f infra/compose/docker-compose.yml up --build
-name: evalmesh
+name: iakare
 
 services:
   postgres:
     image: postgres:17-alpine
     environment:
-      POSTGRES_DB: evalmesh
-      POSTGRES_USER: evalmesh
+      POSTGRES_DB: iakare
+      POSTGRES_USER: iakare
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U evalmesh -d evalmesh"]
+      test: ["CMD-SHELL", "pg_isready -U iakare -d iakare"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -23,13 +23,13 @@ services:
       context: ../..
       dockerfile: apps/api/Dockerfile
     environment:
-      EVALMESH_DATABASE_URL: postgresql+psycopg://evalmesh:${POSTGRES_PASSWORD}@postgres:5432/evalmesh
-      EVALMESH_LOG_LEVEL: ${EVALMESH_LOG_LEVEL:-INFO}
+      IAKARE_DATABASE_URL: postgresql+psycopg://iakare:${POSTGRES_PASSWORD}@postgres:5432/iakare
+      IAKARE_LOG_LEVEL: ${IAKARE_LOG_LEVEL:-INFO}
     depends_on:
       postgres:
         condition: service_healthy
     ports:
-      - "127.0.0.1:${EVALMESH_API_PORT:-8000}:8000"
+      - "127.0.0.1:${IAKARE_API_PORT:-8000}:8000"
     read_only: true
     tmpfs: ["/tmp"]
     cap_drop: ["ALL"]
@@ -43,7 +43,7 @@ services:
       api:
         condition: service_healthy
     ports:
-      - "127.0.0.1:${EVALMESH_WEB_PORT:-8080}:8080"
+      - "127.0.0.1:${IAKARE_WEB_PORT:-8080}:8080"
     read_only: true
     tmpfs: ["/tmp", "/var/cache/nginx"]
     cap_drop: ["ALL"]

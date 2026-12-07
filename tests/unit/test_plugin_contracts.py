@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import ValidationError
 
-from evalmesh_core.plugins.contracts import (
+from iakare_core.plugins.contracts import (
     AdapterError,
     AdapterResult,
     Connection,

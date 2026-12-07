@@ -3,9 +3,9 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
-from evalmesh_core.ir.canonical import semantic_hash
-from evalmesh_core.ir.models import StackSpec
-from evalmesh_core.ir.yaml_io import load_document
+from iakare_core.ir.canonical import semantic_hash
+from iakare_core.ir.models import StackSpec
+from iakare_core.ir.yaml_io import load_document
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = (ROOT / "examples/stack.yaml").read_text(encoding="utf-8")
@@ -137,7 +137,7 @@ def test_export_preserves_layout(client, project):
 
 def test_import_legacy_reports_migration(client, project):
     res = import_example(client, project, LEGACY)
-    assert res["stack"]["draft"]["apiVersion"] == "evalmesh.io/v2alpha1"
+    assert res["stack"]["draft"]["apiVersion"] == "iakare-forge/v2alpha1"
     assert any("e1" in n for n in res["migrationNotes"])
     assert res["validation"]["counts"]["blocker"] == 0
 

@@ -3,9 +3,9 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from evalmesh_core.ir.models import StackSpec
-from evalmesh_core.registry.loader import Registry, RegistryError
-from evalmesh_core.registry.models import ComponentManifest
+from iakare_core.ir.models import StackSpec
+from iakare_core.registry.loader import Registry, RegistryError
+from iakare_core.registry.models import ComponentManifest
 
 
 def test_every_example_ref_resolves(registry, stack_doc, legacy_doc):
@@ -81,7 +81,7 @@ def test_template_unknown_parameter(registry):
 
 
 def test_templates_validate_in_isolation(registry):
-    from evalmesh_core.harness.validate import validate_stack
+    from iakare_core.harness.validate import validate_stack
 
     for t in registry.templates():
         inst = registry.instantiate_template(t.ref, "sg")

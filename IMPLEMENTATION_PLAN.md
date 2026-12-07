@@ -1,16 +1,16 @@
 # Implementation Plan
 
-Source of truth for requirements: `AGENTS.md`, `README.md`, specs `01`–`18` (PT-BR, v2) and `examples/`.
+Source of truth for requirements: `AGENTS.md`, `docs/spec/README.md`, specs `docs/spec/01`–`18` (PT-BR, v2) and `examples/`.
 This file is the engineering plan (English). Progress evidence lives in `PROGRESS.md`.
 
 ## Guiding constraints (from AGENTS.md / specs)
-- The versioned Architecture IR (`evalmesh.io/v2alpha1` StackSpec) is the single source of truth. Canvas,
+- The versioned Architecture IR (`iakare-forge/v2alpha1` StackSpec) is the single source of truth. Canvas,
   YAML import/export, validator and (later) wizard/compiler all operate on it.
 - No fake integrations. Every registry component is `planned` until an adapter passes contract tests.
   Nothing is marked executable in M0/M1.
 - Deterministic validation only; no LLM in M0/M1.
 - No secrets inline: only `secret://` references. Import rejects inline secrets.
-- Modular monolith: `evalmesh_core` (pure Python, no FastAPI) + `evalmesh_api` (FastAPI) + `apps/web`.
+- Modular monolith: `iakare_core` (pure Python, no FastAPI) + `iakare_api` (FastAPI) + `apps/web`.
 
 ## Milestone breakdown
 
@@ -41,7 +41,7 @@ This file is the engineering plan (English). Progress evidence lives in `PROGRES
 | M1.8 | Diagnostics panel; click focuses node; node status visual (configured/pending/invalid/planned) | |
 
 ### Later milestones
-Follow `07-roadmap.md` (M2 runtime + model gateway + RAG; M3 MCP + agent + wizard + harness; M4 OTLP/evals/gate/compiler; M5 hardening). See `BACKLOG.md`.
+Follow `docs/spec/07-roadmap.md` (M2 runtime + model gateway + RAG; M3 MCP + agent + wizard + harness; M4 OTLP/evals/gate/compiler; M5 hardening). See `BACKLOG.md`.
 
 ## Verified dependency versions (checked 2026-12-07 against PyPI / npm registry)
 | Package | Version | License | Notes |

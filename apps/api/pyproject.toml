@@ -3,13 +3,13 @@ requires = ["setuptools>=75"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "evalmesh-api"
+name = "iakare-api"
 version = "0.1.0"
 description = "Iakare Forge control plane API"
 license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = [
-  "evalmesh-core==0.1.0",
+  "iakare-core==0.1.0",
   "fastapi==0.165.2",
   "uvicorn==0.56.0",
   "sqlalchemy==2.1.10",
@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["evalmesh_api*"]
+include = ["iakare_api*"]
 
 [tool.setuptools.package-data]
-evalmesh_api = ["py.typed", "migrations/*.py", "migrations/versions/*.py", "alembic.ini"]
+iakare_api = ["py.typed", "migrations/*.py", "migrations/versions/*.py", "alembic.ini"]

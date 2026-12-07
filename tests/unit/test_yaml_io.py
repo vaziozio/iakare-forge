@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from evalmesh_core.ir.yaml_io import MAX_DOCUMENT_BYTES, DocumentError, dump_json, dump_yaml, load_document
+from iakare_core.ir.yaml_io import MAX_DOCUMENT_BYTES, DocumentError, dump_json, dump_yaml, load_document
 
 
 def test_rejects_python_tags():

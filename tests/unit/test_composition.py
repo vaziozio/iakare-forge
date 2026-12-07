@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import copy
 
-from evalmesh_core.composition.flatten import flatten
-from evalmesh_core.harness.validate import validate_stack
-from evalmesh_core.ir.canonical import semantic_hash
-from evalmesh_core.ir.models import LayoutEntry, StackSpec
+from iakare_core.composition.flatten import flatten
+from iakare_core.harness.validate import validate_stack
+from iakare_core.ir.canonical import semantic_hash
+from iakare_core.ir.models import LayoutEntry, StackSpec
 
 
 def _stack(registry, **kw):

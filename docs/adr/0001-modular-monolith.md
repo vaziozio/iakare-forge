@@ -8,11 +8,11 @@ Specs (03, 07) ask for IR, registry, resolver, harness and compiler testable wit
 AGENTS.md forbids complexity without justification.
 
 ## Decision
-- `packages/core` (`evalmesh_core`): pure Python (Pydantic, PyYAML, jsonschema). IR, registry, composition, harness, plugin contracts, CLI.
-- `apps/api` (`evalmesh_api`): FastAPI + SQLAlchemy + Alembic, thin layer over the core.
+- `packages/core` (`iakare_core`): pure Python (Pydantic, PyYAML, jsonschema). IR, registry, composition, harness, plugin contracts, CLI.
+- `apps/api` (`iakare_api`): FastAPI + SQLAlchemy + Alembic, thin layer over the core.
 - `apps/web`: React + TypeScript + React Flow.
 - No Redis/Celery/worker in M0/M1: no asynchronous job exists yet. They are added in M2 (ingestion) with an ADR.
-- The CLI lives in `evalmesh_core.cli` (`evalmesh validate|hash|migrate|export`) instead of a separate `packages/cli`
+- The CLI lives in `iakare_core.cli` (`iakare validate|hash|migrate|export`) instead of a separate `packages/cli`
   until it needs API-client features; this avoids a package with no own code.
 
 ## Consequences

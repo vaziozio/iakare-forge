@@ -20,12 +20,12 @@ jobs:
       postgres:
         image: postgres:17-alpine
         env:
-          POSTGRES_DB: evalmesh_test
-          POSTGRES_USER: evalmesh
+          POSTGRES_DB: iakare_test
+          POSTGRES_USER: iakare
           POSTGRES_PASSWORD: ci-only-not-a-secret
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U evalmesh -d evalmesh_test"
+          --health-cmd "pg_isready -U iakare -d iakare_test"
           --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,14 +41,14 @@ jobs:
         run: pytest --cov --cov-report=term-missing
       - name: Tests (PostgreSQL)
         env:
-          EVALMESH_TEST_DATABASE_URL: postgresql+psycopg://evalmesh:ci-only-not-a-secret@localhost:5432/evalmesh_test
+          IAKARE_TEST_DATABASE_URL: postgresql+psycopg://iakare:ci-only-not-a-secret@localhost:5432/iakare_test
         run: pytest tests/integration
       - name: Schemas up to date
-        run: python -m evalmesh_core.schema_export packages/schemas && git diff --exit-code packages/schemas
+        run: python -m iakare_core.schema_export packages/schemas && git diff --exit-code packages/schemas
       - name: Dependency audit
         run: pip-audit --skip-editable
       - name: Validate examples with the CLI
-        run: evalmesh validate examples/stack.yaml && evalmesh validate examples/stack-v1-legacy.yaml
+        run: iakare validate examples/stack.yaml && iakare validate examples/stack-v1-legacy.yaml
 
   web:
     runs-on: ubuntu-latest

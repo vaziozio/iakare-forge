@@ -1,6 +1,6 @@
 # Backlog
 
-Ordered by milestone (see `07-roadmap.md`). Priority: P0 blocks the milestone, P1 needed for the milestone, P2 nice to have.
+Ordered by milestone (see `docs/spec/07-roadmap.md`). Priority: P0 blocks the milestone, P1 needed for the milestone, P2 nice to have.
 Every item needs tests, docs and evidence before it is marked done (AGENTS.md Definition of Done).
 
 ## M1 leftovers / debt
@@ -38,7 +38,7 @@ by the harness; one repair attempt; deterministic template fallback), capacity/c
 ## M4 — Telemetry, evaluation, compiler
 OTLP ingestion + normalization, Langfuse adapter, datasets (versioned), deterministic metrics, Ragas/DeepEval subset,
 policy engine + CI gate CLI (exit 0/1/2, JUnit), compiler → DeploymentPlan with plan hash, approvals bound to hash,
-local apply/verify. Demo of `18-acceptance-demo.md` end to end.
+local apply/verify. Demo of `docs/spec/18-acceptance-demo.md` end to end.
 
 ## M5+
 Auth (OIDC) + RBAC + PostgreSQL RLS, tenant isolation tests at DB level, load tests, Datadog export, OpenTofu (M6), marketplace (M7).

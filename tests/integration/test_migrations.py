@@ -5,8 +5,8 @@ from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy import inspect
 
-from evalmesh_api.db import make_engine
-from evalmesh_api.models import Base
+from iakare_api.db import make_engine
+from iakare_api.models import Base
 
 from .conftest import alembic_config
 

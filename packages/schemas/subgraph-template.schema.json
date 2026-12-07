@@ -25,7 +25,7 @@
       "type": "object"
     }
   },
-  "$id": "https://evalmesh.dev/schemas/subgraph-template.schema.json",
+  "$id": "https://iakare.dev/schemas/subgraph-template.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "A reusable subgraph (spec 13, 15). Pure data; instantiated by copying into the stack.",

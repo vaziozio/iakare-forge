@@ -4,7 +4,7 @@
 - Date: 2026-12-07
 
 ## Decision
-- Manifests are JSON files under `evalmesh_core/registry/manifests/`, validated against `ComponentManifest` at load.
+- Manifests are JSON files under `iakare_core/registry/manifests/`, validated against `ComponentManifest` at load.
   Uploaded manifests never execute code.
 - Each manifest has `status: planned | experimental | implemented` and `executable: bool`. The loader rejects
   `executable: true` unless an adapter is registered in code with passing contract tests (none in M0/M1).
