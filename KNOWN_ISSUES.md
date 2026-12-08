@@ -33,7 +33,7 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
 - **Planner answers can vary between calls** (ADR-0015/0016). Three samples are voted item by item and only what a
   majority agrees on is used; identical requests are served from the cache for 24 h. Agreement is not correctness:
   samples can agree on a wrong answer (accuracy measured in PROGRESS). A value inside the allowed range can still be
-  a poor choice; the diff shows the reason and the vote, and the plain template is one checkbox away.
+  a poor choice; the diff shows the reason and the vote, and adjustments are off by default (a checkbox applies them).
 - **Planner cache and limits are per API process, in memory**: lost on restart, not shared between replicas.
 - **Cost / capacity**: no estimates are shown. Pricing is "unknown" by design until a verified, dated price source exists.
 - **Validation is structural only**: it is not evidence of runtime behaviour, latency, quality or cost.

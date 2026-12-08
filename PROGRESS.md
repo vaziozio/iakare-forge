@@ -12,8 +12,8 @@
 | Gates | ruff, ruff format, mypy (73 files), pytest **420 passed, 2 opt-in skipped** (coverage 95%; `consensus.py` 99%, `runtime/planner.py` 100%), schemas: `provenance.tailoredBy` / `adjustments` added (optional), `iakare validate`, eslint, Prettier check, tsc, vitest 18, vite build |
 
 Conclusion: consensus and the cache make the *answers* reproducible and the same request free; tailoring stays a
-judgment that varies between calls, so it is shown with its votes, recorded in provenance, and one checkbox away
-from the plain template.
+judgment that varies between calls, so it is shown with its votes, recorded in provenance, and off by default: the designs
+open as the plain templates and a checkbox applies the adjustments (owner's decision, BACKLOG M3-12).
 
 ## 2026-12-08 — M3 part 3b: planner adjustments
 

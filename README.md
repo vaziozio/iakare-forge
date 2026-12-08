@@ -18,12 +18,12 @@ The approach, in three layers:
 3. **Run** — a saved, immutable version executes with real providers: your documents are indexed, answers cite their
    sources and respect per-document access. What cannot run yet is listed, never faked.
 
-![From a plain-words description to a cited answer: Gemini, sampled three times, fills the wizard answers (each 3/3) and tailors the Robust design (2 settings, 2/3 each); the design is saved as v1, HR uploads the salary bands as private and the travel policy for everyone, a question asked as hr-team is answered with a citation, and the same question asked as another employee never retrieves the private document](docs/assets/wizard-planner.gif)
+![From a plain-words description to a cited answer: Gemini, sampled three times, fills the wizard answers (each 3/3) and, once its adjustments are ticked (they are off by default), tailors the Robust design (2 settings, 2/3 each); the design is saved as v1, HR uploads the salary bands as private and the travel policy for everyone, a question asked as hr-team is answered with a citation, and the same question asked as another employee never retrieves the private document](docs/assets/wizard-planner.gif)
 
 <sub>One flow, recorded on 2026-12-08 against the live Gemini API (`gemini-3.5-flash-lite`, `gemini-embedding-001`) with
 the two fictional sample documents from [`examples/docs`](examples/docs). Gemini is the planner, sampled three times and
 voted item by item ([ADR-0016](docs/adr/0016-planner-consensus-cache-limits.md)); the designs come from deterministic
-rules, and the model only fills the answers and proposes checked adjustments. The run part (save, index, answer,
+rules, and the model only fills the answers and proposes checked adjustments, applied only when you tick them. The run part (save, index, answer,
 access control) was recorded right after the wizard part, on the same tailored design.</sub>
 
 > **Status: pre-alpha.** Design, validation and versioning work; **M2 adds a first

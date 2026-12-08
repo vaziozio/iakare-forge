@@ -45,6 +45,9 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   `provenance.tailoredBy` / `provenance.adjustments`. `examples/planner-eval` measures accuracy and stability.
 
 ### Changed
+- Wizard: the planner's design adjustments are **off by default** (M3-12). The designs open as the plain
+  templates, which are the same on every run; ticking the checkbox applies the adjustments a majority of samples agreed
+  on. Decided from the live measurement in PROGRESS: answers 10/12 stable, tailored designs 5/12.
 - Keyword rules read priority comparisons: "quality matters more than cost" is *quality*, not *cost*.
 - PDFs whose text layer is nearly empty (under 200 characters per page on average, e.g. design exports made of images)
   are indexed with a visible **warning** on the document, and the page count now includes pages without text

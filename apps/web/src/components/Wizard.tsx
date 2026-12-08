@@ -114,7 +114,8 @@ export function Wizard(props: {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [interpretation, setInterpretation] = useState<Interpretation | null>(null);
-  const [tailor, setTailor] = useState(true);
+  // Off by default: the designs open as the plain templates, which are the same on every run (ADR-0015, M3-12).
+  const [tailor, setTailor] = useState(false);
   const plannerAdjustments = (r: Interpretation | null): Record<string, TemplateAdjustment> | undefined => {
     const found = (r?.proposal.suggestedTemplates ?? []).filter((t) => t.adjust);
     return found.length ? Object.fromEntries(found.map((t) => [t.template, t.adjust as TemplateAdjustment])) : undefined;
@@ -254,8 +255,8 @@ export function Wizard(props: {
                   }}
                 />
                 <span>
-                  Apply {interpretation?.planner?.model}'s adjustments to the designs (each one checked; untick to compare with the
-                  templates)
+                  Apply {interpretation?.planner?.model}'s adjustments to the designs (each one checked by the validator). Off by default:
+                  the plain templates are the same on every run.
                 </span>
               </label>
             )}

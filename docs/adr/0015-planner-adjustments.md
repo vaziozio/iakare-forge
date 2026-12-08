@@ -41,4 +41,8 @@ not an authority; output is structured JSON, checked by the harness, never execu
   that visible, and the rule-based template is one click away. Values are starting points, not measurements.
 - The model's output varies between runs: on the same description, live Gemini runs produced a different set of
   adjustments, sometimes none that differ from the template (the card then says so).
+- Because of that variability, adjustments are **opt-in** in the UI (decided 2026-12-08, BACKLOG M3-12): the designs
+  open as the plain templates, which are the same on every run, and a checkbox applies the voted adjustments
+  (ADR-0016). The API is unchanged: `recommendations` applies adjustments only when the client sends them. To be
+  revisited when per-concern planners (M3-10) are measured.
 - Adding components outside the five features, or editing edges, remains out of scope (canvas assistant, BACKLOG M3-9).
