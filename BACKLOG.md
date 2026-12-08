@@ -79,6 +79,12 @@ session memory, guardrails, wizard (Gemini default; OpenAI/Anthropic/custom sele
 by the harness; one repair attempt; deterministic template fallback), capacity/cost estimators with explicit unknowns.
 
 ## M4 — Telemetry, evaluation, compiler
+
+| ID | Item | Priority | Acceptance |
+|---|---|---|---|
+| M4-1 | Online and offline evaluation. **Offline:** run a versioned dataset against a saved stack revision, with deterministic metrics plus a judge subset, and record score provenance (dataset version, judge model, prompt version). **Online:** sample real requests at the design's `sampleRate`, deduplicate them, score them in the worker and attach the scores to the trace. Both feed the CI gate. | P0 | Spec 18 demo: a regression in the offline run is blocked by the gate; online scores are visible on the traces; no metric is reported that was not measured |
+| M4-2 | Wizard golden set. The planner suggests the golden-set size and cases from the description, and from the documents when M3-13 is done and consent is given: questions, expected answer or citation, and the ACL user, including negative and access-denied cases. A review screen shows every generated case, which the user can edit, add, delete or import (CSV, Excel, JSON). The AI-generated set can be exported (CSV, Excel, JSON) and is saved as a versioned dataset. | P1 | Generated cases are labelled as AI-generated until a person edits or approves them; imports are validated against the dataset schema, with errors per row; export and re-import round-trip without loss; the Excel library has a pinned version and a compatible licence; no private document is sent without consent |
+
 OTLP ingestion + normalization, Langfuse adapter, datasets (versioned), deterministic metrics, Ragas/DeepEval subset,
 policy engine + CI gate CLI (exit 0/1/2, JUnit), compiler → DeploymentPlan with plan hash, approvals bound to hash,
 local apply/verify. Demo of `docs/spec/18-acceptance-demo.md` end to end.
