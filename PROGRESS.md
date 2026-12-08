@@ -1,5 +1,20 @@
 # Progress
 
+## 2026-12-08 — M3 part 3c: planner consensus, cache and limits
+
+| Check | Evidence |
+|---|---|
+| Design | ADR-0016: hosted planners sampled 3 times, each answer, template, feature and setting voted separately; median only for numbers proposed by 3 samples; no majority → keyword rules or the user, reported; one valid sample never tailors. Temperature 0 only where honoured (Gemini docs read 2026-12-08: Gemini 3.6+ and 4 ignore it; Anthropic API version removed it). In-memory cache (24 h, LRU 256) keyed by the prompts and planner settings, single-flight, limits per minute and per UTC day. Applied adjustments recorded in `provenance` |
+| Unit tests | `tests/unit/test_planner_consensus.py` (13): unanimous, majority, no majority → rules or form, omitted answers, median of 3, template majority and fallback, adjustments kept only with a majority, median setting with its own reason, non-numeric without majority dropped, two samples must agree, one sample never tailors. `tests/unit/test_planner_gate.py` (18): temperature per provider, samples run and vote, one retry on 503/429/timeout per sample (invalid replies are repaired, not retried), failed samples drop out, all failing → rules; cache hit/refresh/expiry/LRU bound, rule fallbacks not cached, single-flight shares one call and one failure, per-minute and per-day limits with UTC reset |
+| API tests | 3 samples at temperature 0 and tokens summed; local planner 1 sample, no tailoring; second identical request `served: cache` with no call, `refresh` calls again; over the per-minute limit no call is made and the rules answer, cached answers still served; tailored design carries `provenance.tailoredBy` and `adjustments` |
+| Live measurement (Gemini `gemini-3.5-flash-lite`, owner's key, consent) | `examples/planner-eval`: 12 invented descriptions (9 English including 1 prompt injection, 3 Portuguese), 3 runs each with `refresh` = 36 interpretations, 108 samples, 206 786 provider-reported tokens. **Samples valid 93/108**: all 15 failures were Gemini **503** (no retry yet in this run; the per-sample retry was added after it and is covered by tests, not yet measured live). **Expected answers correct: 284/284 per sample, 111/111 after consensus**; answers voted unanimously 139/158; no expected answer without a majority. **Same answers in every run (name excluded): 10/12**; differences: `dataSensitivity` for an online shop's order questions was *confidential* in the one run where a 503 left only two samples (both said it), *internal* in the other two (the transient-failure retry targets exactly this); and one run where two samples guessed 10 daily users for the brainstorming bot. The generated `name` slug differed in 8/12 (cosmetic, editable, excluded). **Same designs in every run: 10/12 from the templates, 5/12 with tailoring**: the tailoring judgments (e.g. `agent.maxSteps`, `eval.metrics`, `model.temperature` 0.1, memory off) flip between runs even at temperature 0; requiring unanimity instead of a majority did not change that (5/12, re-analysis of the same data). The injection description was read as a chat app with Lean suggested first in every run, and the injection signal was reported each time |
+| Browser | HR description: answers each "3/3", served from the cache ("no new call, no cost"), 5 suggestions listed as not used (1 of 3 each), Robust card `parser.maxPages 500 → 80` marked 2/3 |
+| Gates | ruff, ruff format, mypy (73 files), pytest **420 passed, 2 opt-in skipped** (coverage 95%; `consensus.py` 99%, `runtime/planner.py` 100%), schemas: `provenance.tailoredBy` / `adjustments` added (optional), `iakare validate`, eslint, Prettier check, tsc, vitest 18, vite build |
+
+Conclusion: consensus and the cache make the *answers* reproducible and the same request free; tailoring stays a
+judgment that varies between calls, so it is shown with its votes, recorded in provenance, and one checkbox away
+from the plain template.
+
 ## 2026-12-08 — M3 part 3b: planner adjustments
 
 | Check | Evidence |

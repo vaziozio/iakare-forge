@@ -32,6 +32,12 @@ class Settings(BaseSettings):
     local_embed_max_tokens: int | None = 256  # all-minilm:22m context per `ollama show` (Ollama 0.40.21)
     # Demo MCP server (optional, apps/mcp-demo): fictional order data. Prefills support-agent designs from the wizard.
     demo_mcp_url: str | None = None  # e.g. http://127.0.0.1:8090/mcp
+    # Wizard planner (ADR-0016): samples voted per item; in-memory cache, single-flight and limits per installation.
+    planner_samples: int = 3  # hosted planners; the local model server uses 1 (slow on a laptop)
+    planner_cache_ttl_seconds: int = 86_400
+    planner_cache_entries: int = 256
+    planner_calls_per_minute: int = 10  # 0 = no limit
+    planner_daily_tokens: int = 300_000  # provider-reported input + output tokens per UTC day; 0 = no limit
 
 
 @lru_cache(maxsize=1)

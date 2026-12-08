@@ -12,7 +12,7 @@ from jsonschema import Draft202012Validator
 from pydantic import BaseModel, ConfigDict, Field
 
 from iakare_core.harness.validate import validate_stack
-from iakare_core.ir.models import Metadata, Provenance, StackSpec
+from iakare_core.ir.models import Metadata, Provenance, ProvenanceChange, StackSpec
 from iakare_core.registry.loader import Registry
 
 PLANNER_ID = "deterministic-rules@1"
@@ -535,6 +535,13 @@ def adjust_stack(
         report.reverted = "the adjusted design failed structural validation, so the template is shown unchanged"
         report.applied, report.features = [], []
         return plain, plain_notes, plain_external, report
+    if report.applied or report.features:  # recorded with the design, so a saved version says how it was made
+        assert stack.provenance is not None
+        stack.provenance.tailoredBy = by
+        stack.provenance.adjustments = [
+            ProvenanceChange(target=f"feature.{f['feature']}", before=getattr(base_features, f["feature"]), after=f["on"], why=f["why"])
+            for f in report.features
+        ] + [ProvenanceChange(target=f"{a['node']}.{a['key']}", before=a["before"], after=a["after"], why=a["why"]) for a in report.applied]
     return stack, notes, external, report
 
 

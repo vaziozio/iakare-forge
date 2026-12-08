@@ -13,6 +13,7 @@ from fastapi import Request
 from iakare_api.config import Settings
 from iakare_runtime.factory import SecretLookup, provider_for, toolkit_for
 from iakare_runtime.netguard import DEFAULT_ALLOWED_PORTS
+from iakare_runtime.planner import PlannerGate
 from iakare_runtime.providers.base import Provider
 from iakare_runtime.secrets import SecretBackendUnavailable, SecretCipher
 from iakare_runtime.tools.mcp_toolkit import McpToolkit
@@ -30,6 +31,7 @@ class RuntimeDeps:
     provider_factory: ProviderFactory
     index_factory: Callable[[], QdrantIndex]
     toolkit_factory: ToolkitFactory
+    planner_gate: PlannerGate = field(default_factory=PlannerGate, repr=False)
     _index: QdrantIndex | None = field(default=None, repr=False)
 
     @property
@@ -72,7 +74,13 @@ def build_runtime(settings: Settings) -> RuntimeDeps:
     def toolkits(qid: str, config: dict[str, Any], refs: dict[str, str], secrets: SecretLookup) -> McpToolkit:
         return toolkit_for(qid, config, refs, secrets, allow_private_endpoints=settings.allow_private_endpoints, allowed_ports=ports)
 
-    return RuntimeDeps(settings, cipher, error, providers, index, toolkits)
+    gate = PlannerGate(
+        ttl_s=settings.planner_cache_ttl_seconds,
+        max_entries=settings.planner_cache_entries,
+        calls_per_minute=settings.planner_calls_per_minute,
+        daily_tokens=settings.planner_daily_tokens,
+    )
+    return RuntimeDeps(settings, cipher, error, providers, index, toolkits, gate)
 
 
 def get_runtime(request: Request) -> RuntimeDeps:

@@ -300,6 +300,14 @@
     "Provenance": {
       "additionalProperties": false,
       "properties": {
+        "adjustments": {
+          "items": {
+            "$ref": "#/$defs/ProvenanceChange"
+          },
+          "maxItems": 40,
+          "title": "Adjustments",
+          "type": "array"
+        },
         "migratedFrom": {
           "anyOf": [
             {
@@ -335,9 +343,52 @@
           ],
           "default": null,
           "title": "Planner"
+        },
+        "tailoredBy": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tailoredby"
         }
       },
       "title": "Provenance",
+      "type": "object"
+    },
+    "ProvenanceChange": {
+      "additionalProperties": false,
+      "description": "One planner adjustment applied to the wizard's template (ADR-0015): what changed, from what, and why.",
+      "properties": {
+        "after": {
+          "default": null,
+          "title": "After"
+        },
+        "before": {
+          "default": null,
+          "title": "Before"
+        },
+        "target": {
+          "maxLength": 120,
+          "title": "Target",
+          "type": "string"
+        },
+        "why": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Why",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "title": "ProvenanceChange",
       "type": "object"
     },
     "PublicPort": {

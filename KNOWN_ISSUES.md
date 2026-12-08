@@ -30,9 +30,11 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
   wizard's answers (ADR-0014), and only when you choose one; small local models (e.g. qwen3:1.7b) often misread the
   description or break the JSON contract, which falls back to keyword rules. Requirement files cannot be uploaded to
   the wizard yet. The wizard does not estimate cost, latency or capacity.
-- **Planner adjustments vary between runs** (ADR-0015): the same description can yield different, or no, changes.
-  They stay within checked limits, but a value inside the allowed range can still be a poor choice; the diff shows
-  the reason for each, and the plain template is one checkbox away.
+- **Planner answers can vary between calls** (ADR-0015/0016). Three samples are voted item by item and only what a
+  majority agrees on is used; identical requests are served from the cache for 24 h. Agreement is not correctness:
+  samples can agree on a wrong answer (accuracy measured in PROGRESS). A value inside the allowed range can still be
+  a poor choice; the diff shows the reason and the vote, and the plain template is one checkbox away.
+- **Planner cache and limits are per API process, in memory**: lost on restart, not shared between replicas.
 - **Cost / capacity**: no estimates are shown. Pricing is "unknown" by design until a verified, dated price source exists.
 - **Validation is structural only**: it is not evidence of runtime behaviour, latency, quality or cost.
 - **MCP tools (ADR-0012).** Only tools that are allowlisted *and* declared read-only by the server run; there is no

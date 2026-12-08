@@ -2,7 +2,7 @@
 // The model only interprets: its JSON is validated on the server, and every answer stays editable in the next steps.
 // Nothing is sent to a hosted provider without the consent box (ADR-0014).
 import { useState } from "react";
-import { api, type Interpretation, type PlannerProvider, type WizardInput } from "../api/client";
+import { api, type ConsensusItem, type Interpretation, type PlannerProvider, type WizardInput } from "../api/client";
 
 const PLANNERS: { value: PlannerProvider | "rules"; title: string; hosted: boolean; needsModel?: boolean }[] = [
   { value: "gemini", title: "Gemini (default model)", hosted: true },
@@ -32,7 +32,7 @@ export function DescribePanel(props: { answers: WizardInput; onInterpreted: (res
   const spec = PLANNERS.find((p) => p.value === planner)!;
   const ready = text.trim().length > 0 && (!spec.hosted || consent) && (!spec.needsModel || modelId.trim().length > 0);
 
-  const run = async () => {
+  const run = async (refresh = false) => {
     setBusy(true);
     setError(null);
     try {
@@ -41,6 +41,7 @@ export function DescribePanel(props: { answers: WizardInput; onInterpreted: (res
         planner: planner === "rules" ? null : { provider: planner, modelId: modelId.trim() || null },
         consent: spec.hosted && consent,
         answers: props.answers,
+        refresh,
       });
       setResult(out);
       props.onInterpreted(out);
@@ -92,13 +93,29 @@ export function DescribePanel(props: { answers: WizardInput; onInterpreted: (res
         </label>
       )}
       {error && <p className="error small">{error}</p>}
-      {result && <InterpretationSummary r={result} />}
+      {result && <InterpretationSummary r={result} busy={busy} onRefresh={() => void run(true)} />}
     </section>
   );
 }
 
-function InterpretationSummary({ r }: { r: Interpretation }) {
+const show = (v: unknown) => (v === null || v === undefined ? "not set" : String(v).replaceAll("_", " "));
+
+/** "3/3", "2/3" or "median of 100, 300, 1000": how the samples voted on one item. */
+export function voteLabel(i: ConsensusItem): string {
+  if (i.status === "median")
+    return `median of ${i.proposals
+      .filter((p) => p !== null)
+      .map(show)
+      .join(", ")}`;
+  if (i.status === "single") return "1 sample";
+  return `${i.support}/${i.samples}`;
+}
+
+function InterpretationSummary({ r, busy, onRefresh }: { r: Interpretation; busy: boolean; onRefresh: () => void }) {
   const req = r.proposal.requirements;
+  const votes = Object.fromEntries((r.consensus?.fields ?? []).map((i) => [i.target, i]));
+  const unresolved = (r.consensus?.fields ?? []).filter((i) => i.status === "no_majority");
+  const dropped = [...(r.consensus?.templates ?? []), ...(r.consensus?.adjustments ?? [])].filter((i) => !i.kept);
   const fields = Object.entries(FIELD_LABEL).flatMap(([key, label]) => {
     const f = req[key as keyof typeof req];
     return f && typeof f === "object" ? [{ key, label, f }] : [];
@@ -108,8 +125,12 @@ function InterpretationSummary({ r }: { r: Interpretation }) {
       <p className="small">
         {r.source === "llm" ? (
           <>
-            Filled by <strong>{r.planner?.model}</strong> ({r.planner?.provider}){r.repairs > 0 && " after one repair"} in{" "}
-            {Math.round(r.latencyMs / 100) / 10} s. Review every answer in the next steps.
+            Filled by <strong>{r.planner?.model}</strong> ({r.planner?.provider}) from {r.sampling.valid} of {r.sampling.requested} sample
+            {r.sampling.requested === 1 ? "" : "s"}, voted answer by answer
+            {r.repairs > 0 && ` (${r.repairs} repaired)`}
+            {r.served === "cache" ? "" : `, in ${Math.round(r.latencyMs / 100) / 10} s`};{" "}
+            {r.sampling.temperature === 0 ? "temperature 0" : `temperature ${r.sampling.temperatureNote ?? "not sent"}`}. Review every
+            answer in the next steps.
           </>
         ) : (
           <>
@@ -118,6 +139,35 @@ function InterpretationSummary({ r }: { r: Interpretation }) {
           </>
         )}
       </p>
+      {r.served === "cache" && (
+        <p className="small notice-line">
+          Reused from an identical request earlier (no new call, no cost).{" "}
+          <button className="link" disabled={busy} onClick={onRefresh}>
+            Ask the planner again
+          </button>
+        </p>
+      )}
+      {r.sampling.failures.length > 0 && r.source === "llm" && (
+        <p className="warn-line small">
+          {r.sampling.failures.length} sample{r.sampling.failures.length === 1 ? "" : "s"} failed and did not vote:{" "}
+          {[...new Set(r.sampling.failures)].join("; ")}
+          {r.sampling.valid === 1 && ". With one sample left, the designs are not tailored."}
+        </p>
+      )}
+      {unresolved.length > 0 && (
+        <p className="warn-line small">
+          No agreement between the samples on{" "}
+          {unresolved
+            .map(
+              (i) =>
+                `${FIELD_LABEL[i.target] ?? i.target} (${i.proposals.map(show).join(" / ")}): ${
+                  i.resolvedBy === "rules" ? `"${show(i.value)}" from the keywords in your text` : "left to you"
+                }`,
+            )
+            .join("; ")}
+          . The description is ambiguous there: choose in the next steps.
+        </p>
+      )}
       {r.promptInjectionSignals.length > 0 && (
         <p className="warn-line small">
           The description contains text that looks like instructions to the model (
@@ -142,9 +192,32 @@ function InterpretationSummary({ r }: { r: Interpretation }) {
             <span className="muted">{label}</span> <strong>{String(f.value).replaceAll("_", " ")}</strong>{" "}
             <span className={`origin ${f.origin}`}>{f.origin}</span>{" "}
             <span className={`conf ${f.confidence}`}>{f.confidence} confidence</span>
+            {votes[key] && votes[key].status !== "no_majority" && (
+              <span className="votes" title="Samples that gave this answer">
+                {" "}
+                {voteLabel(votes[key])}
+              </span>
+            )}
           </li>
         ))}
       </ul>
+      {dropped.length > 0 && (
+        <details className="small">
+          <summary className="muted">
+            {dropped.length} suggestion{dropped.length === 1 ? "" : "s"} not used (not enough samples agreed)
+          </summary>
+          <ul className="diff">
+            {dropped.map((i) => (
+              <li key={i.target} className="refused">
+                <span className="sign">×</span> <code>{i.target.replace(":", " · ")}</code>{" "}
+                <span className="muted">
+                  proposed {i.proposals.map(show).join(" / ")} by {i.proposals.length} of {i.samples}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {r.proposal.missingInputs.length > 0 && (
         <p className="small">
           <span className="muted">Not in the description:</span> {r.proposal.missingInputs.join("; ")}

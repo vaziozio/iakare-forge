@@ -11,7 +11,7 @@ import {
   type TemplateAdjustment,
   type WizardInput,
 } from "../api/client";
-import { DescribePanel } from "./DescribePanel";
+import { DescribePanel, voteLabel } from "./DescribePanel";
 
 export const DEFAULT_INPUT: WizardInput = {
   name: "my-ai-app",
@@ -274,6 +274,11 @@ export function Wizard(props: {
                   onUse={() => void use(c)}
                   suggestion={interpretation?.proposal.suggestedTemplates.find((t) => t.template === c.id)}
                   suggestedBy={interpretation?.source === "llm" ? (interpretation.planner?.model ?? "planner") : "keyword rules"}
+                  votes={Object.fromEntries(
+                    (interpretation?.consensus?.adjustments ?? [])
+                      .filter((i) => i.target.startsWith(`${c.id}:`))
+                      .map((i) => [i.target.slice(c.id.length + 1), voteLabel(i)]),
+                  )}
                 />
               ))}
             </div>
@@ -311,8 +316,9 @@ function CandidateCard(props: {
   onUse: () => void;
   suggestion?: { template: string; why: string };
   suggestedBy?: string;
+  votes?: Record<string, string>;
 }) {
-  const { c, busy, onUse, suggestion, suggestedBy } = props;
+  const { c, busy, onUse, suggestion, suggestedBy, votes } = props;
   return (
     <article className={`candidate ${c.recommended ? "recommended" : ""}`}>
       {c.recommended && <div className="ribbon">Recommended for you</div>}
@@ -323,7 +329,7 @@ function CandidateCard(props: {
           Suggested by {suggestedBy}: {suggestion.why}
         </p>
       )}
-      {c.adjustments && <AdjustmentDiff a={c.adjustments} />}
+      {c.adjustments && <AdjustmentDiff a={c.adjustments} votes={votes ?? {}} />}
       <div className="facts">
         <span>{c.components.length} components</span>
         <span className="ok">✓ structurally valid</span>
@@ -391,7 +397,7 @@ const FEATURE_TEXT: Record<string, string> = {
 const show = (v: unknown) => (v === null || v === undefined ? "default" : Array.isArray(v) ? v.join(", ") : String(v));
 
 /** What the planner changed on this design, against the template; refused changes are listed with the reason. */
-function AdjustmentDiff({ a }: { a: AdjustmentReport }) {
+function AdjustmentDiff({ a, votes }: { a: AdjustmentReport; votes: Record<string, string> }) {
   const changes = a.features.length + a.applied.length;
   if (!changes && !a.rejected.length && !a.reverted)
     return <p className="muted small">{a.by}'s adjustments for this design already match the template: nothing changed.</p>;
@@ -407,12 +413,14 @@ function AdjustmentDiff({ a }: { a: AdjustmentReport }) {
           <li key={f.feature} className={f.on ? "add" : "remove"}>
             <span className="sign">{f.on ? "+" : "−"}</span> {FEATURE_TEXT[f.feature] ?? f.feature}
             {f.why && <span className="muted"> — {f.why}</span>}
+            {votes[`feature.${f.feature}`] && <span className="votes"> {votes[`feature.${f.feature}`]}</span>}
           </li>
         ))}
         {a.applied.map((s) => (
           <li key={`${s.node}.${s.key}`} className="change">
             <span className="sign">~</span> <code>{`${s.node}.${s.key}`}</code> {show(s.before)} → <strong>{show(s.after)}</strong>
             {s.why && <span className="muted"> — {s.why}</span>}
+            {votes[`${s.node}.${s.key}`] && <span className="votes"> {votes[`${s.node}.${s.key}`]}</span>}
           </li>
         ))}
         {a.rejected.map((r) => (

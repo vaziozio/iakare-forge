@@ -16,3 +16,4 @@
 | [0013](0013-deterministic-guardrails.md) | Deterministic guardrails on the request path (M3) |
 | [0014](0014-llm-assisted-wizard.md) | LLM-assisted wizard: the planner interprets, the rules compose (M3) |
 | [0015](0015-planner-adjustments.md) | Planner adjustments: tailor a template within checked limits, never author one (M3) |
+| [0016](0016-planner-consensus-cache-limits.md) | Planner consensus over samples, in-memory cache, single-flight and limits (M3) |

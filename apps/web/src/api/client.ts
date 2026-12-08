@@ -113,6 +113,31 @@ export interface Interpretation {
   dataSent: { to: PlannerProvider | null; egress: "none" | "local" | "external" };
   usage: { inputTokens: number | null; outputTokens: number | null; source: string };
   latencyMs: number;
+  /** Several samples are voted item by item (ADR-0016); temperature is sent only where the provider honours it. */
+  sampling: { requested: number; valid: number; failures: string[]; temperature: number | null; temperatureNote: string | null };
+  consensus: Consensus | null;
+  /** "cache": reused, no new call and no cost; "shared": joined an identical call in progress; "call"; "none": no model. */
+  served: "cache" | "shared" | "call" | "none";
+  limits: { callsLastMinute: number; tokensToday: number; callsPerMinute: number; dailyTokens: number };
+}
+
+export interface ConsensusItem {
+  target: string;
+  status: "unanimous" | "majority" | "median" | "single" | "no_majority" | "minority";
+  kept: boolean;
+  value?: unknown;
+  proposals: unknown[];
+  support: number;
+  samples: number;
+  resolvedBy: "planner" | "rules" | "template";
+}
+
+export interface Consensus {
+  requested: number;
+  samples: number;
+  fields: ConsensusItem[];
+  templates: ConsensusItem[];
+  adjustments: ConsensusItem[];
 }
 
 /** Planner adjustments to one template; the server applies only what is allowed and reports the rest. */
@@ -132,9 +157,17 @@ export interface AdjustmentReport {
 
 export interface InterpretRequest {
   description: string;
-  planner: { provider: PlannerProvider; modelId?: string | null; baseUrl?: string | null; credentialRef?: string | null } | null;
+  planner: {
+    provider: PlannerProvider;
+    modelId?: string | null;
+    baseUrl?: string | null;
+    credentialRef?: string | null;
+    samples?: number | null;
+  } | null;
   consent: boolean;
   answers?: WizardInput;
+  /** Ask the planner again instead of reusing the cached interpretation. */
+  refresh?: boolean;
 }
 
 export interface Candidate {

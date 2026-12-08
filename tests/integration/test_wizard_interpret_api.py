@@ -63,7 +63,9 @@ def test_gemini_by_default_with_its_documented_model_and_stored_key(wiz):
     assert body["planner"]["promptVersion"] == assist.PROMPT_VERSION
     assert body["dataSent"] == {"to": "gemini", "egress": "external"}
     assert state["calls"][0] == ("gemini", {}, {"api": "secret://app/gemini-api-key"})
-    assert body["answers"]["useCase"] == "support_agent" and body["usage"]["inputTokens"] == 100
+    assert body["answers"]["useCase"] == "support_agent" and body["usage"]["inputTokens"] == 300  # 3 samples
+    assert body["sampling"]["requested"] == 3 and body["sampling"]["valid"] == 3 and body["served"] == "call"
+    assert body["sampling"]["temperature"] == 0.0 and all(req.temperature == 0.0 for req in state["model"].requests)
     assert "gm-test-only" not in r.text
 
 
@@ -137,3 +139,72 @@ def test_answers_given_in_the_form_are_kept_where_not_interpreted(wiz):
     body = _post(client, planner={"provider": "local"}, answers=form).json()
     assert body["answers"]["modelProvider"] == "anthropic" and body["answers"]["evaluation"] is False
     assert body["answers"]["useCase"] == "support_agent"  # interpreted
+
+
+def test_local_planner_takes_one_sample_and_never_tailors(wiz):
+    client, state = wiz
+    body = _post(client, planner={"provider": "local"}).json()
+    assert body["sampling"]["requested"] == 1 and len(state["model"].requests) == 1
+    assert all("adjust" not in t for t in body["proposal"]["suggestedTemplates"])
+    assert {i["status"] for i in body["consensus"]["adjustments"]} == {"single"}
+
+
+def test_same_description_is_served_from_the_cache_without_a_new_call(wiz):
+    client, state = wiz
+    client.put("/api/v1/secrets", json={"ref": "secret://app/gemini-api-key", "value": "gm-test-only"})
+    first = _post(client, planner={"provider": "gemini"}, consent=True).json()
+    second = _post(client, planner={"provider": "gemini"}, consent=True).json()
+    assert first["served"] == "call" and second["served"] == "cache"
+    assert len(state["model"].requests) == 3  # 3 samples, once
+    assert second["proposal"] == first["proposal"]
+    again = _post(client, planner={"provider": "gemini"}, consent=True, refresh=True).json()
+    assert again["served"] == "call" and len(state["model"].requests) == 6
+    other = client.post(
+        "/api/v1/wizard/interpret", json={"description": DESCRIPTION + " More.", "planner": {"provider": "gemini"}, "consent": True}
+    ).json()
+    assert other["served"] == "call"
+
+
+def test_over_the_limit_no_call_is_made_and_the_rules_answer(db_url):
+    settings = Settings(
+        database_url=db_url, secrets_master_key=Fernet.generate_key().decode(), worker_enabled=False, planner_calls_per_minute=1
+    )
+    app = create_app(settings)
+    model = Script(json.dumps(valid()))
+    app.state.runtime.provider_factory = lambda *a: model
+    client = TestClient(app)
+    first = _post(client, planner={"provider": "openai-compatible", "baseUrl": "http://127.0.0.1:11434/v1", "modelId": "m"}, consent=True)
+    body = first.json()
+    assert body["source"] == "llm", body
+    second = _post(
+        client,
+        description="Another app.",
+        planner={"provider": "openai-compatible", "baseUrl": "http://127.0.0.1:11434/v1", "modelId": "m"},
+        consent=True,
+    ).json()
+    assert second["source"] == "rules" and "1 interpretations per minute" in second["fallbackReason"]
+    assert second["dataSent"]["egress"] == "none" and len(model.requests) == 3
+    # A cached answer is still served over the limit: it costs nothing.
+    assert (
+        _post(
+            client, planner={"provider": "openai-compatible", "baseUrl": "http://127.0.0.1:11434/v1", "modelId": "m"}, consent=True
+        ).json()["served"]
+        == "cache"
+    )
+    app.state.db.engine.dispose()
+
+
+def test_tailored_design_records_its_adjustments_in_provenance(wiz):
+    client, _ = wiz
+    body = {
+        "useCase": "docs_qa",
+        "evaluation": True,
+        "adjustments": {"robust": {"settings": [{"node": "parser", "key": "maxPages", "value": 80, "why": "long PDFs"}]}},
+        "adjustedBy": "gemini-test",
+    }
+    rec = client.post("/api/v1/wizard/recommendations", json=body).json()
+    by_id = {c["id"]: c for c in rec["candidates"]}
+    prov = by_id["robust"]["stack"]["provenance"]
+    assert prov["tailoredBy"] == "gemini-test"
+    assert prov["adjustments"] == [{"target": "parser.maxPages", "before": 500, "after": 80, "why": "long PDFs"}]
+    assert "tailoredBy" not in by_id["lean"]["stack"]["provenance"] or by_id["lean"]["stack"]["provenance"]["tailoredBy"] is None

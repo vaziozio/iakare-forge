@@ -81,7 +81,15 @@ export interface StackSpec extends Container {
   entrypoints: { id: string; node: string; port: string }[];
   policies: Policy[];
   runtime: Record<string, unknown>;
-  provenance: { origin: string; planner?: string | null; migratedFrom?: string | null; notes: string[] };
+  provenance: {
+    origin: string;
+    planner?: string | null;
+    migratedFrom?: string | null;
+    notes: string[];
+    /** Planner model whose adjustments were applied to the wizard template (ADR-0015). */
+    tailoredBy?: string | null;
+    adjustments?: { target: string; before?: unknown; after?: unknown; why: string }[];
+  };
 }
 
 export interface PortSpec {

@@ -249,7 +249,7 @@ def repair_prompt(errors: list[str]) -> str:
     return f"Your previous reply was not valid. Problems:\n{listed}\nReply again with only the corrected JSON object."
 
 
-_FIELDS = ("useCase", "dataSensitivity", "modelProvider", "priority", "evaluation", "expectedDailyUsers")
+FIELDS = ("useCase", "dataSensitivity", "modelProvider", "priority", "evaluation", "expectedDailyUsers")
 
 
 def _normalize(data: dict[str, Any]) -> None:
@@ -258,7 +258,7 @@ def _normalize(data: dict[str, Any]) -> None:
     req = data.get("requirements")
     if not isinstance(req, dict):
         return
-    for key in _FIELDS:
+    for key in FIELDS:
         if key in req and isinstance(req[key], (str, int, bool)):
             req[key] = {"value": req[key], "confidence": "low", "origin": "inferred"}
         elif key in req and req[key] is None:
@@ -297,7 +297,7 @@ def disagreements(planner: Proposal, rules: Proposal) -> list[dict[str, Any]]:
     """Answers where a keyword in the description points to a different value than the planner chose (spec 05:
     compare the planner against the deterministic baseline). Only keyword matches count, not the rules' defaults."""
     out = []
-    for key in _FIELDS:
+    for key in FIELDS:
         r = getattr(rules.requirements, key)
         p = getattr(planner.requirements, key)
         if r is None or r.origin != "stated":

@@ -36,6 +36,13 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   schema and the protection rules, refused ones are listed with the reason, and the design is reverted if it no
   longer validates. Cards show a "Tailored by <model>" diff (before → after, why); one checkbox compares with the
   plain templates. Prompt `wizard-interpret@2`.
+- Planner consensus, cache and limits (ADR-0016): hosted planners are sampled 3 times and every answer, template,
+  feature and setting is voted separately; without a majority nothing from the planner is used for that item (the
+  keyword rules or the user decide), and numeric values proposed by three samples take the median. Temperature 0
+  is sent only where the provider honours it. Interpretations are cached in memory for 24 h ("Ask the planner
+  again" skips it), identical requests in progress share one call, and calls per minute and tokens per day are
+  capped (`IAKARE_PLANNER_*`). The UI shows the votes. Applied adjustments are recorded in
+  `provenance.tailoredBy` / `provenance.adjustments`. `examples/planner-eval` measures accuracy and stability.
 
 ### Changed
 - Keyword rules read priority comparisons: "quality matters more than cost" is *quality*, not *cost*.

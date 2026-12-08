@@ -120,11 +120,22 @@ class Policy(_Strict):
     params: dict[str, Any] = Field(default_factory=dict)
 
 
+class ProvenanceChange(_Strict):
+    """One planner adjustment applied to the wizard's template (ADR-0015): what changed, from what, and why."""
+
+    target: str = Field(max_length=120)  # "feature.releaseGate" or "<node>.<key>"
+    before: Any = None
+    after: Any = None
+    why: str = Field(default="", max_length=300)
+
+
 class Provenance(_Strict):
     origin: str = "manual"
     planner: str | None = None
     migratedFrom: str | None = None
     notes: list[str] = Field(default_factory=list)
+    tailoredBy: str | None = Field(default=None, max_length=120)  # planner model whose adjustments were applied
+    adjustments: list[ProvenanceChange] = Field(default_factory=list, max_length=40)
 
 
 class StackSpec(_Strict):
