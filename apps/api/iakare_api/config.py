@@ -52,6 +52,8 @@ class Settings(BaseSettings):
     # the in-process queue of sampled runs waiting for the judge (a full queue drops and counts).
     eval_daily_judge_calls: int = 500
     online_eval_queue_size: int = 100
+    # SQLite only: how long a write waits for another writer before "database is locked" (seconds).
+    sqlite_busy_timeout_s: float = 30.0
 
 
 @lru_cache(maxsize=1)

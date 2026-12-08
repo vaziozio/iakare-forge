@@ -1,5 +1,19 @@
 # Progress
 
+## 2026-12-08 — M4 part 4: estimated cost and the online scorer fix (BACKLOG M4-1b)
+
+| Check | Evidence |
+|---|---|
+| Prices | Read on 2026-12-08 from the official pages: OpenAI `developers.openai.com/api/docs/pricing`, Gemini `aistudio.google.com/docs/pricing` (no date on the page), Anthropic `platform.claude.com/docs/en/about-claude/pricing` with IDs from its models overview. Standard paid tier, USD per 1M tokens, long-context tiers and the Gemini Flash price change on 2027-01-01 as validity windows. Models without an ID on the official page left out |
+| Design | ADR-0022: dated table in `iakare_core/pricing/prices.json`, per-call tier by that call's input tokens, stored at write time with the table version, all-or-nothing totals (`partialUsd` labelled apart), unpriced models say why; migration 0007 (`runs.cost_usd`, `runs.cost_note`, `eval_scores.cost_usd`) upgraded, downgraded and re-applied on a copy of the local database, then applied to it after a backup |
+| Scorer fix | Cause of the scores stuck in `queued` during the OpenAI evidence run: the scorer judged inside a SQLite write transaction and its commit hit the 5 s lock timeout while a request was writing. Now: judge outside any write, short store retried (0.5–4 s), busy timeout 30 s (`IAKARE_SQLITE_BUSY_TIMEOUT_S`), `failed` with `store_error` / `internal` instead of `queued` |
+| Tests | `tests/unit/test_pricing.py` (6): sources and dates, tiers, validity window, unknown model, all-or-nothing, offline report cost. `test_online_eval.py` (+4): run cost from the table, unpriced model says why, scores stored once a locked database frees, unexpected error fails the scores. `evalFormat.test.ts` (+1) |
+| Live (OpenAI, stack "manicure-ai (openai evidence)", `gpt-6-luna` as model and judge) | One FAQ request: 1096 in / 47 out tokens (provider-reported), cost ≈ $0.0001331 (= 1096 × 0.10 + 47 × 0.50 per 1M), the same on run detail; judge scores answer relevance ≈ $0.0000408 and faithfulness ≈ $0.00012, both stored (none left queued). Online summary: total not given because 13 earlier runs have no estimate, which led to `partialUsd` and a reason for unrecorded estimates |
+| Gates | ruff, ruff format, mypy (90 files), pytest 511 passed + 2 opt-in skipped, schemas with no drift, `iakare validate` (both examples), eslint, Prettier, tsc, vitest 31, vite build |
+
+Not included in the estimate: embeddings, tool servers, vector store, storage, compute, egress. Budgets
+(`maxCostUsd`, `maxDailyEvaluationCostUsd`) are not enforced yet.
+
 ## 2026-12-08 — M4 part 3: judged metrics and online evaluation (BACKLOG M4-1, part)
 
 | Check | Evidence |

@@ -25,7 +25,10 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
 - **Reindex re-embeds the stored chunks**; a changed chunk size/overlap only applies to documents uploaded afterwards
   (BACKLOG M2-F2). The previous collection is dropped right after the alias swap; a query in flight at that instant can
   fail once.
-- Usage numbers are **provider-reported** token counts; no cost is computed (no verified price source).
+- Usage numbers are **provider-reported** token counts. **Cost is an estimate** (ADR-0022) from a dated price table
+  kept in the repository: it goes stale when a provider changes prices until the table is updated; cached, batch and
+  regional prices are not applied; embeddings, tool servers and infrastructure are not included; models not in the
+  table (local, custom endpoints) have no cost. Runs and scores recorded before migration 0007 have no estimate.
 - **Wizard designs are rule-based** (ADR-0007). A planner model only interprets a free-text description into the
   wizard's answers (ADR-0014), and only when you choose one; small local models (e.g. qwen3:1.7b) often misread the
   description or break the JSON contract, which falls back to keyword rules. Requirement files cannot be uploaded to
@@ -35,7 +38,7 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
   samples can agree on a wrong answer (accuracy measured in PROGRESS). A value inside the allowed range can still be
   a poor choice; the diff shows the reason and the vote, and adjustments are off by default (a checkbox applies them).
 - **Planner cache and limits are per API process, in memory**: lost on restart, not shared between replicas.
-- **Cost / capacity**: no estimates are shown. Pricing is "unknown" by design until a verified, dated price source exists.
+- **Capacity**: no estimates are shown. The wizard does not estimate cost before a design runs.
 - **Validation is structural only**: it is not evidence of runtime behaviour, latency, quality or cost.
 - **MCP tools (ADR-0012, ADR-0017).** Read tools run when allowlisted and declared read-only by the server; write
   tools run only when also listed in `confirmTools` and confirmed by the user, one pending action at a time. Until
@@ -60,8 +63,8 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
   document ingestion. Each turn is a real provider request (cost); an evaluation of a slow model can hit the agent's
   run deadline, which counts as a provider error (`timeout`). Without a declared sandbox, confirmed writes are simulated
   and the model is told so, which can change what it says next.
-- **`maxCostUsd` on the agent is not enforced** (no verified price source); `maxTokens` bounds each model call, not the
-  whole run.
+- **`maxCostUsd` on the agent and `maxDailyEvaluationCostUsd` are not enforced** yet (prices exist since ADR-0022;
+  enforcement is a follow-up); `maxTokens` bounds each model call, not the whole run.
 
 - **Run traces (ADR-0019).** Built when a run ends: a run in progress is not visible in the trace backend, and a
   crash before the background flush loses those spans (the database row stays). The OTel GenAI conventions are
@@ -70,7 +73,7 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
 - **Judged and online evaluation (ADR-0021).** A judge's score is a model's opinion, not truth: no calibration set or
   human review sampling yet, and scores from different judges are not comparable. Online scoring runs in the API
   process (one queue per process, no sharing between replicas); scores waiting when the process stops are lost and
-  marked `interrupted`, because the content is never persisted. `cost` and label-based metrics (recall@k, MRR, NDCG,
+  marked `interrupted`, because the content is never persisted. Label-based metrics (recall@k, MRR, NDCG,
   exact match) are listed by the evaluator but not measured. The OTel GenAI conventions moved to the
   `semantic-conventions-genai` repository (status Development); `opentelemetry-semantic-conventions` 0.67b1 still
   ships the same names, marked deprecated there.

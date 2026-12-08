@@ -5,6 +5,13 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased] — M3: agents with tools
 
 ### Added
+- Estimated cost (ADR-0022, BACKLOG M4-1): a dated price table from the providers' official pages (OpenAI, Gemini,
+  Anthropic; version 2026-12-08, standard tier, long-context tiers, validity windows) and the estimate of each run's
+  model calls and each judge score, stored with the table version (migration 0007, `runs.cost_usd`, `runs.cost_note`,
+  `eval_scores.cost_usd`). Shown on the invoke response, run detail and list, the online summary (`runs.cost`,
+  `judgeCost`, with `partialUsd` when older items lack one), the offline summary and CLI, the Run panel and
+  *Evaluate*. Unpriced models have no cost and say why; embeddings, tool servers and infrastructure are not included.
+
 - Judged metrics and online evaluation (ADR-0021, BACKLOG M4-1): the design's `evaluator.bundle` node now runs
   (experimental), with a judge model on its judge port. Metrics `faithfulness@1` (supported claims / claims, against
   the passages and tool results the model was given), `answer_relevance@1` and `task_success@1` (a turn's `rubric`,
@@ -113,6 +120,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   nothing.
 
 ### Fixed
+- Online scores stuck in `queued` with "database is locked" on SQLite: the scorer judged inside a write transaction
+  while a request held the database. The judge now runs outside any write, the store is short and retried
+  (`IAKARE_SQLITE_BUSY_TIMEOUT_S`, default 30 s), and a score that still cannot be stored, or an unexpected error, is
+  marked `failed` with a reason instead of staying queued.
 - Gemini calls late in a run failed with 400 `INVALID_ARGUMENT`: the SDK sent the run's remaining time as
   `X-Server-Timeout`, and the API rejects a deadline under 10 s ("Minimum allowed deadline is 10s", found with the new
   provider error details). The server deadline is now at least 10 s; the local timeout still ends the call in time.

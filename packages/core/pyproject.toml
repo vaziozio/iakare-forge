@@ -21,4 +21,4 @@ iakare = "iakare_core.cli:main"
 include = ["iakare_core*"]
 
 [tool.setuptools.package-data]
-iakare_core = ["registry/manifests/*.json", "registry/templates/*.json", "py.typed"]
+iakare_core = ["registry/manifests/*.json", "registry/templates/*.json", "pricing/prices.json", "py.typed"]

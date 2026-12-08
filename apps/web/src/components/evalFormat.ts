@@ -1,5 +1,5 @@
 // Pure helpers of the Evaluate panel (ADR-0018): same target and policy syntax as the `iakare eval` CLI.
-import type { EvalPolicy, EvalTargetIn, JudgedSummary, Rate, RunScore } from "../api/client";
+import type { CostEstimate, CostSum, EvalCost, EvalPolicy, EvalTargetIn, JudgedSummary, Rate, RunScore } from "../api/client";
 
 const METRICS = new Set([
   "passRate",
@@ -34,6 +34,39 @@ export function judgedText(j: JudgedSummary | null | undefined): string {
   const value = j.value === null ? "not measured" : String(j.value);
   return `${value} over ${j.scored} scored${rest ? ` (${rest})` : ""}`;
 }
+/** Dollars with enough digits for fractions of a cent: "$0.000123". */
+export function usdText(v: number | null | undefined): string {
+  if (v === null || v === undefined) return "unknown";
+  if (v === 0) return "$0";
+  return v >= 0.01 ? `$${v.toFixed(4)}` : `$${v.toPrecision(3)}`;
+}
+
+/** One run's estimated cost (ADR-0022): "≈ $2.04e-5 estimated (prices 2026-12-08)", or why there is none. */
+export function costText(c: CostEstimate | null | undefined): string {
+  if (!c) return "";
+  if (c.usd === null) return `cost not estimated (${c.reason ?? "no price"})`;
+  return `≈ ${usdText(c.usd)} estimated (prices ${c.prices})`;
+}
+
+/** A total over runs or judge calls, only when all have an estimate. */
+export function costSumText(c: CostSum | null | undefined): string {
+  if (!c) return "";
+  if (c.usd === null) {
+    const missing = `not estimated for ${c.withoutEstimate} (${c.reason ?? "no price"})`;
+    return c.withEstimate ? `≈ ${usdText(c.partialUsd)} for ${c.withEstimate}; ${missing}` : `cost ${missing}`;
+  }
+  return `≈ ${usdText(c.usd)}${c.prices.length ? ` (prices ${c.prices.join(", ")})` : ""}`;
+}
+
+/** An evaluation target's cost: total, with model and judge apart, or why there is no total. */
+export function evalCostText(c: EvalCost | null | undefined): string {
+  if (!c) return "not recorded";
+  const parts = `model ${usdText(c.modelUsd)}, judge ${usdText(c.judgeUsd)}`;
+  if (c.usd === null) return `not estimated (${parts}; ${c.reason ?? "no price"})`;
+  const prices = c.prices.length ? `; prices ${c.prices.join(", ")}` : "";
+  return `≈ ${usdText(c.usd)} (${parts}${c.perCaseUsd !== null ? `, ${usdText(c.perCaseUsd)} per case` : ""}${prices})`;
+}
+
 const POLICY = /^(\w+)\s*(>=|<=|==|>|<)\s*(-?[0-9.]+)(?:@(\d+))?$/;
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };

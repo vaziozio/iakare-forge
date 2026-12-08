@@ -16,12 +16,13 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from iakare_api.models import EvalScore, Run, Stack, utcnow
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_api.runtime.secret_store import make_lookup
+from iakare_core import pricing
 from iakare_core.evaluation import judge
 from iakare_runtime import judging
 from iakare_runtime.errors import RuntimeFailure
@@ -88,8 +89,20 @@ def score_out(row: EvalScore) -> dict[str, Any]:
         "inputTokens": row.input_tokens,
         "outputTokens": row.output_tokens,
         "latencyMs": row.latency_ms,
+        "costUsd": row.cost_usd,  # judge calls, estimated from the dated price table (ADR-0022)
         "scoredAt": row.scored_at.isoformat() if row.scored_at else None,
     }
+
+
+def judge_cost(component: str | None, model: str | None, judged: judging.Judged) -> pricing.Estimate:
+    """Estimated cost of the judge calls behind one score; no call made costs nothing."""
+    if judged.calls == 0:
+        return pricing.Estimate(0.0, pricing.table().version, 0)
+    try:
+        kind: str | None = model_kind(component or "")
+    except RuntimeFailure:
+        kind = None
+    return pricing.call_cost(kind, model, judged.input_tokens, judged.output_tokens)
 
 
 def apply(row: EvalScore, judged: judging.Judged) -> None:
@@ -97,6 +110,7 @@ def apply(row: EvalScore, judged: judging.Judged) -> None:
     row.status, row.score, row.label, row.reason = o.status, o.score, o.label, o.reason
     row.judge_calls, row.input_tokens, row.output_tokens = judged.calls, judged.input_tokens, judged.output_tokens
     row.latency_ms, row.scored_at = judged.latency_ms, utcnow()
+    row.cost_usd = judge_cost(row.judge_component, row.judge_model, judged).usd
 
 
 def scores_of(session: Session, run_id: str) -> list[dict[str, Any]]:
@@ -141,6 +155,7 @@ class OnlineScorer:
         self.queue: asyncio.Queue[_Item] = asyncio.Queue(maxsize=max(1, deps.settings.online_eval_queue_size))
         self.dropped = 0
         self.processed = 0
+        self.retry_delays_s: tuple[float, ...] = (0.5, 1.0, 2.0, 4.0)  # storing a score while the database is busy
         self._task: asyncio.Task[None] | None = None
 
     def start(self) -> None:
@@ -231,30 +246,71 @@ class OnlineScorer:
                 await self._score(item)
             except Exception:
                 log.exception("online scoring failed run=%s", item.run_id)
+                self._fail(item, "internal")
             finally:
                 self.processed += 1
                 self.queue.task_done()
 
     async def _score(self, item: _Item) -> None:
         with self.session_factory() as s:
-            rows = {
-                r.metric: r
+            queued = {
+                r.metric
                 for r in s.scalars(
                     select(EvalScore).where(EvalScore.run_id == item.run_id, EvalScore.source == "online", EvalScore.status == "queued")
                 )
             }
-            todo = [m for m in item.metrics if m in rows]
+            todo = [m for m in item.metrics if m in queued]
             if not todo:
                 return
-            for judged in await judge_all(s, self.deps, item.tenant_id, item.judge_node, todo, item.data):
-                apply(rows[judged.outcome.metric], judged)
-            s.commit()
-            self._export(item.run_id, list(rows.values()))
+            # The session only reads (the judge's credential); nothing is written while the judge answers.
+            outcomes = await judge_all(s, self.deps, item.tenant_id, item.judge_node, todo, item.data)
+            s.rollback()
+        # A short transaction of its own, retried while another writer (a request, SQLite) holds the database.
+        for attempt, delay in enumerate((*self.retry_delays_s, None)):
+            try:
+                rows = self._store(item.run_id, outcomes)
+            except OperationalError:
+                if delay is None:
+                    log.exception("online scores not stored run=%s", item.run_id)
+                    self._fail(item, "store_error")
+                    return
+                log.warning("online scores: database busy run=%s attempt=%d", item.run_id, attempt + 1)
+                await asyncio.sleep(delay)
+                continue
+            self._export(item.run_id, rows)
             log.info(
                 "online scores run=%s %s",
                 item.run_id,
-                " ".join(f"{r.metric}={r.status}:{r.score if r.score is not None else r.reason}" for r in rows.values()),
+                " ".join(f"{r.metric}={r.status}:{r.score if r.score is not None else r.reason}" for r in rows),
             )
+            return
+
+    def _store(self, run_id: str, outcomes: list[judging.Judged]) -> list[EvalScore]:
+        with self.session_factory() as s:
+            rows = {
+                r.metric: r
+                for r in s.scalars(
+                    select(EvalScore).where(EvalScore.run_id == run_id, EvalScore.source == "online", EvalScore.status == "queued")
+                )
+            }
+            for judged in outcomes:
+                if judged.outcome.metric in rows:
+                    apply(rows[judged.outcome.metric], judged)
+            s.commit()
+            return list(rows.values())
+
+    def _fail(self, item: _Item, reason: str) -> None:
+        """A score that could not be completed is failed, never left queued (best effort: a restart also recovers)."""
+        try:
+            with self.session_factory() as s:
+                s.execute(
+                    update(EvalScore)
+                    .where(EvalScore.run_id == item.run_id, EvalScore.source == "online", EvalScore.status == "queued")
+                    .values(status="failed", reason=reason, scored_at=utcnow())
+                )
+                s.commit()
+        except Exception:
+            log.exception("online scores left queued run=%s (a restart marks them interrupted)", item.run_id)
 
     def _export(self, run_id: str, rows: list[EvalScore]) -> None:
         if self.deps.traces is not None:
@@ -315,6 +371,33 @@ def online_summary(session: Session, stack: Stack, revision: int | None, days: i
                 "output": sum(r.output_tokens or 0 for r in runs),
                 "runsWithoutUsage": sum(1 for r in runs if r.status == "succeeded" and r.input_tokens is None),
             },
+            "cost": _cost_sum([r.cost_usd for r in runs], [r.cost_note for r in runs]),
         },
         "judged": metrics,
+        "judgeCost": _cost_sum([s.cost_usd for s in scores if s.status != "queued"], None),
+    }
+
+
+_NOT_RECORDED = "no estimate recorded: written before cost estimates (migration 0007) or the model has no price"
+
+
+def _cost_sum(values: list[float | None], notes: list[str | None] | None) -> dict[str, Any]:
+    """Estimated total (ADR-0022), given only when every item has an estimate.
+
+    ``partialUsd`` sums the items that do have one, so a stack with older runs still
+    shows what its recent traffic cost; it is never presented as the total.
+    """
+    notes = notes if notes is not None else [None] * len(values)
+    missing = [n for v, n in zip(values, notes, strict=True) if v is None]
+    priced = [v for v in values if v is not None]
+    total = None if missing or not values else round(sum(priced), 10)
+    return {
+        "usd": 0.0 if not values else total,
+        "meanUsd": round(total / len(values), 10) if total is not None and values else None,
+        "partialUsd": round(sum(priced), 10),
+        "withEstimate": len(priced),
+        "withoutEstimate": len(missing),
+        "reason": next((n for n in missing if n), _NOT_RECORDED if missing else None),
+        "prices": sorted({n for v, n in zip(values, notes, strict=True) if v is not None and n}),
+        "estimated": True,
     }

@@ -151,8 +151,27 @@ that saved version, after the answer is sent: the run is never slowed, changed o
   GenAI event `gen_ai.evaluation.result`.
 - Online and offline figures are different populations and are shown apart.
 
-Not measured, and said so in the status: `cost` (no price source), and `recall_at_k`, `mrr`, `ndcg_at_k`,
-`exact_match` (they need a labelled dataset).
+Not measured, and said so in the status: `recall_at_k`, `mrr`, `ndcg_at_k`, `exact_match` (they need a labelled
+dataset), and `cost` when the design's model is not in the price table.
+
+## Estimated cost
+
+Cost is an **estimate** (ADR-0022), computed from provider-reported tokens and the dated price table in
+`packages/core/iakare_core/pricing/prices.json` (official pages, version `2026-12-08`, USD per 1M tokens, standard
+paid tier). It is stored when the run or score is written, with the table version, so a later price change does not
+rewrite history.
+
+- Per model call: the call's input tokens choose the tier (long-context prices above the provider's threshold);
+  cached-input, batch, flex, priority and regional prices are not applied.
+- A model without a price (local models, a custom endpoint, a model added after the table) has no cost and says why;
+  nothing is guessed. A total is given only when every part has an estimate; otherwise `partialUsd` sums the parts
+  that have one and `withoutEstimate` counts the rest.
+- Not included: embeddings, tool (MCP) servers, the vector store, storage, compute and egress.
+- Where it shows: `cost` on the invoke response and run detail, `costUsd` on runs and scores, `runs.cost` and
+  `judgeCost` in `GET /api/v1/stacks/{id}/eval/online`, `cost` per target in the offline summary (model and judge
+  apart, per case), the CLI line `cost (estimated)`, the Run panel and *Evaluate*.
+- Keep the table current: each entry has its `source` and `verifiedOn`; update the file and its version when a
+  provider changes prices.
 
 ## Cost and limits
 

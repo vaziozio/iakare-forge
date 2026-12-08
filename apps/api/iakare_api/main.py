@@ -61,7 +61,7 @@ def create_app(settings: Settings | None = None, registry: Registry | None = Non
         lifespan=lifespan,
     )
     app.state.settings = settings
-    app.state.db = Database(settings.database_url)
+    app.state.db = Database(settings.database_url, settings.sqlite_busy_timeout_s)
     app.state.registry = registry or load_builtin_registry()
     app.state.runtime = build_runtime(settings)
 

@@ -286,6 +286,8 @@ export interface InvokeResult {
   noEvidence: boolean;
   model: string;
   usage: { inputTokens: number | null; outputTokens: number | null; source: string };
+  /** Estimated from the dated price table (ADR-0022); usd is null with the reason when the model has no price. */
+  cost?: CostEstimate;
   latencyMs: number;
   spans: Span[];
   principal: string;
@@ -432,6 +434,41 @@ export interface EvaluationStatus {
   dailyJudgeCalls: number;
 }
 
+/** Estimated cost (ADR-0022): never a guessed price; `prices` is the price table date. */
+export interface CostEstimate {
+  usd: number | null;
+  estimated: true;
+  prices: string | null;
+  reason: string | null;
+  notIncluded: string[];
+}
+
+/** A total over many runs or calls: given only when every one has an estimate. */
+export interface CostSum {
+  usd: number | null;
+  meanUsd: number | null;
+  /** Sum over the items that have an estimate; never the total when some lack one. */
+  partialUsd: number;
+  withEstimate: number;
+  withoutEstimate: number;
+  reason: string | null;
+  prices: string[];
+  estimated: true;
+}
+
+/** Evaluation target cost: model calls of its turns and judge calls apart. */
+export interface EvalCost {
+  usd: number | null;
+  modelUsd: number | null;
+  judgeUsd: number | null;
+  perCaseUsd: number | null;
+  turnsWithoutEstimate: number;
+  judgeScoresWithoutEstimate: number;
+  reason: string | null;
+  prices: string[];
+  estimated: true;
+}
+
 /** A judged score of a run (ADR-0021): score, label, status and provenance; never content. */
 export interface RunScore {
   metric: string;
@@ -446,6 +483,7 @@ export interface RunScore {
   promptVersion: string;
   inclusionProbability: number | null;
   evalRunId: string | null;
+  costUsd?: number | null;
 }
 
 export interface RunDetail {
@@ -456,6 +494,7 @@ export interface RunDetail {
   spans: Span[];
   source: "request" | "eval";
   scores: RunScore[];
+  cost?: CostEstimate;
 }
 
 export interface OnlineJudged {
@@ -481,8 +520,10 @@ export interface OnlineSummary {
     errorRate: Rate;
     latencyMs: { p50: number | null; p95: number | null; runs: number };
     tokens: { input: number; output: number; runsWithoutUsage: number };
+    cost?: CostSum;
   };
   judged: Record<string, OnlineJudged>;
+  judgeCost?: CostSum;
 }
 
 /** Offline agent evaluation (ADR-0018). Reports hold outcomes, run ids, latency and tokens: never answers or arguments. */
@@ -551,6 +592,7 @@ export interface EvalSummary {
   flakyCases: string[];
   latencyMs: { p50: number | null; p95: number | null; turns: number };
   tokens: { input: number; output: number; turnsWithoutUsage: number };
+  cost?: EvalCost;
   perCase: Record<string, { passed: number; runs: number }>;
   faithfulness?: JudgedSummary | null;
   answerRelevance?: JudgedSummary | null;

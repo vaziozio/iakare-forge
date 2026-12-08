@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from iakare_api.errors import ProblemError
-from iakare_api.models import EvalDataset, EvalResult, EvalRun, EvalScore, Stack, utcnow
+from iakare_api.models import EvalDataset, EvalResult, EvalRun, EvalScore, Run, Stack, utcnow
 from iakare_api.runtime import scoring, serving, sessions
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_api.runtime.secret_store import make_lookup
@@ -298,7 +298,15 @@ async def run_case(
     try:
         for i, turn in enumerate(case.turns, start=1):
             decision = Decision(turn.decision == "confirm") if turn.decision else None
-            record: dict[str, Any] = {"turn": i, "runId": None, "latencyMs": None, "inputTokens": None, "outputTokens": None}
+            record: dict[str, Any] = {
+                "turn": i,
+                "runId": None,
+                "latencyMs": None,
+                "inputTokens": None,
+                "outputTokens": None,
+                "costUsd": None,
+                "costNote": None,
+            }
             try:
                 run_row, result = await serving.run(
                     session,
@@ -318,7 +326,10 @@ async def run_case(
                 )
             except ProblemError as exc:
                 error = str(exc.extra.get("code") or f"http_{exc.status}")
+                failed = session.get(Run, exc.extra["runId"]) if exc.extra.get("runId") else None
                 record |= {"runId": exc.extra.get("runId"), "errorCode": error, "assertions": []}
+                if failed is not None:  # a failed run may still have called the model (ADR-0022)
+                    record |= {"costUsd": failed.cost_usd, "costNote": failed.cost_note}
                 turns.append(record)
                 break
             except Exception:
@@ -344,6 +355,8 @@ async def run_case(
                 "latencyMs": run_row.latency_ms,
                 "inputTokens": result.input_tokens,
                 "outputTokens": result.output_tokens,
+                "costUsd": run_row.cost_usd,
+                "costNote": run_row.cost_note,
                 "errorCode": None,
                 "stopReason": result.stop_reason,
                 "tools": [{"tool": c.tool, "status": c.status} for c in obs.calls],
@@ -401,7 +414,10 @@ async def _judge_turn(
     session.commit()
     if deps.traces is not None:
         deps.traces.export_scores(run_row.id, [scoring.score_out(r) for r in rows])
-    return [j.outcome.as_dict() | {"judgeCalls": j.calls, "inputTokens": j.input_tokens, "outputTokens": j.output_tokens} for j in outcomes]
+    return [
+        j.outcome.as_dict() | {"judgeCalls": j.calls, "inputTokens": j.input_tokens, "outputTokens": j.output_tokens, "costUsd": r.cost_usd}
+        for j, r in zip(outcomes, rows, strict=True)
+    ]
 
 
 def _judge_node(session: Session, registry: Registry, ref: dict[str, Any] | None) -> PlanNode | None:

@@ -18,7 +18,7 @@ import {
 import { editorStore } from "../store";
 import { parsePairs } from "./SchemaForm";
 import { answerSegments } from "./answerText";
-import { scoreText } from "./evalFormat";
+import { costText, scoreText } from "./evalFormat";
 
 const PRINCIPAL_KEY = "iakare.principal";
 
@@ -616,6 +616,7 @@ function Ask({
             v{result.revision} · {result.model} · {Math.round(result.latencyMs)} ms
             {result.usage.inputTokens != null &&
               ` · ${result.usage.inputTokens} in / ${result.usage.outputTokens ?? "?"} out tokens (provider-reported)`}
+            {result.cost && ` · ${costText(result.cost)}`}
           </p>
           <Trace spans={result.spans} />
           {evaluation?.online && <Scores key={result.runId} stackId={stackId} runId={result.runId} rate={evaluation.sampleRate} />}

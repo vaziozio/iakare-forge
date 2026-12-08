@@ -256,3 +256,88 @@ def test_a_run_that_needs_a_judge_without_one_is_refused(online):
     r = client.post(f"/api/v1/stacks/{sid}/eval/runs", json={"datasetId": ds["id"], "targets": [{}]})
     assert r.status_code == 422 and "judge" in r.json()["detail"]
     assert client.get(f"/api/v1/stacks/{sid}/runtime/status").json()["serving"]["evaluation"] is None
+
+
+def priced_design() -> dict[str, Any]:
+    """The evaluated design with its answering model set to a model in the price table (ADR-0022)."""
+    doc = evaluated_design()
+    for node in doc["nodes"]:
+        if node["componentRef"].startswith("model.") and node["id"] != "judge":
+            node["config"]["modelId"] = "gemini-3.5-flash-lite"
+    return doc
+
+
+def test_run_cost_is_estimated_from_the_dated_price_table(online):
+    client, _, sid, _, _ = online(priced_design())
+    status = client.get(f"/api/v1/stacks/{sid}/runtime/status").json()["serving"]["evaluation"]
+    assert "cost" in status["everyRun"] and "cost" not in status["notMeasured"]
+
+    body = ask(client, sid)
+    expected = (2 * 9 * 0.30 + 2 * 3 * 2.50) / 1_000_000  # two model calls, 9 in / 3 out tokens each
+    assert body["cost"]["usd"] == pytest.approx(expected) and body["cost"]["prices"] == "2026-12-08"
+    assert body["cost"]["estimated"] is True and "embeddings" in body["cost"]["notIncluded"]
+    assert client.get(f"/api/v1/stacks/{sid}/runs/{body['runId']}").json()["cost"]["usd"] == pytest.approx(expected)
+    listed = client.get(f"/api/v1/stacks/{sid}/runs").json()["items"][0]
+    assert listed["costUsd"] == pytest.approx(expected) and listed["costNote"] == "2026-12-08"
+
+    scores = wait_scores(client, sid, body["runId"])
+    assert {s["costUsd"] for s in scores} == {None}  # the TEST-ONLY judge model has no price
+    summary = client.get(f"/api/v1/stacks/{sid}/eval/online").json()
+    assert summary["runs"]["cost"]["usd"] == pytest.approx(expected) and summary["runs"]["cost"]["withoutEstimate"] == 0
+    assert summary["judgeCost"]["usd"] is None and summary["judgeCost"]["withoutEstimate"] == 2
+    assert summary["judgeCost"]["partialUsd"] == 0.0 and summary["judgeCost"]["reason"]
+
+
+def test_a_model_outside_the_price_table_has_no_cost_and_says_why(online):
+    client, _, sid, _, _ = online()
+    status = client.get(f"/api/v1/stacks/{sid}/runtime/status").json()["serving"]["evaluation"]
+    assert status["notMeasured"]["cost"].startswith("no price for gemini/")
+    body = ask(client, sid)
+    assert body["cost"]["usd"] is None and body["cost"]["reason"].startswith("no price for gemini/")
+
+
+def _sqlite_path(app: Any) -> str:
+    url = app.state.db.engine.url
+    if url.get_backend_name() != "sqlite":
+        pytest.skip("SQLite locking only")
+    return str(url.database)
+
+
+def test_scores_are_stored_once_a_busy_database_frees(online, caplog):
+    """A request holds SQLite's write lock while the model answers; the scorer waits and retries, it never gives up
+    on the first 'database is locked' (seen live on 2026-12-08: scores stuck as queued)."""
+    import sqlite3
+    import threading
+
+    client, state, sid, _, app = online(sqlite_busy_timeout_s=0.05)
+    path = _sqlite_path(app)
+    app.state.runtime.online.retry_delays_s = (0.2, 0.4, 0.8, 1.6)
+    holder = sqlite3.connect(path, timeout=5, check_same_thread=False)
+    judge = state["judge"]
+    original = judge.generate
+
+    async def locking_generate(request: ChatRequest) -> Completion:
+        if not judge.requests:  # first judge call: another writer takes the database for a while
+            holder.execute("BEGIN IMMEDIATE")
+            threading.Timer(0.5, holder.commit).start()
+        return await original(request)
+
+    judge.generate = locking_generate
+    body = ask(client, sid)
+    scores = wait_scores(client, sid, body["runId"], timeout_s=15)
+    holder.close()
+    assert {s["status"] for s in scores} == {"evaluated"}
+    assert any("database busy" in r.getMessage() for r in caplog.records)  # the first write really hit the lock
+
+
+def test_an_unexpected_error_fails_the_scores_instead_of_leaving_them_queued(online, monkeypatch):
+    from iakare_api.runtime import scoring
+
+    async def broken(*_: Any, **__: Any) -> Any:
+        raise ValueError("boom")
+
+    client, _, sid, _, _ = online()
+    monkeypatch.setattr(scoring, "judge_all", broken)
+    body = ask(client, sid)
+    scores = wait_scores(client, sid, body["runId"])
+    assert {(s["status"], s["reason"]) for s in scores} == {("failed", "internal")}

@@ -16,6 +16,7 @@ from iakare_api.models import Document, Run, Stack, StackRevision
 from iakare_api.runtime import knowledge, sessions, telemetry
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_api.runtime.secret_store import make_lookup, stored_refs
+from iakare_core import pricing
 from iakare_core.composition.flatten import flatten
 from iakare_core.ir.models import StackSpec
 from iakare_core.plugins.contracts import ErrorCode
@@ -273,6 +274,7 @@ async def run(
         run_row.model = str(plan.model.config.get("modelId"))
         run_row.latency_ms = round((time.perf_counter() - started) * 1000, 1)
         run_row.spans = [asdict(s) for s in tracer.spans]
+        _cost(run_row, plan)
         session.rollback()
         session.add(run_row)
         session.commit()
@@ -296,6 +298,7 @@ async def run(
     run_row.input_tokens, run_row.output_tokens = result.input_tokens, result.output_tokens
     run_row.citations, run_row.no_evidence = len(result.citations), result.no_evidence
     run_row.spans = [asdict(s) for s in result.spans]
+    _cost(run_row, plan)
     session.add(run_row)
     session.commit()
     _trace(deps, run_row, plan, started_ns)
@@ -306,6 +309,20 @@ async def run(
             session.rollback()
             log.exception("online evaluation offer failed run=%s", run_row.id)
     return run_row, result
+
+
+def _cost(run_row: Run, plan: ServingPlan) -> None:
+    """Estimated cost of the run's model calls from the dated price table (ADR-0022), kept with its version."""
+    try:
+        kind: str | None = model_kind(plan.model.component)
+    except RuntimeFailure:
+        kind = None
+    estimate = pricing.run_cost(kind, list(run_row.spans))
+    run_row.cost_usd, run_row.cost_note = estimate.usd, estimate.note[:160]
+
+
+def cost_out(run_row: Run) -> dict[str, Any]:
+    return pricing.Estimate(run_row.cost_usd, run_row.cost_note or "not estimated").out()
 
 
 def _trace(deps: RuntimeDeps, run_row: Run, plan: ServingPlan, started_ns: int) -> None:

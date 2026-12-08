@@ -18,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from iakare_core import pricing
 from iakare_core.composition.flatten import FlatGraph, FlatNode, flatten
 from iakare_core.evaluation import judge as judging
 from iakare_core.ir.models import EdgeKind, StackSpec
@@ -34,7 +35,7 @@ from iakare_runtime.actions import (
     reply_decision,
 )
 from iakare_runtime.errors import RuntimeFailure
-from iakare_runtime.factory import component_id, embedding_fingerprint
+from iakare_runtime.factory import MODEL_KINDS, component_id, embedding_fingerprint
 from iakare_runtime.providers.base import ChatMessage, ChatRequest, Completion, Provider, StreamingProvider, ToolCall, ToolDef
 
 if TYPE_CHECKING:
@@ -288,7 +289,7 @@ def compile_serving(stack: StackSpec, registry: Registry) -> ServingPlan:
         raise NotRunnable(g.reasons or [{"node": "", "reason": "incomplete serving path"}])
 
     used = {p.qid for p in (entry, agent, response, model, retrieval, vector, embedder, memory, input_guard, output_guard, *toolkits) if p}
-    evaluation = _evaluation(g)
+    evaluation = _evaluation(g, model)
     not_executed = []
     for qid, fn in sorted(g.flat.nodes.items()):
         if qid in used:
@@ -318,7 +319,7 @@ def compile_serving(stack: StackSpec, registry: Registry) -> ServingPlan:
     )
 
 
-def _evaluation(g: _Graph) -> EvaluationPlan | None:
+def _evaluation(g: _Graph, model: PlanNode | None = None) -> EvaluationPlan | None:
     """The first enabled evaluator.bundle; its judge is the model node on its `judge` port."""
     evaluators = [
         q for q, fn in sorted(g.flat.nodes.items()) if fn.node.enabled and component_id(fn.node.componentRef) == "evaluator.bundle"
@@ -331,6 +332,14 @@ def _evaluation(g: _Graph) -> EvaluationPlan | None:
     judged = tuple(m for m in metrics if m in judging.ONLINE_METRICS)
     every = tuple(m for m in metrics if m in judging.MEASURED_ON_EVERY_RUN)
     not_measured = {m: judging.NOT_MEASURED[m] for m in metrics if m in judging.NOT_MEASURED}
+    if "cost" in not_measured and model is not None:  # estimated from the dated price table (ADR-0022)
+        kind = MODEL_KINDS.get(component_id(model.component))
+        model_id = str(model.config.get("modelId") or "")
+        if pricing.has_price(kind, model_id):
+            del not_measured["cost"]
+            every += ("cost",)
+        else:
+            not_measured["cost"] = f"no price for {kind}/{model_id} in price table {pricing.table().version}"
     judge: PlanNode | None = None
     judge_qid = g.dependency(qid, "judge")
     if judge_qid is not None:

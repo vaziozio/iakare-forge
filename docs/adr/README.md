@@ -22,3 +22,4 @@
 | [0019](0019-opentelemetry-run-traces.md) | Run traces exported as OpenTelemetry (M4-3) |
 | [0020](0020-run-content-in-traces-by-design.md) | Run content in traces, decided by the design (M4-10, proposed) |
 | [0021](0021-judged-and-online-evaluation.md) | Judged metrics and online evaluation (M4-1) |
+| [0022](0022-estimated-cost-from-dated-prices.md) | Estimated cost from a dated price table (M4-1) |

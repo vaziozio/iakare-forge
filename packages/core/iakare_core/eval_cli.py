@@ -97,6 +97,23 @@ def parse_target(text: str) -> dict[str, Any]:
     return target
 
 
+def _usd(value: float | None) -> str:
+    return "unknown" if value is None else f"${value:.6f}"
+
+
+def _cost_text(cost: dict[str, Any]) -> str:
+    """ADR-0022: model and judge calls apart, the price table date, and why a total is missing."""
+    text = f"{_usd(cost.get('usd'))} (model {_usd(cost.get('modelUsd'))}, judge {_usd(cost.get('judgeUsd'))}"
+    if cost.get("perCaseUsd") is not None:
+        text += f", {_usd(cost['perCaseUsd'])} per case"
+    text += ")"
+    if cost.get("prices"):
+        text += f", prices {', '.join(cost['prices'])}"
+    if cost.get("usd") is None and cost.get("reason"):
+        text += f"; not estimated: {cost['reason']}"
+    return text
+
+
 def _print_report(run: dict[str, Any], out: Callable[[str], None]) -> None:
     rep = run.get("report") or {}
     out(f"run {run['id']}: {run['status']} ({run['done']}/{run['total']} case executions)")
@@ -114,6 +131,9 @@ def _print_report(run: dict[str, Any], out: Callable[[str], None]) -> None:
                     f"    {metric}: {j['value']} over {j['scored']} scored turn(s) of {j['asked']} "
                     f"(skipped {j['skipped']}, failed {j['failed']})"
                 )
+        cost = s.get("cost")
+        if cost:
+            out(f"    cost (estimated): {_cost_text(cost)}")
     judge = (run.get("judge") or {}) if isinstance(run.get("judge"), dict) else {}
     if judge:
         out(f"  judge: {judge.get('component')} {judge.get('model')} ({judge.get('promptVersion')})")

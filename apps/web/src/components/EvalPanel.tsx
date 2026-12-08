@@ -10,7 +10,7 @@ import {
   type EvaluationStatus,
   type OnlineSummary,
 } from "../api/client";
-import { judgedText, parsePolicies, parseTargets, rateText, runSize } from "./evalFormat";
+import { costSumText, evalCostText, judgedText, parsePolicies, parseTargets, rateText, runSize } from "./evalFormat";
 
 interface Props {
   stackId: string;
@@ -319,6 +319,7 @@ function SummaryTable({ summaries }: { summaries: Record<string, EvalSummary> })
             `${s.tokens.input} / ${s.tokens.output}` +
             (s.tokens.turnsWithoutUsage ? ` (${s.tokens.turnsWithoutUsage} turns unreported)` : ""),
         )}
+        {labels.some((l) => summaries[l]?.cost) && row("Cost (estimated)", (s) => evalCostText(s.cost))}
       </tbody>
     </table>
   );
@@ -427,6 +428,8 @@ function OnlineSection({ stackId, evaluation }: { stackId: string; evaluation: E
             {summary.runs.total} runs · errors {rateText(summary.runs.errorRate)} · latency p50 {summary.runs.latencyMs.p50 ?? "—"} / p95{" "}
             {summary.runs.latencyMs.p95 ?? "—"} ms · tokens {summary.runs.tokens.input} in / {summary.runs.tokens.output} out
             {summary.runs.tokens.runsWithoutUsage ? ` (${summary.runs.tokens.runsWithoutUsage} runs unreported)` : ""}
+            {summary.runs.cost && ` · requests ${costSumText(summary.runs.cost)}`}
+            {summary.judgeCost && ` · judge ${costSumText(summary.judgeCost)}`}
           </p>
           {Object.keys(summary.judged).length === 0 ? (
             <p className="muted small">

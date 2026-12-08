@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { judgedText, parsePolicies, parseTargets, rateText, runSize, scoreText } from "./evalFormat";
+import {
+  costSumText,
+  costText,
+  evalCostText,
+  judgedText,
+  parsePolicies,
+  parseTargets,
+  rateText,
+  runSize,
+  scoreText,
+  usdText,
+} from "./evalFormat";
 
 describe("evaluation panel helpers", () => {
   it("parses targets like the CLI", () => {
@@ -42,6 +53,34 @@ describe("evaluation panel helpers", () => {
     );
     expect(judgedText({ value: null, scored: 0, asked: 1, skipped: 1, failed: 0, reasons: {} })).toBe(
       "not measured over 0 scored (1 skipped)",
+    );
+  });
+
+  it("shows cost as an estimate with its price date, never a guessed number (ADR-0022)", () => {
+    const base = { estimated: true as const, notIncluded: ["embeddings"] };
+    expect(costText({ ...base, usd: 0.0000204, prices: "2026-12-08", reason: null })).toBe("≈ $0.0000204 estimated (prices 2026-12-08)");
+    expect(costText({ ...base, usd: null, prices: null, reason: "no price for openai/x in table 2026-12-08" })).toBe(
+      "cost not estimated (no price for openai/x in table 2026-12-08)",
+    );
+    expect(usdText(0)).toBe("$0");
+    expect(usdText(1.23456)).toBe("$1.2346");
+    expect(
+      evalCostText({
+        usd: 0.0046,
+        modelUsd: 0.004,
+        judgeUsd: 0.0006,
+        perCaseUsd: 0.0023,
+        turnsWithoutEstimate: 0,
+        judgeScoresWithoutEstimate: 0,
+        reason: null,
+        prices: ["2026-12-08"],
+        estimated: true,
+      }),
+    ).toBe("≈ $0.00460 (model $0.00400, judge $0.000600, $0.00230 per case; prices 2026-12-08)");
+    const none = { usd: null, meanUsd: null, partialUsd: 0, withEstimate: 0, withoutEstimate: 2, reason: null, prices: [] };
+    expect(costSumText({ ...none, estimated: true })).toBe("cost not estimated for 2 (no price)");
+    expect(costSumText({ ...none, partialUsd: 0.0001331, withEstimate: 1, reason: "old", estimated: true })).toBe(
+      "≈ $0.000133 for 1; not estimated for 2 (old)",
     );
   });
 });

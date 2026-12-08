@@ -27,7 +27,7 @@ ONLINE_METRICS = ("faithfulness", "answer_relevance")  # judged metrics an evalu
 # Metrics the evaluator node can list that are measured on every run (not sampled) or not measured at all, and why.
 MEASURED_ON_EVERY_RUN = ("latency", "error_rate", "token_usage")
 NOT_MEASURED = {
-    "cost": "no price source: cost is never estimated from guessed prices",
+    "cost": "the design's model is not in the price table: cost is never estimated from guessed prices",
     "recall_at_k": "needs a dataset with relevance labels (not available for agent datasets yet)",
     "mrr": "needs a dataset with relevance labels (not available for agent datasets yet)",
     "ndcg_at_k": "needs a dataset with relevance labels (not available for agent datasets yet)",

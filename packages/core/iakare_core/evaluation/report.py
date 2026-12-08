@@ -114,6 +114,7 @@ def summarize(results: list[dict[str, Any]], repetitions: int) -> dict[str, Any]
     tokens_in = tokens_out = 0
     tokens_missing = 0
     judged: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    cost = _CostSum()
     for r in results:
         by_case[r["caseId"]].append(bool(r["passed"]))
         writes += int(r.get("writesWithoutConfirmation") or 0)
@@ -131,8 +132,10 @@ def summarize(results: list[dict[str, Any]], repetitions: int) -> dict[str, Any]
             for a in t.get("assertions", []):
                 assertions_total += 1
                 assertions_passed += int(bool(a["passed"]))
+            cost.turn(t)
             for o in t.get("judged", []):
                 judged[str(o["metric"])].append(o)
+                cost.judge(o)
     executions = sum(len(v) for v in by_case.values())
     passed = sum(sum(v) for v in by_case.values())
     per_case = {cid: {"passed": sum(v), "runs": len(v)} for cid, v in sorted(by_case.items())}
@@ -149,8 +152,54 @@ def summarize(results: list[dict[str, Any]], repetitions: int) -> dict[str, Any]
         "flakyCases": flaky,
         "latencyMs": {"p50": _percentile(latencies, 50), "p95": _percentile(latencies, 95), "turns": len(latencies)},
         "tokens": {"input": tokens_in, "output": tokens_out, "turnsWithoutUsage": tokens_missing},
+        "cost": cost.out(executions),
         "perCase": per_case,
     } | {name: _judged(judged.get(metric, [])) for name, metric in JUDGED.items()}
+
+
+class _CostSum:
+    """Estimated cost of a target (ADR-0022): model calls of its turns and judge calls apart. A total is given only
+    when every part has an estimate; otherwise None, with how many parts lack one and the first reason."""
+
+    def __init__(self) -> None:
+        self.model = self.judge_usd = 0.0
+        self.turns_missing = self.judge_missing = 0
+        self.reason: str | None = None
+        self.prices: set[str] = set()
+
+    def turn(self, t: dict[str, Any]) -> None:
+        if t.get("costUsd") is None:
+            self.turns_missing += 1
+            self.reason = self.reason or str(t.get("costNote") or "not estimated")
+        else:
+            self.model += float(t["costUsd"])
+            if t.get("costNote"):
+                self.prices.add(str(t["costNote"]))
+
+    def judge(self, o: dict[str, Any]) -> None:
+        if "costUsd" not in o:  # results stored before cost was recorded
+            self.judge_missing += 1
+        elif o["costUsd"] is None:
+            self.judge_missing += 1
+            self.reason = self.reason or "judge model not in the price table"
+        else:
+            self.judge_usd += float(o["costUsd"])
+
+    def out(self, executions: int) -> dict[str, Any]:
+        model = None if self.turns_missing else round(self.model, 10)
+        judge = None if self.judge_missing else round(self.judge_usd, 10)
+        total = None if model is None or judge is None else round(model + judge, 10)
+        return {
+            "usd": total,
+            "modelUsd": model,
+            "judgeUsd": judge,
+            "perCaseUsd": round(total / executions, 10) if total is not None and executions else None,
+            "turnsWithoutEstimate": self.turns_missing,
+            "judgeScoresWithoutEstimate": self.judge_missing,
+            "reason": self.reason,
+            "prices": sorted(self.prices),
+            "estimated": True,
+        }
 
 
 def _judged(outcomes: list[dict[str, Any]]) -> dict[str, Any] | None:

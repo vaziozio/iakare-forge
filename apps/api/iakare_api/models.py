@@ -220,6 +220,9 @@ class Run(Base):
     spans: Mapped[list[dict[str, Any]]] = mapped_column(JsonType)
     # "request" (a real request) or "eval" (an offline evaluation turn): online figures count requests only.
     source: Mapped[str] = mapped_column(String(10), default="request", server_default="request")
+    # Estimated from the dated price table when the run ended (ADR-0022); None with the reason in cost_note.
+    cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cost_note: Mapped[str | None] = mapped_column(String(160), nullable=True)  # price table version, or why not
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -353,6 +356,7 @@ class EvalScore(Base):
     input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)  # judge calls, estimated (ADR-0022)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     __table_args__ = (
