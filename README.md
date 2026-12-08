@@ -18,16 +18,13 @@ The approach, in three layers:
 3. **Run** — a saved, immutable version executes with real providers: your documents are indexed, answers cite their
    sources and respect per-document access. What cannot run yet is listed, never faked.
 
-![Describe an HR assistant in plain words: Gemini, sampled three times, fills the wizard answers (each voted 3/3) and lists the suggestions too few samples agreed on; the Robust design is tailored (parser page limit 500 → 100, quality gate 0.9 → 0.95, each 2/3 with its reason), every change checked; untick to compare with the plain templates](docs/assets/wizard-planner.gif)
+![From a plain-words description to a cited answer: Gemini, sampled three times, fills the wizard answers (each 3/3) and tailors the Robust design (2 settings, 2/3 each); the design is saved as v1, HR uploads the salary bands as private and the travel policy for everyone, a question asked as hr-team is answered with a citation, and the same question asked as another employee never retrieves the private document](docs/assets/wizard-planner.gif)
 
-<sub>The wizard with Gemini as the planner, recorded on 2026-12-08 against the live API (`gemini-3.5-flash-lite`, three
-samples voted item by item, [ADR-0016](docs/adr/0016-planner-consensus-cache-limits.md)). The designs themselves come
-from deterministic rules; the model only fills the answers and proposes checked adjustments.</sub>
-
-![Demo: a saved design runs against the live Gemini API, answers cite the passage, and a private document is never retrieved for another principal](docs/assets/demo.gif)
-
-<sub>Running a saved design, recorded on 2026-12-07 against the live Gemini API (`gemini-3.5-flash-lite`,
-`gemini-embedding-001`) with two fictional sample documents from [`examples/docs`](examples/docs).</sub>
+<sub>One flow, recorded on 2026-12-08 against the live Gemini API (`gemini-3.5-flash-lite`, `gemini-embedding-001`) with
+the two fictional sample documents from [`examples/docs`](examples/docs). Gemini is the planner, sampled three times and
+voted item by item ([ADR-0016](docs/adr/0016-planner-consensus-cache-limits.md)); the designs come from deterministic
+rules, and the model only fills the answers and proposes checked adjustments. The run part (save, index, answer,
+access control) was recorded right after the wizard part, on the same tailored design.</sub>
 
 > **Status: pre-alpha.** Design, validation and versioning work; **M2 adds a first
 > runtime slice** — a saved design with a model, document ingestion and vector search really runs, answers cite your
