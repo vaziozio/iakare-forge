@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from iakare_api.db import Database
 from iakare_api.models import Job, utcnow
-from iakare_api.runtime import knowledge, sessions
+from iakare_api.runtime import evaluation, knowledge, sessions
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_core.plugins.contracts import ErrorCode
 from iakare_core.registry.loader import Registry
@@ -27,7 +27,7 @@ from iakare_runtime.errors import RuntimeFailure
 log = logging.getLogger("iakare.worker")
 
 Handler = Callable[[Session, RuntimeDeps, Registry, dict[str, Any]], Awaitable[None]]
-HANDLERS: dict[str, Handler] = {"ingest": knowledge.run_ingest, "reindex": knowledge.run_reindex}
+HANDLERS: dict[str, Handler] = {"ingest": knowledge.run_ingest, "reindex": knowledge.run_reindex, "eval": evaluation.run_eval}
 BACKOFF_S = (5, 30, 120)
 PURGE_EVERY_S = 3600
 

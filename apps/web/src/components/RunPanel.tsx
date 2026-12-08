@@ -1,3 +1,4 @@
+import { EvalPanel } from "./EvalPanel";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
@@ -167,6 +168,7 @@ export function RunPanel({ stackId, latestRevision, onSaveVersion }: Props) {
         <span className="muted small">Not a login: local mode trusts this value. It filters which documents can be retrieved.</span>
       </div>
       <Ask stackId={stackId} principal={principal} enabled={canAsk} notExecuted={status.serving.notExecuted} onRun={refresh} />
+      {canAsk && status.revision !== null && <EvalPanel stackId={stackId} toolkits={status.serving.toolkits ?? []} />}
     </div>
   );
 }

@@ -20,6 +20,8 @@ export interface Problem {
   diagnostics?: Diagnostic[];
   paths?: string[];
   errors?: { loc: string[]; msg: string }[];
+  /** A rejected evaluation dataset: problems per line (1-based; 0 for the whole file). */
+  lineErrors?: { line: number; message: string }[];
   currentDraftVersion?: number;
 }
 
@@ -416,6 +418,127 @@ export interface LocalModels {
   error?: string | null;
 }
 
+/** Offline agent evaluation (ADR-0018). Reports hold outcomes, run ids, latency and tokens: never answers or arguments. */
+export interface EvalDataset {
+  id: string;
+  name: string;
+  version: number;
+  hash: string;
+  cases: number;
+  turns: number;
+  assertions: number;
+  tags: string[];
+  createdAt: string;
+  created?: boolean;
+}
+
+export interface EvalTargetIn {
+  revision?: number;
+  stackId?: string;
+  label?: string;
+}
+
+export interface EvalPolicy {
+  metric: "passRate" | "assertionPassRate" | "writesWithoutConfirmation" | "providerErrorRate" | "flakyCases";
+  op: ">=" | "<=" | "==" | ">" | "<";
+  value: number;
+  minCases?: number;
+  target?: string;
+}
+
+export interface EvalRunIn {
+  datasetId: string;
+  targets: EvalTargetIn[];
+  repetitions: number;
+  environment?: { toolkits: Record<string, { baseUrl?: string; sandbox?: boolean; resetTool?: string }> };
+  policies: EvalPolicy[];
+  tags: string[];
+}
+
+export interface Rate {
+  value: number | null;
+  numerator: number;
+  denominator: number;
+}
+
+export interface EvalSummary {
+  cases: number;
+  executions: number;
+  expectedExecutions: number;
+  passRate: Rate;
+  assertionPassRate: Rate;
+  writesWithoutConfirmation: number;
+  providerErrorRate: Rate;
+  errorsByCode: Record<string, number>;
+  flakyCases: string[];
+  latencyMs: { p50: number | null; p95: number | null; turns: number };
+  tokens: { input: number; output: number; turnsWithoutUsage: number };
+  perCase: Record<string, { passed: number; runs: number }>;
+}
+
+export interface EvalAssertion {
+  name: string;
+  passed: boolean;
+  reason: string | null;
+}
+
+export interface EvalResultRow {
+  target: string;
+  caseId: string;
+  repetition: number;
+  passed: boolean;
+  errorCode: string | null;
+  note?: string;
+  tags: string[];
+  writesWithoutConfirmation: number;
+  turns: {
+    turn: number;
+    runId: string | null;
+    latencyMs: number | null;
+    errorCode: string | null;
+    stopReason?: string;
+    tools?: { tool: string; status: string }[];
+    assertions: EvalAssertion[];
+  }[];
+}
+
+export interface GateCheck {
+  metric: string;
+  op: string;
+  value: number;
+  minCases: number;
+  target: string;
+  measured: number | null;
+  status: "pass" | "fail" | "insufficient";
+  reason: string | null;
+}
+
+export interface EvalRun {
+  id: string;
+  status: "queued" | "running" | "succeeded" | "failed" | "cancelling" | "cancelled";
+  total: number;
+  done: number;
+  error: string | null;
+  dataset: { id: string; name?: string; version?: number };
+  datasetHash: string;
+  targets: { label: string; stackId: string; stackName: string; revision: number; model: string | null; executeWrites: boolean }[];
+  repetitions: number;
+  turns: number;
+  policies: EvalPolicy[];
+  tags: string[];
+  createdAt: string;
+  finishedAt: string | null;
+  report?: {
+    targets: Record<string, EvalSummary>;
+    comparison: Record<
+      string,
+      { pairedCases: number; difference: number | null; interval95: [number, number] | null; note?: string }
+    > | null;
+    gate: { status: "pass" | "fail" | "insufficient"; checks: GateCheck[]; note: string | null };
+    results: EvalResultRow[];
+  };
+}
+
 export const api = {
   localModels: () => request<LocalModels>("/api/v1/local-models"),
   components: () => request<ComponentManifest[]>("/api/v1/registry/components"),
@@ -501,6 +624,22 @@ export const api = {
       headers: { "X-Iakare-Principal": principal },
     }),
   invokeStream,
+  evalDatasets: (stackId: string) => request<{ items: EvalDataset[] }>(`/api/v1/stacks/${encodeURIComponent(stackId)}/eval/datasets`),
+  uploadEvalDataset: (stackId: string, name: string, file: File) =>
+    request<EvalDataset>(`/api/v1/stacks/${encodeURIComponent(stackId)}/eval/datasets?name=${encodeURIComponent(name)}`, {
+      method: "POST",
+      body: file,
+      headers: { "Content-Type": "application/x-ndjson" },
+    }),
+  startEval: (stackId: string, body: EvalRunIn) =>
+    request<EvalRun>(`/api/v1/stacks/${encodeURIComponent(stackId)}/eval/runs`, { method: "POST", body: json(body) }),
+  evalRuns: (stackId: string) => request<{ items: EvalRun[] }>(`/api/v1/stacks/${encodeURIComponent(stackId)}/eval/runs`),
+  evalRun: (stackId: string, runId: string) =>
+    request<EvalRun>(`/api/v1/stacks/${encodeURIComponent(stackId)}/eval/runs/${encodeURIComponent(runId)}`),
+  cancelEval: (stackId: string, runId: string) =>
+    request<EvalRun>(`/api/v1/stacks/${encodeURIComponent(stackId)}/eval/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" }),
+  evalJunitUrl: (stackId: string, runId: string) =>
+    `/api/v1/stacks/${encodeURIComponent(stackId)}/eval/runs/${encodeURIComponent(runId)}/gate?format=junit`,
   getRun: (stackId: string, runId: string) =>
     request<{ id: string; status: string; errorCode: string | null; spans: Span[] }>(
       `/api/v1/stacks/${encodeURIComponent(stackId)}/runs/${encodeURIComponent(runId)}`,

@@ -1338,3 +1338,58 @@ ul.plain {
 .pending-action dd {
   margin: 0;
 }
+
+/* Evaluate (ADR-0018) */
+.eval {
+  margin-top: 16px;
+  border-top: 1px solid #1e3a66;
+  padding-top: 8px;
+}
+.eval textarea {
+  width: 100%;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+.file-button {
+  display: inline-block;
+  margin-top: 4px;
+  cursor: pointer;
+  color: #93c5fd;
+}
+.file-button input {
+  display: none;
+}
+.eval-runs,
+.eval-failed {
+  padding-left: 16px;
+  margin: 4px 0;
+}
+.eval-runs li,
+.eval-failed li {
+  margin: 3px 0;
+}
+.eval-table {
+  border-collapse: collapse;
+  font-size: 12px;
+  margin: 6px 0;
+  width: 100%;
+}
+.eval-table th,
+.eval-table td {
+  border: 1px solid #1e3a66;
+  padding: 3px 6px;
+  text-align: left;
+  vertical-align: top;
+}
+.badge.succeeded {
+  color: #86efac;
+}
+.badge.failed,
+.badge.cancelled {
+  color: #fca5a5;
+}
+.badge.running,
+.badge.queued,
+.badge.cancelling {
+  color: #fcd34d;
+}

@@ -54,6 +54,12 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
   strings, the provider's own key and personal data patterns are removed, and the message is cut to 300 characters.
   This is pattern-based; it lowers the chance of payload in logs, it does not prove there is none. Run steps never hold
   prompts, tool arguments or results (an opt-in debug capture is BACKLOG M4-4).
+- **Offline evaluation (ADR-0018)** checks behaviour deterministically; task success judged by a model (rubrics), CSV
+  import and editing cases in the studio are not available yet (M4-1/M4-2), and the `dataset.*`, `evaluator.*` and
+  `ci.gate` design nodes are still design-only. It runs in the single in-process worker, so a long evaluation delays
+  document ingestion. Each turn is a real provider request (cost); an evaluation of a slow model can hit the agent's
+  run deadline, which counts as a provider error (`timeout`). Without a declared sandbox, confirmed writes are simulated
+  and the model is told so, which can change what it says next.
 - **`maxCostUsd` on the agent is not enforced** (no verified price source); `maxTokens` bounds each model call, not the
   whole run.
 

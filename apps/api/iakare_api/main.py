@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from iakare_api.config import Settings, get_settings
 from iakare_api.db import Database
 from iakare_api.errors import install_error_handlers
-from iakare_api.routers import health, projects, stacks, validations, wizard
+from iakare_api.routers import evaluations, health, projects, stacks, validations, wizard
 from iakare_api.routers import registry as registry_routes
 from iakare_api.routers import runtime as runtime_routes
 from iakare_api.runtime.deps import build_runtime
@@ -110,6 +110,7 @@ def create_app(settings: Settings | None = None, registry: Registry | None = Non
         wizard.router,
         runtime_routes.api,
         runtime_routes.runtime,
+        evaluations.router,
     ):
         app.include_router(r)
     return app

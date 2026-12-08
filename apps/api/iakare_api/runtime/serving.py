@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from contextlib import AsyncExitStack
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Any
 
 from sqlalchemy import func, select
@@ -23,6 +23,7 @@ from iakare_core.registry.loader import Registry
 from iakare_runtime.actions import Decision
 from iakare_runtime.errors import RuntimeFailure
 from iakare_runtime.executor import (
+    Clock,
     IngestionPlan,
     InvokeResult,
     NotRunnable,
@@ -179,8 +180,22 @@ async def run(
     on_tool: OnTool | None = None,
     session_values: dict[str, str] | None = None,
     decision: Decision | None = None,
+    clock: Clock | None = None,
+    toolkit_urls: dict[str, str] | None = None,
+    execute_writes: bool = True,
 ) -> tuple[Run, InvokeResult]:
+    """One request on a saved revision. `clock`, `toolkit_urls` (toolkit qid -> evaluation baseUrl) and
+    `execute_writes` exist for evaluation runs (ADR-0018): they change where tools are reached and whether a confirmed
+    write is sent, never which tools are allowed; the endpoint still passes the SSRF guard."""
     row, plan = preflight(session, stack, registry, revision)
+    if toolkit_urls:
+        unknown = sorted(set(toolkit_urls) - {t.qid for t in plan.toolkits})
+        if unknown:
+            raise ProblemError(422, "Unknown toolkit", f"revision {row.revision} has no toolkit {', '.join(unknown)}")
+        swapped = tuple(
+            replace(t, config=t.config | {"baseUrl": toolkit_urls[t.qid]}) if t.qid in toolkit_urls else t for t in plan.toolkits
+        )
+        plan = replace(plan, toolkits=swapped)
     values: dict[str, str] = {}
     if session_id:
         values = (
@@ -222,6 +237,8 @@ async def run(
                 actions=actions,
                 session_values=values,
                 decision=decision,
+                clock=clock,
+                execute_writes=execute_writes,
             )
     except RuntimeFailure as exc:
         run_row.status, run_row.error_code = "failed", exc.code.value

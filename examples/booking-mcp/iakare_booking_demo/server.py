@@ -11,6 +11,10 @@ platform only sees an MCP server with read tools and write tools, declared throu
 
 Times are local to the salon (`SALON_TZ`, default America/Sao_Paulo) on the wire and stored in UTC.
 Storage is SQLite (stdlib): `BOOKING_DB` is a file path, or `:memory:` (the default) for a throwaway run.
+
+Sandbox mode (`BOOKING_SANDBOX=1`, for evaluation runs, ADR-0018) adds `sandbox_reset`: it deletes every booking and
+can set the server's clock to a given instant (which then advances with real time). Never enable it on a server that
+holds real data.
 """
 
 from __future__ import annotations
@@ -163,6 +167,7 @@ class Store:
         self.salon = salon
         self.tz = ZoneInfo(salon.timezone)
         self.clock = clock
+        self.real_clock = clock
         self.services = {s.id: s for s in salon.services}
         self.staff = dict(salon.staff)
 
@@ -264,6 +269,24 @@ class Store:
         ).fetchall()
         return Bookings(bookings=[self.booking(r) for r in rows])
 
+    # -- sandbox
+    def reset(self, now_text: str | None) -> dict[str, str]:
+        if now_text:
+            try:
+                fixed = datetime.fromisoformat(now_text)
+            except ValueError:
+                raise ToolError("now must be ISO 8601 with an offset, for example 2026-12-08T10:00:00-03:00") from None
+            if fixed.tzinfo is None:
+                raise ToolError("now needs a time zone offset")
+            offset = fixed - datetime.now(UTC)
+            self.clock = lambda: datetime.now(UTC) + offset
+        else:
+            self.clock = self.real_clock
+        with self.lock:
+            self.db.execute("DELETE FROM bookings")
+            self.db.execute("DELETE FROM idempotency")
+        return {"status": "reset", "now": self.now().strftime("%Y-%m-%dT%H:%M"), "timezone": self.salon.timezone}
+
     # -- writes
     def _replay(self, key: str, request_hash: str) -> Booking | None:
         row = self.db.execute("SELECT request_hash, booking_id FROM idempotency WHERE key = ?", (key,)).fetchone()
@@ -359,7 +382,7 @@ def _key() -> Any:
     return Field(min_length=8, max_length=80, description="Unique per intended action; a retry reuses it")
 
 
-def build_server(*, db_path: str = ":memory:", salon: Salon = DEMO_SALON, clock: Clock | None = None) -> MCPServer:
+def build_server(*, db_path: str = ":memory:", salon: Salon = DEMO_SALON, clock: Clock | None = None, sandbox: bool = False) -> MCPServer:
     store = Store(db_path, salon, clock or (lambda: datetime.now(UTC)))
     server = MCPServer(
         "iakare-demo-booking",
@@ -422,6 +445,16 @@ def build_server(*, db_path: str = ":memory:", salon: Salon = DEMO_SALON, clock:
     ) -> Booking:
         return store.cancel(booking_id, customer_phone, idempotency_key)
 
+    if sandbox:
+
+        @server.tool(
+            title="Reset the sandbox",
+            description="Evaluation only: delete every booking and optionally set the clock (ISO 8601 with offset).",
+            annotations=_CANCEL,
+        )
+        def sandbox_reset(now: str | None = Field(default=None, max_length=40)) -> dict[str, str]:
+            return store.reset(now)
+
     @server.custom_route("/health", methods=["GET"])  # type: ignore[untyped-decorator]  # the SDK leaves it unannotated
     async def health(_: Request) -> Response:
         return JSONResponse({"status": "ok"})
@@ -445,8 +478,8 @@ class BearerGuard:
         await self.app(scope, receive, send)
 
 
-def build_app(*, allowed_hosts: list[str], token: str | None, db_path: str = ":memory:") -> ASGIApp:
-    app = build_server(db_path=db_path).streamable_http_app(
+def build_app(*, allowed_hosts: list[str], token: str | None, db_path: str = ":memory:", sandbox: bool = False) -> ASGIApp:
+    app = build_server(db_path=db_path, sandbox=sandbox).streamable_http_app(
         streamable_http_path="/mcp",
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=allowed_hosts),
     )
@@ -459,4 +492,5 @@ def app_from_env() -> ASGIApp:
         allowed_hosts=[h.strip() for h in hosts.split(",") if h.strip()],
         token=os.environ.get("BOOKING_TOKEN") or None,
         db_path=os.environ.get("BOOKING_DB", ":memory:"),
+        sandbox=os.environ.get("BOOKING_SANDBOX") == "1",
     )

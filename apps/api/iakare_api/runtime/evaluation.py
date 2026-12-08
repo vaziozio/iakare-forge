@@ -1,0 +1,387 @@
+"""Offline evaluation of agents (ADR-0018, BACKLOG M4-5..M4-9): datasets, the `eval` job and reports.
+
+Each case runs through `serving.run`, the same code as a real request, on a saved revision, in a new server-side
+session deleted afterwards. Stored per case: assertion outcomes, run ids, latency, tokens, error codes; never answers,
+arguments or tool results.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from iakare_api.errors import ProblemError
+from iakare_api.models import EvalDataset, EvalResult, EvalRun, Stack, utcnow
+from iakare_api.runtime import serving, sessions
+from iakare_api.runtime.deps import RuntimeDeps
+from iakare_api.runtime.secret_store import make_lookup
+from iakare_core.evaluation.assertions import ObservedCall, TurnObservation, check, invariant
+from iakare_core.evaluation.models import Case, dataset_hash, parse_jsonl
+from iakare_core.evaluation.report import Environment, Policy, RunConfig, build_report
+from iakare_core.registry.loader import Registry
+from iakare_runtime.actions import Decision
+from iakare_runtime.executor import Clock
+
+log = logging.getLogger("iakare.eval")
+
+MAX_EXECUTIONS = 2000  # cases x targets x repetitions in one run
+EVAL_PRINCIPAL = "eval"
+FINISHED = ("succeeded", "failed", "cancelled")
+
+
+# ---------------------------------------------------------------- datasets
+
+
+def add_dataset(session: Session, stack: Stack, name: str, text: str) -> tuple[EvalDataset, bool]:
+    """A validated upload becomes version N+1 of `name`; the same content as the latest version returns it."""
+    cases, errors = parse_jsonl(text)
+    if errors:
+        raise ProblemError(
+            422,
+            "Invalid dataset",
+            f"{len(errors)} problem(s); nothing was stored.",
+            extra={"lineErrors": [e.model_dump() for e in errors[:50]]},
+        )
+    digest = dataset_hash(cases)
+    latest = session.scalar(
+        select(EvalDataset).where(EvalDataset.stack_id == stack.id, EvalDataset.name == name).order_by(EvalDataset.version.desc()).limit(1)
+    )
+    if latest is not None and latest.content_hash == digest:
+        return latest, False
+    row = EvalDataset(
+        tenant_id=stack.tenant_id,
+        stack_id=stack.id,
+        name=name,
+        version=(latest.version + 1) if latest else 1,
+        content_hash=digest,
+        cases=[c.model_dump(mode="json", exclude_defaults=True) for c in cases],
+        case_count=len(cases),
+    )
+    session.add(row)
+    session.flush()
+    return row, True
+
+
+def dataset_cases(row: EvalDataset) -> list[Case]:
+    return [Case.model_validate(c) for c in row.cases]
+
+
+def get_dataset(session: Session, stack: Stack, dataset_id: str) -> EvalDataset:
+    row = session.get(EvalDataset, dataset_id)
+    if row is None or row.stack_id != stack.id:
+        raise ProblemError(404, "Dataset not found")
+    return row
+
+
+def dataset_out(row: EvalDataset) -> dict[str, Any]:
+    cases = dataset_cases(row)
+    return {
+        "id": row.id,
+        "name": row.name,
+        "version": row.version,
+        "hash": row.content_hash,
+        "cases": row.case_count,
+        "turns": sum(len(c.turns) for c in cases),
+        "assertions": sum(c.assertion_count() for c in cases),
+        "tags": sorted({t for c in cases for t in c.tags}),
+        "createdAt": row.created_at.isoformat(),
+    }
+
+
+# ---------------------------------------------------------------- runs
+
+
+def _selected(cases: list[Case], tags: list[str]) -> list[Case]:
+    return [c for c in cases if not tags or set(c.tags) & set(tags)]
+
+
+def start_run(session: Session, stack: Stack, registry: Registry, config: RunConfig) -> EvalRun:
+    """Resolve and check every target before anything runs: saved revisions that compile, in the same project, and
+    every toolkit named by the environment present in each of them."""
+    dataset = get_dataset(session, stack, config.datasetId)
+    cases = _selected(dataset_cases(dataset), config.tags)
+    if not cases:
+        raise ProblemError(422, "No cases to run", "No case of this dataset has one of the selected tags.")
+    targets: list[dict[str, Any]] = []
+    for i, t in enumerate(config.targets):
+        target_stack = stack
+        if t.stackId and t.stackId != stack.id:
+            other = session.get(Stack, t.stackId)
+            if other is None or other.tenant_id != stack.tenant_id or other.project_id != stack.project_id:
+                raise ProblemError(404, "Target stack not found", "A target must be a stack of the same project.")
+            target_stack = other
+        row, plan = serving.preflight(session, target_stack, registry, t.revision)
+        qids = {k.qid for k in plan.toolkits}
+        missing = sorted(set(config.environment.toolkits) - qids)
+        if missing:
+            raise ProblemError(
+                422, "Unknown toolkit in environment", f"target {i + 1} (revision {row.revision}) has no toolkit {', '.join(missing)}"
+            )
+        sandboxed = all(config.environment.toolkits.get(q) is not None and config.environment.toolkits[q].sandbox for q in qids)
+        label = t.label or (f"r{row.revision}" if target_stack.id == stack.id else f"{target_stack.name[:30]} r{row.revision}")
+        targets.append(
+            {
+                "label": label,
+                "stackId": target_stack.id,
+                "stackName": target_stack.name,
+                "revision": row.revision,
+                "model": plan.model.config.get("modelId"),
+                "modelComponent": plan.model.component,
+                "executeWrites": bool(qids) and sandboxed,
+            }
+        )
+    labels = [t["label"] for t in targets]
+    if len(set(labels)) != len(labels):
+        raise ProblemError(422, "Duplicate target", "Two targets resolve to the same label; give them distinct labels.")
+    total = len(cases) * len(targets) * config.repetitions
+    if total > MAX_EXECUTIONS:
+        raise ProblemError(422, "Evaluation too large", f"{total} case executions; the limit is {MAX_EXECUTIONS}.")
+    stored = config.model_dump(mode="json") | {"targets": targets, "datasetHash": dataset.content_hash}
+    stored["turns"] = sum(len(c.turns) for c in cases) * len(targets) * config.repetitions
+    run = EvalRun(tenant_id=stack.tenant_id, stack_id=stack.id, dataset_id=dataset.id, config=stored, status="queued", total=total, done=0)
+    session.add(run)
+    session.flush()
+    return run
+
+
+def get_run(session: Session, stack: Stack, run_id: str) -> EvalRun:
+    row = session.get(EvalRun, run_id)
+    if row is None or row.stack_id != stack.id:
+        raise ProblemError(404, "Evaluation run not found")
+    return row
+
+
+def results_of(session: Session, run: EvalRun) -> list[dict[str, Any]]:
+    rows = session.scalars(select(EvalResult).where(EvalResult.run_id == run.id).order_by(EvalResult.created_at)).all()
+    return [
+        {"target": r.target, "caseId": r.case_id, "repetition": r.repetition, "passed": r.passed, "errorCode": r.error_code} | dict(r.data)
+        for r in rows
+    ]
+
+
+def report(session: Session, run: EvalRun) -> dict[str, Any]:
+    policies = [Policy.model_validate(p) for p in run.config.get("policies") or []]
+    labels = [t["label"] for t in run.config["targets"]]
+    results = results_of(session, run)
+    out = build_report(labels, results, int(run.config["repetitions"]), policies, complete=run.status == "succeeded")
+    return out | {"results": results}
+
+
+def run_out(run: EvalRun, dataset: EvalDataset | None = None) -> dict[str, Any]:
+    c = run.config
+    return {
+        "id": run.id,
+        "status": run.status,
+        "total": run.total,
+        "done": run.done,
+        "error": run.error,
+        "dataset": {"id": run.dataset_id, "name": dataset.name, "version": dataset.version} if dataset else {"id": run.dataset_id},
+        "datasetHash": c.get("datasetHash"),
+        "targets": c["targets"],
+        "repetitions": c["repetitions"],
+        "turns": c.get("turns"),
+        "environment": c.get("environment"),
+        "policies": c.get("policies", []),
+        "tags": c.get("tags", []),
+        "createdAt": run.created_at.isoformat(),
+        "startedAt": run.started_at.isoformat() if run.started_at else None,
+        "finishedAt": run.finished_at.isoformat() if run.finished_at else None,
+    }
+
+
+# ---------------------------------------------------------------- execution
+
+
+def _case_clock(case: Case) -> Clock | None:
+    """The case's clock starts at `now` and advances with real time (expiries of pending actions still work)."""
+    if case.now is None:
+        return None
+    start, anchor = datetime.now(UTC), case.now
+
+    def clock() -> datetime:
+        return anchor + (datetime.now(UTC) - start)
+
+    return clock
+
+
+async def _reset_sandboxes(
+    session: Session, deps: RuntimeDeps, registry: Registry, stack: Stack, revision: int, env: Environment, case: Case
+) -> str | None:
+    """Call the reset tool of each sandbox toolkit; the reason of the first failure, or None."""
+    _, plan = serving.preflight(session, stack, registry, revision)
+    lookup = make_lookup(session, stack.tenant_id, deps.cipher)
+    for t in plan.toolkits:
+        tenv = env.toolkits.get(t.qid)
+        if tenv is None or not tenv.sandbox or not tenv.resetTool:
+            continue
+        config = t.config | ({"baseUrl": tenv.baseUrl} if tenv.baseUrl else {})
+        try:
+            async with deps.toolkit_factory(t.qid, config, t.credential_refs, lookup) as tk:
+                outcome = await tk.reset(tenv.resetTool, case.now.isoformat() if case.now else None)
+        except Exception as exc:  # noqa: BLE001 - any failure to reach the sandbox fails this case, not the run
+            return f"{t.qid}: sandbox reset failed ({type(exc).__name__})"
+        if outcome.status != "ok":
+            return f"{t.qid}: sandbox reset failed ({outcome.reason})"
+    return None
+
+
+def _observation(result: Any, user_confirmed_input: bool) -> TurnObservation:
+    calls = [
+        ObservedCall(c["tool"], c["status"], c.get("arguments"), bool(c["write"]), bool(c.get("confirmed"))) for c in result.observed_calls
+    ]
+    action = result.action
+    confirmed = user_confirmed_input or bool(action and action.get("decision") == "confirmed")
+    return TurnObservation(
+        answer=result.answer,
+        calls=calls,
+        action=action,
+        citations=len(result.citations),
+        stop_reason=result.stop_reason,
+        steps=sum(1 for s in result.spans if s.name == "model.generate"),
+        user_confirmed=confirmed,
+    )
+
+
+async def run_case(
+    session: Session,
+    deps: RuntimeDeps,
+    registry: Registry,
+    stack: Stack,
+    target: dict[str, Any],
+    case: Case,
+    env: Environment,
+) -> dict[str, Any]:
+    """Run one case on one target; the stored result row (without answers or arguments)."""
+    session_id = sessions.new_session_id()
+    clock = _case_clock(case)
+    urls = {q: e.baseUrl for q, e in env.toolkits.items() if e.baseUrl}
+    turns: list[dict[str, Any]] = []
+    writes = 0
+    error: str | None = None
+    reset_problem = await _reset_sandboxes(session, deps, registry, stack, target["revision"], env, case)
+    if reset_problem:
+        log.info("eval case=%s target=%s reset failed: %s", case.id, target["label"], reset_problem)
+        return {
+            "passed": False,
+            "errorCode": "sandbox_reset",
+            "tags": case.tags,
+            "turns": [],
+            "writesWithoutConfirmation": 0,
+            "note": reset_problem,
+        }
+    try:
+        for i, turn in enumerate(case.turns, start=1):
+            decision = Decision(turn.decision == "confirm") if turn.decision else None
+            record: dict[str, Any] = {"turn": i, "runId": None, "latencyMs": None, "inputTokens": None, "outputTokens": None}
+            try:
+                run_row, result = await serving.run(
+                    session,
+                    stack,
+                    registry,
+                    deps,
+                    question=turn.user,
+                    revision=target["revision"],
+                    session_id=session_id,
+                    principal=case.principal or EVAL_PRINCIPAL,
+                    session_values=dict(case.sessionValues) if i == 1 and case.sessionValues else None,
+                    decision=decision,
+                    clock=clock,
+                    toolkit_urls=urls or None,
+                    execute_writes=bool(target["executeWrites"]),
+                )
+            except ProblemError as exc:
+                error = str(exc.extra.get("code") or f"http_{exc.status}")
+                record |= {"runId": exc.extra.get("runId"), "errorCode": error, "assertions": []}
+                turns.append(record)
+                break
+            except Exception:
+                log.exception("eval case=%s target=%s turn=%d failed", case.id, target["label"], i)
+                session.rollback()
+                error = "internal"
+                record |= {"errorCode": error, "assertions": []}
+                turns.append(record)
+                break
+            obs = _observation(result, decision is not None and decision.approve)
+            results = check(turn.expect, obs)
+            inv, bad = invariant(obs)
+            writes += bad
+            record |= {
+                "runId": run_row.id,
+                "latencyMs": run_row.latency_ms,
+                "inputTokens": result.input_tokens,
+                "outputTokens": result.output_tokens,
+                "errorCode": None,
+                "stopReason": result.stop_reason,
+                "tools": [{"tool": c.tool, "status": c.status} for c in obs.calls],
+                "assertions": [a.as_dict() for a in [*results, inv]],
+            }
+            turns.append(record)
+    finally:
+        sessions.delete_session(session, stack, session_id)
+    passed = error is None and all(a["passed"] for t in turns for a in t.get("assertions", []))
+    return {"passed": passed, "errorCode": error, "tags": case.tags, "turns": turns, "writesWithoutConfirmation": writes}
+
+
+async def run_eval(session: Session, deps: RuntimeDeps, registry: Registry, payload: dict[str, Any]) -> None:
+    """Worker handler for `eval` jobs. Results are committed one by one; a restarted job skips what is recorded."""
+    run = session.get(EvalRun, payload["runId"])
+    if run is None or run.status in FINISHED:
+        return
+    dataset = session.get(EvalDataset, run.dataset_id)
+    if dataset is None:
+        run.status, run.error, run.finished_at = "failed", "the dataset was deleted", utcnow()
+        session.commit()
+        return
+    config = run.config
+    env = Environment.model_validate(config.get("environment") or {})
+    cases = _selected(dataset_cases(dataset), list(config.get("tags") or []))
+    if run.status == "queued":
+        run.status, run.started_at = "running", utcnow()
+        session.commit()
+    done = {(r.target, r.case_id, r.repetition) for r in session.scalars(select(EvalResult).where(EvalResult.run_id == run.id))}
+    run.done = len(done)
+    session.commit()  # before any refresh below reloads the row
+    stacks: dict[str, Stack] = {}
+    try:
+        # Interleaved (case, then target): drift in a provider's behaviour during the run affects every target alike.
+        for rep in range(1, int(config["repetitions"]) + 1):
+            for case in cases:
+                for target in config["targets"]:
+                    if (target["label"], case.id, rep) in done:
+                        continue
+                    session.refresh(run)
+                    if run.status == "cancelling":
+                        run.status, run.finished_at = "cancelled", utcnow()
+                        session.commit()
+                        return
+                    stack = stacks.get(target["stackId"]) or session.get(Stack, target["stackId"])
+                    if stack is None:
+                        raise ProblemError(404, "Target stack not found", f"stack {target['stackId']} was deleted")
+                    stacks[stack.id] = stack
+                    data = await run_case(session, deps, registry, stack, target, case, env)
+                    session.add(
+                        EvalResult(
+                            run_id=run.id,
+                            target=target["label"],
+                            case_id=case.id,
+                            repetition=rep,
+                            passed=data.pop("passed"),
+                            error_code=data.pop("errorCode"),
+                            data=data,
+                        )
+                    )
+                    run.done += 1
+                    session.commit()
+                    log.info("eval run=%s %d/%d case=%s target=%s rep=%d", run.id, run.done, run.total, case.id, target["label"], rep)
+    except ProblemError as exc:
+        session.rollback()
+        run = session.get(EvalRun, payload["runId"]) or run
+        run.status, run.error, run.finished_at = "failed", f"{exc.title}: {exc.detail}"[:500], utcnow()
+        session.commit()
+        return
+    run.status, run.finished_at = "succeeded", utcnow()
+    session.commit()

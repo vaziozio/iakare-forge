@@ -400,6 +400,9 @@ class InvokeResult:
     instructions_hash: str | None = None
     pending_action: dict[str, Any] | None = None  # waiting for the user's confirmation (ADR-0017)
     action: dict[str, Any] | None = None  # the user's decision on a pending action in this request, and its outcome
+    # Every tool call with the model's arguments, for evaluation assertions only (ADR-0018). In memory: the API never
+    # returns it and nothing stores it.
+    observed_calls: list[dict[str, Any]] = field(default_factory=list)
 
 
 Clock = Callable[[], datetime]
@@ -513,15 +516,29 @@ async def invoke(
     actions: ActionStore | None = None,
     session_values: dict[str, str] | None = None,
     decision: Decision | None = None,
+    execute_writes: bool = True,
 ) -> InvokeResult:
     """Run one request. With on_delta, answer text is pushed as it is generated (streaming providers) or once;
-    on_tool receives one event per tool call (name, status, duration; never arguments or results)."""
+    on_tool receives one event per tool call (name, status, duration; never arguments or results).
+    With execute_writes=False (an evaluation without a sandbox, ADR-0018) a confirmed write is simulated: recorded,
+    never sent to the tool."""
     tracer = tracer or Tracer()
     deadline_ms = int(plan.agent.config.get("deadlineMs") or 30000)
     deadline = time.monotonic() + deadline_ms / 1000
     now = (clock or (lambda: datetime.now(UTC)))().astimezone(agent_zone(plan.agent.config))
     ctx = _Context(
-        plan, principal, session_id, model_provider, embed_provider, retriever, knowledge, memory, now, actions, dict(session_values or {})
+        plan,
+        principal,
+        session_id,
+        model_provider,
+        embed_provider,
+        retriever,
+        knowledge,
+        memory,
+        now,
+        actions,
+        dict(session_values or {}),
+        execute_writes,
     )
     try:
         async with asyncio.timeout(deadline_ms / 1000):
@@ -543,6 +560,8 @@ class _Context:
     now: datetime  # in the agent's time zone
     actions: ActionStore | None = None
     session_values: dict[str, str] = field(default_factory=dict)  # given by the channel, bound to tool arguments
+    execute_writes: bool = True
+    observed: list[dict[str, Any]] = field(default_factory=list)  # see InvokeResult.observed_calls
 
 
 def _values(ctx: _Context, action_id: str | None = None) -> dict[str, str | None]:
@@ -627,6 +646,19 @@ async def _decide(
         store.finish(claimed.id, "failed", problem)
         result |= {"status": "failed", "reason": problem}
         return f"The user confirmed the pending action ({claimed.tool}), but it was NOT executed: {problem}.", result, None
+    if not ctx.execute_writes:
+        reason = "evaluation without a sandbox: the write was not sent"
+        store.finish(claimed.id, "simulated", reason)
+        await tracer.span("action.simulate", tk.qid, lambda: _now(None), tool=claimed.tool)
+        result |= {"status": "simulated", "reason": reason}
+        sim = {"step": 0, "tool": claimed.tool, "toolkit": tk.qid, "status": "simulated", "reason": reason}
+        sim |= {"durationMs": 0.0, "actionId": claimed.id, "confirmed": True}
+        ctx.observed.append(_observed(claimed.tool, "simulated", claimed.arguments, write=True, confirmed=True))
+        note = (
+            f"The user confirmed the pending action ({claimed.tool}). This is a test run without a sandbox: it was NOT "
+            "carried out and has no result. Tell the user it was confirmed but not carried out in this test."
+        )
+        return note, result, sim
     toolkit = tk
     call = ToolCall(claimed.id, claimed.tool, dict(claimed.arguments))
     outcome = await tracer.span("action.execute", tk.qid, lambda: toolkit.call(call, bound, confirmed=True), tool=claimed.tool)
@@ -645,6 +677,7 @@ async def _decide(
         "actionId": claimed.id,
         "confirmed": True,
     }
+    ctx.observed.append(_observed(claimed.tool, outcome.status, claimed.arguments, write=True, confirmed=True))
     content = scrub(outcome.content)
     if outcome.status == "ok":
         note = f"The user confirmed the pending action ({claimed.tool}) and it was executed. Result (data): {content}"
@@ -925,6 +958,8 @@ async def _run(
             if action_id:
                 entry["actionId"] = action_id
             tool_log.append(entry)
+            is_write = writer is not None and writer.needs_confirmation(call.name)
+            ctx.observed.append(_observed(call.name, status, call.arguments, write=is_write))
             if on_tool:
                 await on_tool(entry)
             if status == "pending" and proposed is not None:
@@ -1000,7 +1035,18 @@ async def _run(
         prompt_hash,
         _waiting(ctx, proposed),
         action_result,
+        list(ctx.observed),
     )
+
+
+def _observed(tool: str, status: str, arguments: dict[str, Any] | None, *, write: bool, confirmed: bool = False) -> dict[str, Any]:
+    return {
+        "tool": tool,
+        "status": status,
+        "arguments": dict(arguments) if arguments else arguments,
+        "write": write,
+        "confirmed": confirmed,
+    }
 
 
 def _waiting(ctx: _Context, proposed: PendingAction | None) -> dict[str, Any] | None:

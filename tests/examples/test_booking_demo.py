@@ -104,3 +104,18 @@ def test_cancel_needs_the_same_phone_and_is_idempotent():
     ok, again = run(call(srv, "cancel", booking_id=bid, customer_phone=PHONE, idempotency_key="cancel-002"))
     assert ok and again["status"] == "cancelled"
     assert book(srv, key="key-0003")[0]  # the time is free again
+
+
+def test_sandbox_reset_exists_only_in_sandbox_mode_and_resets_data_and_clock():
+    async def names(srv: MCPServer) -> set[str]:
+        async with Client(srv) as client:
+            return {t.name for t in (await client.list_tools()).tools}
+
+    assert "sandbox_reset" not in run(names(server()))
+    srv = build_server(clock=lambda: NOW, sandbox=True)
+    assert book(srv)[0]
+    ok, out = run(call(srv, "sandbox_reset", now="2026-12-10T08:00:00-03:00"))
+    assert ok and out["now"] == "2026-12-10T08:00"
+    assert run(call(srv, "my_bookings", customer_phone=PHONE))[1]["bookings"] == []
+    assert not book(srv, key="key-0002")[0]  # 2026-12-09 is in the past on the new clock
+    assert not run(call(srv, "sandbox_reset", now="2026-12-10T08:00"))[0]  # an offset is required

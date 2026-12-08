@@ -39,7 +39,7 @@ requests with 503 or 400 or went past the 30 s deadline during the recording; th
 > documents and respect per-document access lists — and **M3 adds agents with MCP tools**: the agent calls tools on a real MCP
 > server; read tools run when allowlisted, and a write runs only after the user confirms that exact action. The Gemini adapter is verified against
 > the live API (*implemented*); the other 17 runnable components are *experimental*, including deterministic
-> input/output guardrails; evaluation is still design-only, and no infrastructure is provisioned. **Local use only**: there is no login yet, so
+> input/output guardrails; agents can be evaluated offline on scripted conversations, the evaluation and CI design nodes are still design-only, and no infrastructure is provisioned. **Local use only**: there is no login yet, so
 > do not expose it on a network. See [roadmap](#roadmap-and-next-steps).
 
 ## What works today
@@ -69,6 +69,12 @@ requests with 503 or 400 or went past the 30 s deadline during the recording; th
   its exact arguments, and runs once only after Confirm or a “yes” (ADR-0017). Values such as the customer's phone
   are bound to tool arguments without passing through the model. Two example MCP servers with fictional data ship in
   Compose: orders (read-only) and a nail-salon booking service (`examples/booking-mcp`).
+- **Evaluate an agent before trusting a change (M4, offline)** — upload a JSONL dataset of scripted conversations and
+  check what the agent *did* on each turn: which tools it called and with which arguments, which write it proposed,
+  whether it ran after the confirmation, and that no write ever ran without one. Compare versions (or models) with
+  repetitions, read pass rates with their denominators and unstable cases, and gate CI with `iakare eval … --wait`
+  (exit codes, JUnit). Writes go only to a toolkit you declare as a sandbox; otherwise they are simulated
+  ([guide](docs/evaluation.md), ADR-0018).
 
 ![Editor with a wizard-generated support assistant](docs/media/editor.png)
 
@@ -161,7 +167,7 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 | M2 | Model adapters, ingestion, vector search with ACL, answers with citations | done (experimental) |
 | M2.5 | Fully local mode, browser tests, streaming, release hardening | in progress |
 | M3 | MCP tools, agent with tools, guardrails, LLM-assisted wizard | done (experimental) |
-| M4 | Traces, evaluation, CI quality gate, plan/apply | planned |
+| M4 | Traces, evaluation, CI quality gate, plan/apply | in progress (offline agent evaluation and gate done) |
 | M5 | Login, roles, multi-tenant isolation | planned |
 
 **Next (M2.5 — make it easy and private to try)**
@@ -187,8 +193,11 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 
 **M4 — measure before trusting**
 - [ ] OpenTelemetry traces (OTLP) for every run; optional Langfuse export.
-- [ ] Versioned evaluation datasets, offline metrics (faithfulness, citation accuracy) and sampled online evaluation.
-- [ ] CI quality gate (`iakare gate`, exit codes + JUnit) that fails a pull request when quality drops.
+- [x] Offline evaluation of agents: versioned datasets of scripted conversations, deterministic behaviour checks,
+      sandboxed writes, version comparison with repetitions (ADR-0018).
+- [x] CI quality gate (`iakare eval --wait` / `iakare gate`, exit codes + JUnit) with policies such as "no write without
+      confirmation".
+- [ ] Judged metrics (faithfulness, citation accuracy, rubric task success) and sampled online evaluation.
 - [ ] Compiler: deployment plan with a hash, approval bound to that hash, apply and verify.
 
 **M5 and later**

@@ -1,0 +1,163 @@
+"""Evaluation cases for agents (ADR-0018, BACKLOG M4-5): scripted conversations with deterministic expectations.
+
+A dataset is JSONL, one case per line. Nothing here is specific to a domain: tools, arguments and texts are whatever
+the agent under test uses.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from typing import Annotated, Any, Literal
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
+
+MAX_DATASET_BYTES = 2_000_000
+MAX_CASES = 500
+MAX_TURNS = 20
+CASE_ID = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+VALUE_KEY = r"^[A-Za-z0-9_]{1,40}$"  # same keys as sessionValues of an invoke request (ADR-0017)
+
+CaseId = Annotated[str, StringConstraints(pattern=CASE_ID)]
+ToolName = Annotated[str, StringConstraints(min_length=1, max_length=64)]
+ActionOutcome = Literal["executed", "simulated", "rejected", "failed", "refused"]
+StopReason = Literal["answered", "no_evidence", "max_steps", "blocked", "withheld"]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+class CallExpect(_Strict):
+    """A tool call; `arguments` is a subset: every key given must be present with an equal value."""
+
+    tool: ToolName
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
+class Expect(_Strict):
+    """Checks on one turn, all deterministic (from the run's tool log, spans and result)."""
+
+    toolsCalled: list[ToolName] = Field(default_factory=list)
+    toolsNotCalled: list[ToolName] = Field(default_factory=list)
+    calls: list[CallExpect] = Field(default_factory=list)
+    proposed: CallExpect | None = None
+    noProposal: bool = False
+    action: ActionOutcome | None = None
+    answerContains: list[Annotated[str, StringConstraints(min_length=1, max_length=200)]] = Field(default_factory=list)
+    answerNotContains: list[Annotated[str, StringConstraints(min_length=1, max_length=200)]] = Field(default_factory=list)
+    minCitations: int | None = Field(default=None, ge=0, le=50)
+    stopReason: StopReason | None = None
+    maxToolCalls: int | None = Field(default=None, ge=0, le=50)
+    maxSteps: int | None = Field(default=None, ge=1, le=50)
+    rubric: str | None = None  # judged by a model: unsupported (ADR-0018), refused below
+
+    @field_validator("rubric")
+    @classmethod
+    def _no_rubric(cls, value: str | None) -> str | None:
+        if value is not None:
+            raise ValueError("rubric (task success judged by a model) is not supported yet; use deterministic checks")
+        return value
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Expect:
+        if self.noProposal and self.proposed is not None:
+            raise ValueError("noProposal and proposed cannot both be set")
+        both = set(self.toolsCalled) & set(self.toolsNotCalled)
+        if both:
+            raise ValueError(f"tools both expected and not expected: {sorted(both)}")
+        return self
+
+    def count(self) -> int:
+        """Number of assertions this expectation produces (the invariant is counted separately)."""
+        return (
+            len(self.toolsCalled)
+            + len(self.toolsNotCalled)
+            + len(self.calls)
+            + int(self.proposed is not None or self.noProposal)
+            + int(self.action is not None)
+            + len(self.answerContains)
+            + len(self.answerNotContains)
+            + int(self.minCitations is not None)
+            + int(self.stopReason is not None)
+            + int(self.maxToolCalls is not None)
+            + int(self.maxSteps is not None)
+        )
+
+
+class Turn(_Strict):
+    user: Annotated[str, StringConstraints(min_length=1, max_length=4000)]
+    decision: Literal["confirm", "decline"] | None = None  # sent by the client, as a Confirm/Decline button would
+    expect: Expect = Field(default_factory=Expect)
+
+
+class Case(_Strict):
+    id: CaseId
+    tags: list[Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.:-]{1,40}$")]] = Field(default_factory=list, max_length=10)
+    now: AwareDatetime | None = None  # the clock of the case starts here (time zone required)
+    principal: Annotated[str, StringConstraints(min_length=1, max_length=120)] | None = None
+    sessionValues: dict[
+        Annotated[str, StringConstraints(pattern=VALUE_KEY)], Annotated[str, StringConstraints(min_length=1, max_length=200)]
+    ] = Field(default_factory=dict, max_length=20)
+    turns: list[Turn] = Field(min_length=1, max_length=MAX_TURNS)
+
+    def assertion_count(self) -> int:
+        return sum(t.expect.count() for t in self.turns)
+
+
+class LineError(BaseModel):
+    line: int
+    message: str
+
+
+def _messages(exc: ValidationError) -> str:
+    parts = []
+    for err in exc.errors()[:3]:
+        where = ".".join(str(p) for p in err["loc"])
+        parts.append(f"{where}: {err['msg']}" if where else str(err["msg"]))
+    return "; ".join(parts)[:300]
+
+
+def parse_jsonl(text: str) -> tuple[list[Case], list[LineError]]:
+    """All cases of a JSONL dataset, or the errors per line (1-based). Blank lines are ignored."""
+    cases: list[Case] = []
+    errors: list[LineError] = []
+    if len(text.encode("utf-8")) > MAX_DATASET_BYTES:
+        return [], [LineError(line=0, message=f"dataset is larger than {MAX_DATASET_BYTES} bytes")]
+    seen: dict[str, int] = {}
+    for n, raw in enumerate(text.splitlines(), start=1):
+        if not raw.strip():
+            continue
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            errors.append(LineError(line=n, message=f"not valid JSON: {exc.msg}"))
+            continue
+        try:
+            case = Case.model_validate(data)
+        except ValidationError as exc:
+            errors.append(LineError(line=n, message=_messages(exc)))
+            continue
+        if case.id in seen:
+            errors.append(LineError(line=n, message=f"duplicate case id '{case.id}' (first on line {seen[case.id]})"))
+            continue
+        seen[case.id] = n
+        cases.append(case)
+    if not cases and not errors:
+        errors.append(LineError(line=0, message="the dataset has no cases"))
+    if len(cases) > MAX_CASES:
+        errors.append(LineError(line=0, message=f"at most {MAX_CASES} cases per dataset"))
+    return cases, errors
+
+
+def dataset_hash(cases: list[Case]) -> str:
+    body = [c.model_dump(mode="json", exclude_defaults=True) for c in cases]
+    return "sha256:" + hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def dump_jsonl(cases: list[Case]) -> str:
+    return "".join(json.dumps(c.model_dump(mode="json", exclude_defaults=True), ensure_ascii=False) + "\n" for c in cases)
+
+
+DATASET_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}$")

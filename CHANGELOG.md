@@ -5,6 +5,20 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased] — M3: agents with tools
 
 ### Added
+- Offline evaluation of agents (ADR-0018, BACKLOG M4-5..M4-9), generic for any agent with tools: JSONL datasets of
+  scripted conversations (user turns, Confirm/Decline decisions, session values, a fixed clock per case), versioned and
+  validated per line; deterministic checks per turn (tools called and not called, arguments as a subset, the write
+  proposed or none, the action's outcome, answer text, citations, stop reason, step and tool-call counts) plus the
+  platform invariant "no write without the user's confirmation"; a judged rubric is refused as unsupported. Runs on one
+  or more saved versions (other stacks of the same project too) with repetitions, through the same serving code as a
+  real request, as a resumable worker job. Isolation: per-toolkit evaluation URL; writes run only against toolkits
+  declared as a sandbox, otherwise they are simulated; a sandbox reset tool before each case; a new session per case,
+  deleted afterwards. Report: cases and checks passed with denominators, unstable cases, provider errors by code,
+  latency p50/p95, tokens, paired bootstrap difference between versions. Gate policies (pass / fail / insufficient;
+  missing evidence never passes), `iakare eval` / `iakare gate` (exit 0/1/2, JUnit XML), API under
+  `/api/v1/stacks/{id}/eval`, an Evaluate section in the Run panel, migration 0005, guide `docs/evaluation.md`.
+- Booking example: `BOOKING_SANDBOX=1` adds `sandbox_reset` (clears bookings, sets the clock); reference dataset in
+  `examples/booking-mcp/eval/` (9 cases).
 - MCP toolkit over Streamable HTTP with the official SDK (`mcp` 2.3.0, ADR-0012): discovery
   (`POST /api/v1/connections/tools`, effect and schema hash per tool), allowlist + denylist, writes and undeclared
   effects refused, schema pinning, argument validation and budgets before any network call, bounded and sanitized

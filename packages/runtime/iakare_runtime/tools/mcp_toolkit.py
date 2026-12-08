@@ -327,6 +327,25 @@ class McpToolkit:
         status: CallStatus = "error" if result.is_error else "ok"
         return ToolOutcome(status, text, "tool reported an error" if result.is_error else None, _ms(started), size, truncated)
 
+    async def reset(self, tool: str, now: str | None) -> ToolOutcome:
+        """Evaluation only (ADR-0018): call a sandbox's reset tool before a case. It is never offered to the model and
+        the caller only uses it on a toolkit the evaluation declared as a sandbox. `now` is sent when its schema has it."""
+        found = next((t for t in await self.discover() if t.name == tool), None)
+        if found is None:
+            return ToolOutcome("blocked", f"Reset refused: the server has no tool {tool}.", "reset tool not found")
+        args = {"now": now} if now and "now" in (found.input_schema.get("properties") or {}) else {}
+        started = time.perf_counter()
+        try:
+            result = await self._require().call_tool(tool, args, read_timeout_seconds=self._timeout_s)
+        except MCPError as exc:
+            return ToolOutcome("error", f"Reset failed (MCP error {exc.code}).", f"mcp error {exc.code}", _ms(started))
+        except Exception:  # noqa: BLE001 - transport failure becomes an observable error
+            return ToolOutcome("error", "Reset failed: the server is unreachable.", "unreachable", _ms(started))
+        text, size, truncated = self._render(result)
+        if result.is_error:
+            return ToolOutcome("error", text, "reset tool reported an error", _ms(started), size, truncated)
+        return ToolOutcome("ok", text, None, _ms(started), size, truncated)
+
     def _render(self, result: CallToolResult) -> tuple[str, int, bool]:
         """Tool output is untrusted data: text blocks and structured content only, control characters removed,
         cut at maxOutputBytes. Images, audio and embedded resources are not passed to the model."""

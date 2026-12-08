@@ -1,4 +1,5 @@
-"""`iakare` command line (subset for M0/M1). Exit codes: 0 pass, 1 blocked, 2 invalid input/error."""
+"""`iakare` command line. Exit codes: 0 pass, 1 blocked (validate) or gate failed (eval, gate), 2 invalid input, error or
+insufficient evidence."""
 
 from __future__ import annotations
 
@@ -6,6 +7,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from iakare_core.eval_cli import ApiError, add_commands
 from iakare_core.harness.validate import validate_document
 from iakare_core.ir.canonical import semantic_hash
 from iakare_core.ir.yaml_io import DocumentError, dump_json, dump_yaml, load_document
@@ -68,10 +70,11 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("file")
     m.add_argument("--format", choices=["yaml", "json"], default="yaml")
     m.set_defaults(func=cmd_migrate)
+    add_commands(sub)
     args = parser.parse_args(argv)
     try:
         code: int = args.func(args)
-    except (DocumentError, OSError) as exc:
+    except (DocumentError, OSError, ApiError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     return code
