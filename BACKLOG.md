@@ -66,6 +66,9 @@ cost is unsupported (no verified prices), cancellation = deadline · M2-8: 15 co
 | M3-5 ✅ | LLM-assisted wizard: structured JSON validated by the harness, one repair, rule-based fallback | P1 | No private document sent without consent (ADR-0014); live Gemini run in PROGRESS |
 | M3-5b ✅ | Planner adjustments: features and allowlisted settings per template, schema-checked, diff on the card | P1 | ADR-0015; live Gemini run in PROGRESS |
 | M3-5c ✅ | Planner consensus (3 samples voted per item), temperature where honoured, in-memory cache, single-flight, limits, provenance | P1 | ADR-0016; accuracy and stability measured live (PROGRESS) |
+| M3-10 | Specialised planners per concern: separate requests (or agents) for data/RAG, guardrails (input/output validators), tools, evaluation/gates, each with its own narrow prompt, closed schema, consensus and cache entry; run only the sections the use case needs; the deterministic builder and harness keep cross-section consistency | P1 | Measured with `examples/planner-eval` against the single planner: design stability with tailoring above 5/12, accuracy not lower, tokens per interpretation reported |
+| M3-11 | Re-record `docs/assets/wizard-planner.gif` with the consensus UI (votes, cache notice, unused suggestions) | P3 | GIF matches the current wizard |
+| M3-12 | Default of the "Apply planner adjustments" checkbox (on today; off would keep the first design stable) | P2 | Owner's decision, based on the PROGRESS measurement |
 | M3-8 | Wizard: requirement files (metadata processed locally, preview and consent before sharing content) | P2 | Spec 02 step 3 |
 | M3-9 | Canvas assistant: JSON patch with diff, Apply to draft or Reject | P2 | Spec 02 "Assistente no canvas" |
 | M3-6 | Human approval of write tools bound to exact arguments, tool hash, user and expiry | P2 | Needs login (M5) for a meaningful "user" |
