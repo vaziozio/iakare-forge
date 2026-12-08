@@ -74,7 +74,9 @@ requests with 503 or 400 or went past the 30 s deadline during the recording; th
   whether it ran after the confirmation, and that no write ever ran without one. Compare versions (or models) with
   repetitions, read pass rates with their denominators and unstable cases, and gate CI with `iakare eval … --wait`
   (exit codes, JUnit). Writes go only to a toolkit you declare as a sandbox; otherwise they are simulated
-  ([guide](docs/evaluation.md), ADR-0018).
+  ([guide](docs/evaluation.md), ADR-0018). A judge model from your design adds faithfulness, relevance and rubric
+  scores, offline and on a sample of real requests after the answer is sent, each with its judge and prompt version
+  (ADR-0021).
 - **Run traces in your observability stack (M4)** — set `IAKARE_OTEL_ENDPOINT` and every run is exported over OTLP
   with the same steps as the Run panel (GenAI semantic conventions, trace id = run id), to Jaeger (Compose profile
   `tracing`), Langfuse or any collector. Counts, names and codes only: no question, answer or tool data
@@ -201,7 +203,9 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
       sandboxed writes, version comparison with repetitions (ADR-0018).
 - [x] CI quality gate (`iakare eval --wait` / `iakare gate`, exit codes + JUnit) with policies such as "no write without
       confirmation".
-- [ ] Judged metrics (faithfulness, citation accuracy, rubric task success) and sampled online evaluation.
+- [x] Judged metrics (faithfulness, answer relevance, rubric task success) and sampled online evaluation, with scores
+      on the run and the trace (ADR-0021).
+- [ ] Label-based retrieval metrics (recall@k, MRR, NDCG, exact match) on labelled datasets; judge calibration.
 - [ ] Compiler: deployment plan with a hash, approval bound to that hash, apply and verify.
 
 **M5 and later**

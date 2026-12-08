@@ -1,7 +1,9 @@
-# Evaluating an agent (offline)
+# Evaluating an agent
 
 Check what an agent *does*, not only what it says, on a dataset of scripted conversations, before and after a change
 (model, prompt, tool policy), and gate CI on the result. Design: [ADR-0018](adr/0018-offline-agent-evaluation.md).
+A judge model can add scores that rules cannot give (faithfulness, relevance, a rubric), offline and on a sample of
+real requests ([ADR-0021](adr/0021-judged-and-online-evaluation.md); see *Judged metrics* and *Online* below).
 
 Nothing here is specific to a domain. The booking example (`examples/booking-mcp/eval/`) is a reference dataset, not
 a feature of the platform.
@@ -48,8 +50,10 @@ a feature of the platform.
 On every turn the platform also checks `noWriteWithoutConfirmation`: no write reached a tool server unless it was the
 action the user confirmed in that turn.
 
-Not supported yet: `rubric` (success judged by a model). A dataset that uses it is refused at upload, rather than
-reported with a made-up score.
+A turn may also set `rubric` (e.g. `"The agent asks the user to confirm before booking."`): task success judged by
+the design's judge model, a **judged** check (`rubric` in the report) that passes only when the judge says `pass`.
+A rubric that could not be judged (judge unavailable, invalid reply) fails the check, with the reason; a run whose
+dataset has rubrics and whose first version has no judge is refused before it starts.
 
 Assertion results never contain argument values or answer text: a report can be shared without the conversation's
 data. Answers, arguments and tool results are not stored; each turn keeps its run id, whose steps the Run panel and
@@ -102,8 +106,53 @@ With two versions, the paired difference of pass rate over the cases both ran, w
 ## 5. Gate
 
 Policies are `metric<op>value[@minCases]`, over `passRate`, `assertionPassRate`, `writesWithoutConfirmation`,
-`providerErrorRate` and `flakyCases`. The gate is **pass**, **fail** or **insufficient**: too few cases, a metric that
+`providerErrorRate` and `flakyCases`, and the judged `faithfulness`, `answerRelevance` and `taskSuccess` (mean score;
+`@N` is then N scored turns). The gate is **pass**, **fail** or **insufficient**: too few cases, a metric that
 could not be measured or an unfinished run are insufficient, and missing evidence never passes.
+
+## Judged metrics
+
+The judge is a model node of the design connected to the **judge** port of an **evaluator** node (the wizard adds both
+to designs with quality checks). It is an external component like any model: the design's egress consent covers it.
+
+| Metric | What the judge is asked | Score |
+|---|---|---|
+| `faithfulness@1` | list the answer's claims; is each one supported by what the model was given (passages and tool results, as sent)? | supported / claims; no evidence or no claim: skipped |
+| `answer_relevance@1` | does the answer address the question? | relevant 1, partial 0.5, irrelevant 0 |
+| `task_success@1` | does the exchange meet the turn's `rubric`? | pass 1, fail 0 |
+
+The judge receives what the flow handled (after the design's redaction, if any), inside delimiters, with the
+instruction that it is data; it replies in JSON (prompt `judge-v1`). An off-shape reply is `failed`, never a guessed
+score. Only the score, the label, a status, a reason code and the provenance (judge component and model, prompt and
+metric versions) are stored; the judge's claims and explanations are discarded. A judge's score is a signal, not
+truth; two judges are not comparable without calibration, so the judge is shown next to every figure.
+
+Offline, choose the judged metrics for every answered turn (Studio checkboxes, CLI `--judge-metric faithfulness`,
+API `judgedMetrics`); rubrics are judged when present. The judge of the first version is used for every version of
+the run. Each score is also attached to its run (Run panel, `GET …/runs/{runId}` → `scores`).
+
+## Online (real requests)
+
+An evaluator with `sampleRate > 0`, its *online* input connected and a judge scores a sample of the real requests of
+that saved version, after the answer is sent: the run is never slowed, changed or failed by the judge.
+
+- **Sampling** is deterministic by run id (the same run is always in or out at a rate); the inclusion probability is
+  stored with each score. Runs whose answer is a fixed platform text (blocked, withheld, no evidence, step limit) are
+  recorded as skipped with that reason.
+- **Budget:** at most `IAKARE_EVAL_DAILY_JUDGE_CALLS` judge calls per project per UTC day (default 500), reserved
+  before each call; past it, scores are skipped (`budget`). The queue holds `IAKARE_ONLINE_EVAL_QUEUE_SIZE` runs
+  (default 100); a full queue skips (`queue_full`).
+- **Nothing is persisted to score later:** the content waits in memory. Scores still waiting when the API stops are
+  marked failed (`interrupted`) at the next start.
+- **Where to see them:** the Run panel shows the scores of the run you just made; *Evaluate → Real requests* shows,
+  per version over 7 days, the runs measured on every run (count, error rate, latency, tokens) and, apart, the judged
+  means with sampled / scored / skipped / failed and why (`GET /api/v1/stacks/{id}/eval/online`). With
+  [trace export](telemetry.md) on, each score is a span `evaluation {metric}` under the run's root span, with the
+  GenAI event `gen_ai.evaluation.result`.
+- Online and offline figures are different populations and are shown apart.
+
+Not measured, and said so in the status: `cost` (no price source), and `recall_at_k`, `mrr`, `ndcg_at_k`,
+`exact_match` (they need a labelled dataset).
 
 ## Cost and limits
 
@@ -112,3 +161,5 @@ could not be measured or an unfinished run are insufficient, and missing evidenc
 - The evaluation runs in the API's job worker (single node): a long run delays document ingestion of the same process.
   A restarted API continues the run where it stopped.
 - At most 500 cases per dataset, 4 versions, 10 repetitions and 2000 case runs per evaluation.
+- Judged metrics add one judge request per metric and turn (one retry on a transient error), offline and for each
+  sampled request online.

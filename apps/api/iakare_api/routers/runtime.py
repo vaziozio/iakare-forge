@@ -20,7 +20,7 @@ from iakare_api.config import Settings
 from iakare_api.deps import get_registry, get_session, get_settings_dep
 from iakare_api.errors import ProblemError
 from iakare_api.models import Document, Job, Run
-from iakare_api.runtime import knowledge, serving, sessions
+from iakare_api.runtime import knowledge, scoring, serving, sessions
 from iakare_api.runtime.deps import RuntimeDeps, get_runtime
 from iakare_api.runtime.local_models import local_info
 from iakare_api.runtime.secret_store import delete_secret, list_refs, make_lookup, put_secret
@@ -542,6 +542,8 @@ def run_detail(stack_id: str, run_id: str, session: SessionDep, settings: Settin
         "latencyMs": row.latency_ms,
         "createdAt": row.created_at.isoformat(),
         "spans": row.spans or [],
+        "source": row.source,
+        "scores": scoring.scores_of(session, row.id),  # judged scores, online or offline (ADR-0021)
     }
 
 

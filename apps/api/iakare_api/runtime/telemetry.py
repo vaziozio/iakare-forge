@@ -8,6 +8,7 @@ answer, prompt, tool argument or result, session id, principal or provider messa
 from __future__ import annotations
 
 import contextvars
+import hashlib
 import logging
 import uuid
 from collections.abc import Mapping
@@ -26,6 +27,13 @@ log = logging.getLogger("iakare.telemetry")
 # Set by the HTTP middleware: the X-Request-ID of the API log line of this request.
 correlation_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("iakare_correlation_id", default=None)
 _trace_id: contextvars.ContextVar[int | None] = contextvars.ContextVar("iakare_trace_id", default=None)
+_span_id: contextvars.ContextVar[int | None] = contextvars.ContextVar("iakare_span_id", default=None)
+
+# The evaluation event of the GenAI conventions (semantic-conventions-genai, status Development, checked 2026-12-08).
+EVALUATION_EVENT = "gen_ai.evaluation.result"
+EVALUATION_NAME = gen_ai.GEN_AI_EVALUATION_NAME
+EVALUATION_SCORE_VALUE = gen_ai.GEN_AI_EVALUATION_SCORE_VALUE
+EVALUATION_SCORE_LABEL = gen_ai.GEN_AI_EVALUATION_SCORE_LABEL
 
 # OTel's gen_ai.provider.name values (semantic conventions 0.67b1). A compatible endpoint can be anything: no name.
 PROVIDER_NAMES = {"gemini": "gcp.gemini", "openai": "openai", "anthropic": "anthropic"}
@@ -78,15 +86,29 @@ _SAFE_KEY = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_")
 
 
 class RunIdGenerator(RandomIdGenerator):
-    """The trace id of a run's root span is the run id (a UUID4: 128 random bits); span ids stay random."""
+    """The trace id of a run's root span is the run id (a UUID4: 128 random bits), and the root's span id is derived
+    from it, so scores computed later can be children of the root (ADR-0021). Other span ids stay random."""
 
     def generate_trace_id(self) -> int:
         forced = _trace_id.get()
         return forced if forced is not None else super().generate_trace_id()
 
+    def generate_span_id(self) -> int:
+        forced = _span_id.get()
+        if forced is not None:
+            _span_id.set(None)  # once: only the root span
+            return forced
+        return super().generate_span_id()
+
 
 def trace_id_of(run_id: str) -> str:
     return uuid.UUID(run_id).hex
+
+
+def root_span_id(run_id: str) -> int:
+    """64 bits derived from the run id, never 0 (an invalid span id in OTel)."""
+    value = int(hashlib.sha256(f"iakare-root:{run_id}".encode()).hexdigest()[:16], 16)
+    return value or 1
 
 
 def _value(value: Any) -> Any:
@@ -187,9 +209,13 @@ class RunTraces:
             root_attrs["iakare.correlation_id"] = correlation
         if run.error_code:
             root_attrs["error.type"] = run.error_code
-        root = self.tracer.start_span(
-            f"invoke_agent {agent}" if agent else "invoke_agent", kind=SpanKind.INTERNAL, start_time=started_ns, attributes=root_attrs
-        )
+        _span_id.set(root_span_id(run.id))
+        try:
+            root = self.tracer.start_span(
+                f"invoke_agent {agent}" if agent else "invoke_agent", kind=SpanKind.INTERNAL, start_time=started_ns, attributes=root_attrs
+            )
+        finally:
+            _span_id.set(None)
         if run.status != "succeeded":
             root.set_status(Status(StatusCode.ERROR))
         ctx = trace.set_span_in_context(root)
@@ -224,6 +250,45 @@ class RunTraces:
             span.end(end_time=start + int(float(step.get("duration_ms") or 0) * 1_000_000))
         root.end(end_time=max(end_ns, started_ns))
         return trace_id_of(run.id)
+
+    def export_scores(self, run_id: str, scores: list[dict[str, Any]]) -> None:
+        """One span `evaluation {metric}` per score, a child of the run's root span, carrying the GenAI event
+        `gen_ai.evaluation.result` (no explanation: it could quote the run's content). Never raises."""
+        try:
+            parent = trace.NonRecordingSpan(
+                trace.SpanContext(uuid.UUID(run_id).int, root_span_id(run_id), is_remote=True, trace_flags=trace.TraceFlags(1))
+            )
+            ctx = trace.set_span_in_context(parent)
+            for s in scores:
+                attrs: dict[str, Any] = {
+                    "iakare.run.id": run_id,
+                    "iakare.evaluation.source": s["source"],
+                    "iakare.evaluation.status": s["status"],
+                    "iakare.evaluation.metric_version": s["metricVersion"],
+                    "iakare.evaluation.prompt_version": s["promptVersion"],
+                }
+                for key, name in (
+                    ("judgeModel", "iakare.evaluation.judge_model"),
+                    ("judgeComponent", "iakare.evaluation.judge_component"),
+                    ("inclusionProbability", "iakare.evaluation.inclusion_probability"),
+                    ("reason", "iakare.evaluation.reason"),
+                ):
+                    if s.get(key) is not None:
+                        attrs[name] = s[key]
+                event: dict[str, Any] = {EVALUATION_NAME: s["metric"]}
+                if s.get("score") is not None:
+                    event[EVALUATION_SCORE_VALUE] = float(s["score"])
+                if s.get("label"):
+                    event[EVALUATION_SCORE_LABEL] = str(s["label"])
+                if s["status"] == "failed":
+                    event["error.type"] = str(s.get("reason") or "failed")
+                span = self.tracer.start_span(f"evaluation {s['metric']}", context=ctx, kind=SpanKind.INTERNAL, attributes=attrs)
+                span.add_event(EVALUATION_EVENT, attributes=event)
+                if s["status"] == "failed":
+                    span.set_status(Status(StatusCode.ERROR))
+                span.end()
+        except Exception:
+            log.exception("score export failed run=%s", run_id)
 
     def shutdown(self) -> None:
         self.provider.shutdown()

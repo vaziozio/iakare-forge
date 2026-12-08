@@ -21,7 +21,20 @@ MIN_PAIRED_CASES = 10
 MAX_TARGETS = 4
 MAX_REPETITIONS = 10
 
-Metric = Literal["passRate", "assertionPassRate", "writesWithoutConfirmation", "providerErrorRate", "flakyCases"]
+Metric = Literal[
+    "passRate",
+    "assertionPassRate",
+    "writesWithoutConfirmation",
+    "providerErrorRate",
+    "flakyCases",
+    "faithfulness",
+    "answerRelevance",
+    "taskSuccess",
+]
+# Judged metrics (ADR-0021): mean score over the turns the judge scored; `minCases` of a policy is then the minimum
+# number of scored turns.
+JUDGED: dict[str, str] = {"faithfulness": "faithfulness", "answerRelevance": "answer_relevance", "taskSuccess": "task_success"}
+JudgedMetricName = Literal["faithfulness", "answer_relevance"]
 Op = Literal[">=", "<=", "==", ">", "<"]
 GateStatus = Literal["pass", "fail", "insufficient"]
 
@@ -69,6 +82,14 @@ class RunConfig(_Strict):
     environment: Environment = Field(default_factory=Environment)
     policies: list[Policy] = Field(default_factory=list, max_length=20)
     tags: list[str] = Field(default_factory=list, max_length=10)  # run only cases with one of these tags
+    # Judged on every answered turn by the evaluator's judge of the first target (ADR-0021).
+    judgedMetrics: list[JudgedMetricName] = Field(default_factory=list, max_length=2)
+
+    @model_validator(mode="after")
+    def _unique_metrics(self) -> RunConfig:
+        if len(set(self.judgedMetrics)) != len(self.judgedMetrics):
+            raise ValueError("judgedMetrics has duplicates")
+        return self
 
 
 def _rate(num: int, den: int) -> dict[str, Any]:
@@ -92,6 +113,7 @@ def summarize(results: list[dict[str, Any]], repetitions: int) -> dict[str, Any]
     latencies: list[float] = []
     tokens_in = tokens_out = 0
     tokens_missing = 0
+    judged: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for r in results:
         by_case[r["caseId"]].append(bool(r["passed"]))
         writes += int(r.get("writesWithoutConfirmation") or 0)
@@ -109,6 +131,8 @@ def summarize(results: list[dict[str, Any]], repetitions: int) -> dict[str, Any]
             for a in t.get("assertions", []):
                 assertions_total += 1
                 assertions_passed += int(bool(a["passed"]))
+            for o in t.get("judged", []):
+                judged[str(o["metric"])].append(o)
     executions = sum(len(v) for v in by_case.values())
     passed = sum(sum(v) for v in by_case.values())
     per_case = {cid: {"passed": sum(v), "runs": len(v)} for cid, v in sorted(by_case.items())}
@@ -126,6 +150,22 @@ def summarize(results: list[dict[str, Any]], repetitions: int) -> dict[str, Any]
         "latencyMs": {"p50": _percentile(latencies, 50), "p95": _percentile(latencies, 95), "turns": len(latencies)},
         "tokens": {"input": tokens_in, "output": tokens_out, "turnsWithoutUsage": tokens_missing},
         "perCase": per_case,
+    } | {name: _judged(judged.get(metric, [])) for name, metric in JUDGED.items()}
+
+
+def _judged(outcomes: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Mean of the scores the judge gave, with what was skipped or failed and why; None when never asked."""
+    if not outcomes:
+        return None
+    scores = [float(o["score"]) for o in outcomes if o["status"] == "evaluated" and o.get("score") is not None]
+    reasons = Counter(f"{o['status']}:{o.get('reason')}" for o in outcomes if o["status"] != "evaluated")
+    return {
+        "value": round(statistics.fmean(scores), 4) if scores else None,
+        "scored": len(scores),
+        "asked": len(outcomes),
+        "skipped": sum(1 for o in outcomes if o["status"] == "skipped"),
+        "failed": sum(1 for o in outcomes if o["status"] == "failed"),
+        "reasons": dict(sorted(reasons.items())),
     }
 
 
@@ -186,7 +226,10 @@ def gate(summaries: dict[str, dict[str, Any]], policies: list[Policy], *, comple
                 check |= {"status": "insufficient", "reason": "no such target"}
             elif not complete:
                 check |= {"status": "insufficient", "reason": "the run did not finish"}
-            elif s["cases"] < p.minCases:
+            elif p.metric in JUDGED and (s.get(p.metric) or {}).get("scored", 0) < p.minCases:
+                scored = (s.get(p.metric) or {}).get("scored", 0)
+                check |= {"status": "insufficient", "reason": f"{scored} scored turn(s), the policy needs {p.minCases}"}
+            elif p.metric not in JUDGED and s["cases"] < p.minCases:
                 check |= {"status": "insufficient", "reason": f"{s['cases']} case(s), the policy needs {p.minCases}"}
             elif measured is None:
                 check |= {"status": "insufficient", "reason": "the metric could not be measured"}

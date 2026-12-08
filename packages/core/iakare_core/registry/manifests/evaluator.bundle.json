@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "category": "evaluator",
   "displayName": "Evaluator bundle",
-  "description": "Runs a set of metrics online (sampled traces) and/or offline (datasets). Judge needed only for judge-based metrics.",
+  "description": "Scores a sample of real runs (online, sampleRate) and evaluation runs (offline) with a judge model on its judge port: faithfulness and answer relevance; latency, error rate and token usage are measured on every run. cost and label-based metrics (recall_at_k, mrr, ndcg_at_k, exact_match) are not measured yet and are reported as such. Never on the request path: a judge failure never changes a run.",
   "documentationUrl": null,
   "capabilities": [
     "evaluation.online",
@@ -109,7 +109,7 @@
   },
   "targetMilestone": "M4",
   "license": "Apache-2.0",
-  "status": "planned",
-  "executable": false,
+  "status": "experimental",
+  "executable": true,
   "compatibilityVersion": "v2alpha1"
 }

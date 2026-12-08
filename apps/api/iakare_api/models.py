@@ -218,6 +218,8 @@ class Run(Base):
     citations: Mapped[int] = mapped_column(Integer, default=0)
     no_evidence: Mapped[bool] = mapped_column(Boolean, default=False)
     spans: Mapped[list[dict[str, Any]]] = mapped_column(JsonType)
+    # "request" (a real request) or "eval" (an offline evaluation turn): online figures count requests only.
+    source: Mapped[str] = mapped_column(String(10), default="request", server_default="request")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -322,3 +324,39 @@ class EvalResult(Base):
     data: Mapped[dict[str, Any]] = mapped_column(JsonType)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     __table_args__ = (UniqueConstraint("run_id", "target", "case_id", "repetition", name="uq_eval_results_execution"),)
+
+
+class EvalScore(Base):
+    """A judged score of one run (ADR-0021): online (sampled) or offline (an evaluation run's turn). Score, label,
+    status and provenance only: no question, answer, evidence or judge explanation."""
+
+    __tablename__ = "eval_scores"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(64))
+    stack_id: Mapped[str] = mapped_column(ForeignKey("stacks.id", ondelete="CASCADE"))
+    project_id: Mapped[str] = mapped_column(String(36))
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), index=True)
+    revision: Mapped[int] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(10))  # online | offline
+    eval_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    metric: Mapped[str] = mapped_column(String(40))
+    metric_version: Mapped[str] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(12))  # queued | evaluated | skipped | failed
+    score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    label: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    judge_component: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    judge_model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    prompt_version: Mapped[str] = mapped_column(String(20))
+    inclusion_probability: Mapped[float | None] = mapped_column(Float, nullable=True)
+    judge_calls: Mapped[int] = mapped_column(Integer, default=0)
+    input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (
+        UniqueConstraint("run_id", "metric", "source", name="uq_eval_scores_run_metric"),
+        Index("ix_eval_scores_project_created", "project_id", "created_at"),
+        Index("ix_eval_scores_stack_revision", "stack_id", "revision", "source"),
+    )

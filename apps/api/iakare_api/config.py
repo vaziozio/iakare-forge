@@ -42,12 +42,16 @@ class Settings(BaseSettings):
     planner_cache_ttl_seconds: int = 86_400
     planner_cache_entries: int = 256
     planner_calls_per_minute: int = 10  # 0 = no limit
-    planner_daily_tokens: int = 300_000
+    planner_daily_tokens: int = 300_000  # provider-reported input + output tokens per UTC day; 0 = no limit
     # Run traces over OTLP/HTTP (ADR-0019), off unless an endpoint is set: e.g. http://127.0.0.1:4318 (Jaeger, a
     # collector) or https://cloud.langfuse.com/api/public/otel. Headers carry the backend's credential.
     otel_endpoint: str | None = None
     otel_headers: SecretStr | None = None  # "Authorization=Basic …,x-langfuse-ingestion-version=4"; never logged
-    otel_service_name: str = "iakare-runtime"  # provider-reported input + output tokens per UTC day; 0 = no limit
+    otel_service_name: str = "iakare-runtime"
+    # Online evaluation (ADR-0021): judge calls per project and UTC day (reserved before each call), and the size of
+    # the in-process queue of sampled runs waiting for the judge (a full queue drops and counts).
+    eval_daily_judge_calls: int = 500
+    online_eval_queue_size: int = 100
 
 
 @lru_cache(maxsize=1)

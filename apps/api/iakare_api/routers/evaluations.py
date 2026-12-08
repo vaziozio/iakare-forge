@@ -13,7 +13,7 @@ from iakare_api.config import Settings
 from iakare_api.deps import get_registry, get_session, get_settings_dep
 from iakare_api.errors import ProblemError
 from iakare_api.models import EvalDataset, EvalRun
-from iakare_api.runtime import evaluation, knowledge
+from iakare_api.runtime import evaluation, knowledge, scoring
 from iakare_api.services import audit, get_stack
 from iakare_core.evaluation.models import DATASET_NAME, MAX_DATASET_BYTES, dump_jsonl
 from iakare_core.evaluation.report import RunConfig, junit
@@ -163,3 +163,16 @@ def run_gate(
         return Response(xml, media_type="application/xml")
     out: dict[str, Any] = {"runId": run.id, "runStatus": run.status} | rep["gate"]
     return out
+
+
+@router.get("/online")
+def online(
+    stack_id: str,
+    session: SessionDep,
+    settings: SettingsDep,
+    revision: Annotated[int | None, Query(ge=1)] = None,
+    days: Annotated[int, Query(ge=1, le=90)] = 7,
+) -> dict[str, Any]:
+    """Online figures of real requests (ADR-0021): measured on every run, and judged scores of the sampled ones."""
+    stack = get_stack(session, settings.tenant_id, stack_id)
+    return scoring.online_summary(session, stack, revision, days)

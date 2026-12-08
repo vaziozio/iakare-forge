@@ -49,6 +49,10 @@ Langfuse shows the steps, models and token counts, **without input or output**: 
 | `embed.query` | `embeddings` | the embedding provider's own vendor |
 | anything else | `iakare.{step}` | guardrails, tool discovery, action proposal/simulation |
 
+Judged scores (ADR-0021) arrive later, as spans `evaluation {metric}` that are children of the run's root span (its
+span id is derived from the run id), each with the event `gen_ai.evaluation.result` (`gen_ai.evaluation.name`,
+`score.value`, `score.label`, `error.type` when it failed) and `iakare.evaluation.*` provenance; never an explanation.
+
 A failed step has status ERROR and `error.type` = the platform's error code. Pending, blocked, withheld and simulated
 steps keep status OK with `iakare.status`.
 

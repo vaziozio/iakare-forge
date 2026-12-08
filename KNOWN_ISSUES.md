@@ -9,7 +9,7 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
   the others stay `experimental` until a live run is recorded for them.
 - **Default model IDs can age.** Empty Gemini `modelId`s run with defaults checked on 2026-12-07; a run records the
   effective model, but a saved version without a pinned ID follows the default of the installed release. Pin a model
-  for reproducible runs. Rerankers, evaluation and telemetry nodes in a design are design-only (M4; run traces are exported by the API itself, see docs/telemetry.md) and block a run if
+  for reproducible runs. Rerankers, datasets, policies and telemetry nodes in a design are design-only (M4; run traces are exported by the API itself, see docs/telemetry.md; the evaluator node runs, ADR-0021) and block a run if
   they sit on the request path. Plan/Apply (provisioning) is not available.
 - Only **saved revisions** execute; drafts never do. The serving path must be `runtime.http → [security.input] →
   agent.bounded → [security.output] → runtime.response`.
@@ -66,6 +66,14 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
 - **Run traces (ADR-0019).** Built when a run ends: a run in progress is not visible in the trace backend, and a
   crash before the background flush loses those spans (the database row stays). The OTel GenAI conventions are
   incubating and may rename attributes. Langfuse shows no input/output by design; content capture is M4-4.
+
+- **Judged and online evaluation (ADR-0021).** A judge's score is a model's opinion, not truth: no calibration set or
+  human review sampling yet, and scores from different judges are not comparable. Online scoring runs in the API
+  process (one queue per process, no sharing between replicas); scores waiting when the process stops are lost and
+  marked `interrupted`, because the content is never persisted. `cost` and label-based metrics (recall@k, MRR, NDCG,
+  exact match) are listed by the evaluator but not measured. The OTel GenAI conventions moved to the
+  `semantic-conventions-genai` repository (status Development); `opentelemetry-semantic-conventions` 0.67b1 still
+  ships the same names, marked deprecated there.
 
 ## Security
 - **No authentication in local mode.** Single tenant `local`. Compose binds ports to `127.0.0.1` only. Do not expose the

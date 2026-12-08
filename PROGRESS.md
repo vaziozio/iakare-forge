@@ -1,5 +1,17 @@
 # Progress
 
+## 2026-12-08 — M4 part 3: judged metrics and online evaluation (BACKLOG M4-1, part)
+
+| Check | Evidence |
+|---|---|
+| Design | ADR-0021: the judge is a model node on the evaluator's judge port (covered by the design's egress consent); `faithfulness@1`, `answer_relevance@1`, `task_success@1` (rubric), prompt `judge-v1`, strict JSON parsing; the judge sees what the flow handled, in memory only; online sampling by `sha256(run id)` with the inclusion probability, bounded in-process queue, daily judge-call cap per project, skipped/failed with reason codes, unique score per run/metric/source, `interrupted` at startup; offline `judgedMetrics` and rubrics with one frozen judge per run; scores as `evaluation {metric}` spans under the run's root span with `gen_ai.evaluation.result` (checked 2026-12-08 in `open-telemetry/semantic-conventions-genai`, status Development); migration 0006 (`eval_scores`, `runs.source`), reversed and re-applied on a copy of the local database |
+| Tests | `tests/unit/test_judge.py` (12): share of supported claims, off-shape replies fail and are never guessed, label scales, skips before calling, content cannot close its block, deterministic and nested sampling, one retry then the error code, temperature not sent where it can be rejected, judged figures and `minCases` as scored turns in the gate, missing evidence insufficient. `tests/integration/test_online_eval.py` (6): a sampled booking run scored after the response (0.6667 and 1.0), the judge saw the question and the tool step, no question, answer, phone, name or slot in `eval_scores` or the exported spans, score spans children of the root span; a judge failure recorded without changing the run; `sampleRate 0` and the budget told apart; queued scores marked interrupted; offline rubric and faithfulness gated (fail on 0.6667 < 0.9), evaluation turns excluded from online figures; a run needing a judge without one refused. `evalFormat.test.ts` (+1) |
+| Live (Gemini `gemini-3.5-flash-lite` as model and judge, a copy of the booking design "my-ai-app (eval check)" with an evaluator at `sampleRate` 1 and the FAQ indexed; the original stack untouched; local Jaeger) | 2 real requests (FAQ cancellation policy, services and prices), both answered (9.3 s, 16.0 s) and both sampled: faithfulness 1.0 (2/2 and 3/3 claims supported), answer relevance 1.0 (relevant), 1 judge call per score, judge tokens 223–865 in / 6–137 out, judge latency 1.5–9.4 s, all after the response. Summary: 2 runs, error rate 0/2, p50 9.3 s / p95 16.0 s. Trace `cc1d434af75145848ea7e763c08f58ee` in Jaeger: 7 spans, `evaluation faithfulness` and `evaluation answer_relevance` children of the root with the `gen_ai.evaluation.result` event. Searching the trace and `eval_scores` for words of the questions, answers and judge claims found nothing. Studio: Run panel status line and *Evaluate → Real requests* show these figures. Found while checking: the live script's copied judge node lacked `deploymentMode` (harness blocker on the copy, fixed in its revision 2) |
+| Gates | ruff, ruff format, mypy (89 files), pytest 501 passed + 2 opt-in skipped, schemas with no drift, `iakare validate` (both examples), compose config, eslint, Prettier, tsc, vitest 30, vite build |
+
+Still open in M4-1: label-based retrieval metrics (recall@k, MRR, NDCG, exact match) on labelled datasets, cost (no
+price source), human review sampling and judge calibration.
+
 ## 2026-12-08 — M4 part 2: run traces as OpenTelemetry (BACKLOG M4-3)
 
 | Check | Evidence |

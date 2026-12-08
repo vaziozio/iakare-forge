@@ -1,7 +1,39 @@
 // Pure helpers of the Evaluate panel (ADR-0018): same target and policy syntax as the `iakare eval` CLI.
-import type { EvalPolicy, EvalTargetIn, Rate } from "../api/client";
+import type { EvalPolicy, EvalTargetIn, JudgedSummary, Rate, RunScore } from "../api/client";
 
-const METRICS = new Set(["passRate", "assertionPassRate", "writesWithoutConfirmation", "providerErrorRate", "flakyCases"]);
+const METRICS = new Set([
+  "passRate",
+  "assertionPassRate",
+  "writesWithoutConfirmation",
+  "providerErrorRate",
+  "flakyCases",
+  "faithfulness",
+  "answerRelevance",
+  "taskSuccess",
+]);
+
+const METRIC_NAMES: Record<string, string> = {
+  faithfulness: "Faithfulness",
+  answer_relevance: "Answer relevance",
+  task_success: "Task success (rubric)",
+};
+
+/** One judged score (ADR-0021), as a line: never a number for what was not scored. */
+export function scoreText(s: Pick<RunScore, "metric" | "status" | "score" | "label" | "reason">): string {
+  const name = METRIC_NAMES[s.metric] ?? s.metric;
+  if (s.status === "evaluated" && s.score !== null) return `${name}: ${s.score}${s.label ? ` (${s.label})` : ""}`;
+  if (s.status === "queued") return `${name}: scoring…`;
+  if (s.status === "skipped") return `${name}: skipped (${s.reason ?? "no reason"})`;
+  return `${name}: not scored (${s.reason ?? "failed"})`;
+}
+
+/** A judged mean with its denominator: "0.83 over 12 scored (2 skipped, 1 failed)", or "not measured". */
+export function judgedText(j: JudgedSummary | null | undefined): string {
+  if (!j) return "not asked";
+  const rest = [j.skipped && `${j.skipped} skipped`, j.failed && `${j.failed} failed`].filter(Boolean).join(", ");
+  const value = j.value === null ? "not measured" : String(j.value);
+  return `${value} over ${j.scored} scored${rest ? ` (${rest})` : ""}`;
+}
 const POLICY = /^(\w+)\s*(>=|<=|==|>|<)\s*(-?[0-9.]+)(?:@(\d+))?$/;
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };

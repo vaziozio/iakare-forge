@@ -224,6 +224,8 @@ export interface RuntimeStatus {
     memory?: boolean;
     toolkits?: string[];
     guardrails?: string[];
+    /** The design's evaluator (ADR-0021): online scoring of a sample of real runs. */
+    evaluation?: EvaluationStatus | null;
   };
   ingestion: { present: boolean; runnable: boolean; reasons: Reason[] };
   credentials: { ref: string; set: boolean }[];
@@ -418,6 +420,71 @@ export interface LocalModels {
   error?: string | null;
 }
 
+export interface EvaluationStatus {
+  node: string;
+  online: boolean;
+  offReason: string | null;
+  sampleRate: number;
+  judged: string[];
+  everyRun: string[];
+  notMeasured: Record<string, string>;
+  judge: { node: string; component: string; model: string | null } | null;
+  dailyJudgeCalls: number;
+}
+
+/** A judged score of a run (ADR-0021): score, label, status and provenance; never content. */
+export interface RunScore {
+  metric: string;
+  metricVersion: string;
+  source: "online" | "offline";
+  status: "queued" | "evaluated" | "skipped" | "failed";
+  score: number | null;
+  label: string | null;
+  reason: string | null;
+  judgeComponent: string | null;
+  judgeModel: string | null;
+  promptVersion: string;
+  inclusionProbability: number | null;
+  evalRunId: string | null;
+}
+
+export interface RunDetail {
+  id: string;
+  traceId: string;
+  status: string;
+  errorCode: string | null;
+  spans: Span[];
+  source: "request" | "eval";
+  scores: RunScore[];
+}
+
+export interface OnlineJudged {
+  sampled: number;
+  evaluated: number;
+  queued: number;
+  skipped: number;
+  failed: number;
+  mean: number | null;
+  reasons: Record<string, number>;
+  judges: string[];
+  promptVersions: string[];
+  inclusionProbability: number[];
+}
+
+export interface OnlineSummary {
+  window: { days: number; since: string };
+  revision: number | null;
+  population: string;
+  runs: {
+    total: number;
+    failed: number;
+    errorRate: Rate;
+    latencyMs: { p50: number | null; p95: number | null; runs: number };
+    tokens: { input: number; output: number; runsWithoutUsage: number };
+  };
+  judged: Record<string, OnlineJudged>;
+}
+
 /** Offline agent evaluation (ADR-0018). Reports hold outcomes, run ids, latency and tokens: never answers or arguments. */
 export interface EvalDataset {
   id: string;
@@ -427,6 +494,8 @@ export interface EvalDataset {
   cases: number;
   turns: number;
   assertions: number;
+  /** Turns with a rubric, judged by the design's judge model (ADR-0021). */
+  rubrics?: number;
   tags: string[];
   createdAt: string;
   created?: boolean;
@@ -439,7 +508,15 @@ export interface EvalTargetIn {
 }
 
 export interface EvalPolicy {
-  metric: "passRate" | "assertionPassRate" | "writesWithoutConfirmation" | "providerErrorRate" | "flakyCases";
+  metric:
+    | "passRate"
+    | "assertionPassRate"
+    | "writesWithoutConfirmation"
+    | "providerErrorRate"
+    | "flakyCases"
+    | "faithfulness"
+    | "answerRelevance"
+    | "taskSuccess";
   op: ">=" | "<=" | "==" | ">" | "<";
   value: number;
   minCases?: number;
@@ -453,6 +530,7 @@ export interface EvalRunIn {
   environment?: { toolkits: Record<string, { baseUrl?: string; sandbox?: boolean; resetTool?: string }> };
   policies: EvalPolicy[];
   tags: string[];
+  judgedMetrics?: ("faithfulness" | "answer_relevance")[];
 }
 
 export interface Rate {
@@ -474,6 +552,19 @@ export interface EvalSummary {
   latencyMs: { p50: number | null; p95: number | null; turns: number };
   tokens: { input: number; output: number; turnsWithoutUsage: number };
   perCase: Record<string, { passed: number; runs: number }>;
+  faithfulness?: JudgedSummary | null;
+  answerRelevance?: JudgedSummary | null;
+  taskSuccess?: JudgedSummary | null;
+}
+
+/** Mean of the judge's scores over the turns it scored; skipped and failed are counted apart. */
+export interface JudgedSummary {
+  value: number | null;
+  scored: number;
+  asked: number;
+  skipped: number;
+  failed: number;
+  reasons: Record<string, number>;
 }
 
 export interface EvalAssertion {
@@ -499,6 +590,7 @@ export interface EvalResultRow {
     stopReason?: string;
     tools?: { tool: string; status: string }[];
     assertions: EvalAssertion[];
+    judged?: { metric: string; status: string; score: number | null; label: string | null; reason: string | null }[];
   }[];
 }
 
@@ -526,6 +618,8 @@ export interface EvalRun {
   turns: number;
   policies: EvalPolicy[];
   tags: string[];
+  judgedMetrics?: string[];
+  judge?: { node: string; component: string; model: string; promptVersion: string } | null;
   createdAt: string;
   finishedAt: string | null;
   report?: {
@@ -641,8 +735,10 @@ export const api = {
   evalJunitUrl: (stackId: string, runId: string) =>
     `/api/v1/stacks/${encodeURIComponent(stackId)}/eval/runs/${encodeURIComponent(runId)}/gate?format=junit`,
   getRun: (stackId: string, runId: string) =>
-    request<{ id: string; status: string; errorCode: string | null; spans: Span[] }>(
-      `/api/v1/stacks/${encodeURIComponent(stackId)}/runs/${encodeURIComponent(runId)}`,
+    request<RunDetail>(`/api/v1/stacks/${encodeURIComponent(stackId)}/runs/${encodeURIComponent(runId)}`),
+  onlineEval: (stackId: string, revision?: number, days = 7) =>
+    request<OnlineSummary>(
+      `/api/v1/stacks/${encodeURIComponent(stackId)}/eval/online?days=${days}${revision ? `&revision=${revision}` : ""}`,
     ),
   deleteSession: (stackId: string, sessionId: string) =>
     request<{ sessionId: string; deleted: Record<string, number> }>(

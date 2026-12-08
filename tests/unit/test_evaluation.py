@@ -27,7 +27,7 @@ def test_dataset_errors_are_reported_per_line_and_nothing_partial() -> None:
             "{not json",
             CASE,  # duplicate id
             {"id": "x", "turns": []},
-            {"id": "y", "turns": [{"user": "a", "expect": {"rubric": "was it helpful?"}}]},
+            {"id": "y", "turns": [{"user": "a", "expect": {"rubric": ""}}]},  # an empty rubric
             {"id": "z", "now": "2026-12-08T09:00:00", "turns": [{"user": "a"}]},  # no time zone
             {"id": "w", "turns": [{"user": "a", "expect": {"toolsCalled": ["a"], "toolsNotCalled": ["a"]}}]},
         )
@@ -35,7 +35,7 @@ def test_dataset_errors_are_reported_per_line_and_nothing_partial() -> None:
     assert [c.id for c in cases] == ["book-1"]
     by_line = {e.line: e.message for e in errors}
     assert sorted(by_line) == [3, 4, 5, 6, 7, 8]
-    assert "duplicate" in by_line[4] and "not supported" in by_line[6] and "timezone" in by_line[7].lower()
+    assert "duplicate" in by_line[4] and "rubric" in by_line[6] and "timezone" in by_line[7].lower()
     assert parse_jsonl("\n\n")[1][0].message == "the dataset has no cases"
 
 

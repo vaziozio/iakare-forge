@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from iakare_core.composition.flatten import FlatGraph, FlatNode, flatten
+from iakare_core.evaluation import judge as judging
 from iakare_core.ir.models import EdgeKind, StackSpec
 from iakare_core.plugins.contracts import ErrorCode
 from iakare_core.registry.loader import Registry
@@ -75,6 +76,21 @@ class ServingPlan:
     toolkits: tuple[PlanNode, ...] = ()
     input_guard: PlanNode | None = None
     output_guard: PlanNode | None = None
+    evaluation: EvaluationPlan | None = None
+
+
+@dataclass(frozen=True)
+class EvaluationPlan:
+    """The design's evaluator node (ADR-0021): off the request path, it never blocks or changes a run."""
+
+    evaluator: PlanNode
+    judge: PlanNode | None
+    online: bool  # sampleRate > 0 and its online input connected
+    sample_rate: float
+    judged: tuple[str, ...]  # judged metrics it asks for (faithfulness, answer_relevance)
+    every_run: tuple[str, ...]  # measured on every run (latency, error_rate, token_usage)
+    not_measured: dict[str, str]  # metric -> why it is not measured
+    off_reason: str | None  # why online scoring is off, when it is
 
 
 @dataclass(frozen=True)
@@ -146,7 +162,9 @@ SERVING_COMPONENTS = (
     *MODEL_COMPONENTS,
 )
 # Every component the executor can run; tests keep this equal to the registry's REGISTERED_ADAPTERS.
-EXECUTABLE_COMPONENTS = frozenset(SERVING_COMPONENTS + INGESTION_COMPONENTS)
+# Off the request path: scores runs in the background (ADR-0021).
+EVALUATION_COMPONENTS = ("evaluator.bundle",)
+EXECUTABLE_COMPONENTS = frozenset(SERVING_COMPONENTS + INGESTION_COMPONENTS + EVALUATION_COMPONENTS)
 
 
 def _check_config(g: _Graph, plan_node: PlanNode | None, keys: tuple[str, ...]) -> None:
@@ -270,9 +288,12 @@ def compile_serving(stack: StackSpec, registry: Registry) -> ServingPlan:
         raise NotRunnable(g.reasons or [{"node": "", "reason": "incomplete serving path"}])
 
     used = {p.qid for p in (entry, agent, response, model, retrieval, vector, embedder, memory, input_guard, output_guard, *toolkits) if p}
+    evaluation = _evaluation(g)
     not_executed = []
     for qid, fn in sorted(g.flat.nodes.items()):
         if qid in used:
+            continue
+        if evaluation and qid in (evaluation.evaluator.qid, evaluation.judge.qid if evaluation.judge else None):
             continue
         comp = component_id(fn.node.componentRef)
         why = (
@@ -293,7 +314,48 @@ def compile_serving(stack: StackSpec, registry: Registry) -> ServingPlan:
         tuple(toolkits),
         input_guard,
         output_guard,
+        evaluation,
     )
+
+
+def _evaluation(g: _Graph) -> EvaluationPlan | None:
+    """The first enabled evaluator.bundle; its judge is the model node on its `judge` port."""
+    evaluators = [
+        q for q, fn in sorted(g.flat.nodes.items()) if fn.node.enabled and component_id(fn.node.componentRef) == "evaluator.bundle"
+    ]
+    if not evaluators:
+        return None
+    qid = evaluators[0]
+    node = PlanNode.of(g.node(qid))
+    metrics = [str(m) for m in node.config.get("metrics") or []]
+    judged = tuple(m for m in metrics if m in judging.ONLINE_METRICS)
+    every = tuple(m for m in metrics if m in judging.MEASURED_ON_EVERY_RUN)
+    not_measured = {m: judging.NOT_MEASURED[m] for m in metrics if m in judging.NOT_MEASURED}
+    judge: PlanNode | None = None
+    judge_qid = g.dependency(qid, "judge")
+    if judge_qid is not None:
+        fn = g.node(judge_qid)
+        if fn.node.enabled and component_id(fn.node.componentRef) in MODEL_COMPONENTS:
+            judge = PlanNode.of(fn)
+    rate = float(node.config.get("sampleRate") or 0)
+    connected = any(e.target.node == qid and e.target.port == "online" for e in g.flat.edges)
+    reason = None
+    if rate <= 0:
+        reason = "sampleRate is 0"
+    elif not connected:
+        reason = "its online input is not connected"
+    elif not judged:
+        reason = "no judged metric (faithfulness, answer_relevance) is selected"
+    elif judge is None:
+        reason = "no judge model is connected to its judge port"
+    else:
+        keys = ("modelId", "baseUrl") if judge.component == "model.openai-compatible" else ("modelId",)
+        before = len(g.reasons)
+        _check_config(g, judge, keys)  # an empty modelId takes the documented default, like the answering model
+        if len(g.reasons) > before:  # never blocks the run: online scoring is off instead
+            reason = "; ".join(r["reason"] for r in g.reasons[before:])
+            del g.reasons[before:]
+    return EvaluationPlan(node, judge, reason is None, rate, judged, every, not_measured, reason)
 
 
 def compile_ingestion(stack: StackSpec, registry: Registry) -> IngestionPlan:
@@ -403,6 +465,9 @@ class InvokeResult:
     # Every tool call with the model's arguments, for evaluation assertions only (ADR-0018). In memory: the API never
     # returns it and nothing stores it.
     observed_calls: list[dict[str, Any]] = field(default_factory=list)
+    # What the model received, as sent (after the design's redaction): for a judge (ADR-0021). In memory only.
+    sent_question: str = ""
+    evidence: list[str] = field(default_factory=list)
 
 
 Clock = Callable[[], datetime]
@@ -876,8 +941,10 @@ async def _run(
     prompt_hash = rag.instructions_hash(instructions)
     prompt_sources = [replace(src, text=scrub(src.text)) for src in sources] if redact_egress else sources
     content = rag.user_message(question, prompt_sources) if plan.retrieval else question
+    evidence = [f"source [{s.n}] {s.filename} p.{s.page}: {s.text}" for s in prompt_sources]
     if note:
         content += f"\n\n[Platform note, not written by the user: {note}]"
+        evidence.append(f"platform note: {note}")
     messages: list[ChatMessage] = [*history, ChatMessage("user", content)]
     max_out = int(plan.model.config.get("maxOutputTokens") or plan.agent.config.get("maxTokens") or 1024)
     max_steps = int(plan.agent.config.get("maxSteps") or 6)
@@ -966,6 +1033,7 @@ async def _run(
                 text = PENDING_NOTE.format(tool=call.name, arguments=json.dumps(proposed.arguments, ensure_ascii=False, sort_keys=True))
             else:
                 text = scrub(outcome.content) if outcome else f"Tool call refused: {reason}."
+            evidence.append(f"tool {call.name} ({status}): {text}")
             messages.append(ChatMessage("tool", text, tool_call_id=call.id, tool_name=call.name, is_error=status != "ok"))
     else:
         stop_reason = "max_steps"
@@ -1036,6 +1104,8 @@ async def _run(
         _waiting(ctx, proposed),
         action_result,
         list(ctx.observed),
+        question,
+        evidence,
     )
 
 

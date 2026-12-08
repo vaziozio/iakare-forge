@@ -5,6 +5,17 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased] — M3: agents with tools
 
 ### Added
+- Judged metrics and online evaluation (ADR-0021, BACKLOG M4-1): the design's `evaluator.bundle` node now runs
+  (experimental), with a judge model on its judge port. Metrics `faithfulness@1` (supported claims / claims, against
+  the passages and tool results the model was given), `answer_relevance@1` and `task_success@1` (a turn's `rubric`,
+  now accepted in datasets), prompt `judge-v1`, JSON replies parsed strictly (off-shape: failed, never guessed).
+  Online: deterministic sampling by run id at `sampleRate` with the inclusion probability stored, scoring after the
+  response through a bounded in-memory queue, a daily judge-call cap per project, skipped / failed with reason codes,
+  no duplicate scoring, interrupted scores marked at startup; the content is never persisted. Offline: `judgedMetrics`
+  on a run (CLI `--judge-metric`), one frozen judge per run with its provenance, gate policies on `faithfulness`,
+  `answerRelevance`, `taskSuccess`. Scores on the run (`scores` in run detail), `GET /api/v1/stacks/{id}/eval/online`,
+  the Run panel and *Evaluate → Real requests*, and on the trace as `evaluation {metric}` spans with the GenAI event
+  `gen_ai.evaluation.result`. Runs record their `source` (request or eval). Migration 0006.
 - Run traces exported as OpenTelemetry over OTLP/HTTP (ADR-0019, BACKLOG M4-3): one trace per run built from its
   recorded steps (GenAI semantic conventions: `invoke_agent`, `chat`, `execute_tool`, `retrieval`, `embeddings`);
   trace id = run id (`traceId` in the invoke response and run detail), the API log's `X-Request-ID` on the root span;

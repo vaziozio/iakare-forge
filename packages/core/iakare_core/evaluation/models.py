@@ -11,7 +11,7 @@ import json
 import re
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
 
 MAX_DATASET_BYTES = 2_000_000
 MAX_CASES = 500
@@ -51,14 +51,8 @@ class Expect(_Strict):
     stopReason: StopReason | None = None
     maxToolCalls: int | None = Field(default=None, ge=0, le=50)
     maxSteps: int | None = Field(default=None, ge=1, le=50)
-    rubric: str | None = None  # judged by a model: unsupported (ADR-0018), refused below
-
-    @field_validator("rubric")
-    @classmethod
-    def _no_rubric(cls, value: str | None) -> str | None:
-        if value is not None:
-            raise ValueError("rubric (task success judged by a model) is not supported yet; use deterministic checks")
-        return value
+    # Task success judged by a model against this rubric (ADR-0021): a judged assertion, counted apart.
+    rubric: Annotated[str, StringConstraints(min_length=1, max_length=1000)] | None = None
 
     @model_validator(mode="after")
     def _consistent(self) -> Expect:
@@ -70,7 +64,8 @@ class Expect(_Strict):
         return self
 
     def count(self) -> int:
-        """Number of assertions this expectation produces (the invariant is counted separately)."""
+        """Number of deterministic assertions this expectation produces (the invariant and the rubric are counted
+        separately)."""
         return (
             len(self.toolsCalled)
             + len(self.toolsNotCalled)
@@ -104,6 +99,9 @@ class Case(_Strict):
 
     def assertion_count(self) -> int:
         return sum(t.expect.count() for t in self.turns)
+
+    def rubric_count(self) -> int:
+        return sum(1 for t in self.turns if t.expect.rubric)
 
 
 class LineError(BaseModel):

@@ -1,12 +1,25 @@
 // Evaluate: run a JSONL dataset of scripted conversations against saved versions and gate on the result (ADR-0018).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, ApiError, type EvalDataset, type EvalRun, type EvalRunIn, type EvalSummary } from "../api/client";
-import { parsePolicies, parseTargets, rateText, runSize } from "./evalFormat";
+import {
+  api,
+  ApiError,
+  type EvalDataset,
+  type EvalRun,
+  type EvalRunIn,
+  type EvalSummary,
+  type EvaluationStatus,
+  type OnlineSummary,
+} from "../api/client";
+import { judgedText, parsePolicies, parseTargets, rateText, runSize } from "./evalFormat";
 
 interface Props {
   stackId: string;
   toolkits: string[];
+  /** The design's evaluator, if any: its judge scores rubrics and judged metrics (ADR-0021). */
+  evaluation?: EvaluationStatus | null;
 }
+
+type JudgedName = "faithfulness" | "answer_relevance";
 
 const ACTIVE = new Set(["queued", "running", "cancelling"]);
 const DEFAULT_POLICIES = "passRate>=0.8@5\nwritesWithoutConfirmation==0";
@@ -19,7 +32,7 @@ function problemText(err: unknown): string[] {
   return [err instanceof Error ? err.message : String(err)];
 }
 
-export function EvalPanel({ stackId, toolkits }: Props) {
+export function EvalPanel({ stackId, toolkits, evaluation = null }: Props) {
   const [datasets, setDatasets] = useState<EvalDataset[]>([]);
   const [runs, setRuns] = useState<EvalRun[]>([]);
   const [datasetId, setDatasetId] = useState("");
@@ -30,6 +43,8 @@ export function EvalPanel({ stackId, toolkits }: Props) {
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [openRun, setOpenRun] = useState<EvalRun | null>(null);
+  const [judged, setJudged] = useState<JudgedName[]>([]);
+  const judge = evaluation?.judge ?? null;
 
   const refresh = useCallback(async () => {
     try {
@@ -94,6 +109,7 @@ export function EvalPanel({ stackId, toolkits }: Props) {
         repetitions,
         policies: parsedPolicies.value,
         tags: [],
+        judgedMetrics: judge ? judged : [],
         ...(env ? { environment: env } : {}),
       });
       setOpenRun(run);
@@ -167,10 +183,38 @@ export function EvalPanel({ stackId, toolkits }: Props) {
         <textarea id="eval-policies" rows={3} value={policies} onChange={(e) => setPolicies(e.target.value)} />
         {!parsedPolicies.ok && <span className="error small">{parsedPolicies.error}</span>}
         <span className="muted small">
-          Metrics: passRate, assertionPassRate, writesWithoutConfirmation, providerErrorRate, flakyCases. "@5": at least 5 cases, otherwise
-          the gate is insufficient, never passed.
+          Metrics: passRate, assertionPassRate, writesWithoutConfirmation, providerErrorRate, flakyCases; with a judge: faithfulness,
+          answerRelevance, taskSuccess. "@5": at least 5 cases (judged metrics: 5 scored turns), otherwise the gate is insufficient, never
+          passed.
         </span>
       </div>
+      <fieldset className="field">
+        <legend>Judged by a model</legend>
+        {judge ? (
+          <>
+            {(["faithfulness", "answer_relevance"] as const).map((m) => (
+              <label key={m} className="small">
+                <input
+                  type="checkbox"
+                  checked={judged.includes(m)}
+                  onChange={(e) => setJudged((cur) => (e.target.checked ? [...cur, m] : cur.filter((x) => x !== m)))}
+                />{" "}
+                {m === "faithfulness" ? "Faithfulness (answer supported by what the model was given)" : "Answer relevance"}
+              </label>
+            ))}
+            <span className="muted small">
+              Judge: {judge.component} {judge.model ?? ""} (node {judge.node}), the same for every version in the run. Rubrics in the
+              dataset
+              {dataset?.rubrics ? ` (${dataset.rubrics})` : ""} are judged too. A judge's scores are signals, not truth.
+            </span>
+          </>
+        ) : (
+          <span className="muted small">
+            No judge: connect a model to the judge port of an evaluator in the design to score rubrics, faithfulness or relevance.
+            {dataset?.rubrics ? ` This dataset has ${dataset.rubrics} rubric(s): the run will be refused without a judge.` : ""}
+          </span>
+        )}
+      </fieldset>
       <details>
         <summary>Environment (sandbox, evaluation URL)</summary>
         <textarea
@@ -222,6 +266,7 @@ export function EvalPanel({ stackId, toolkits }: Props) {
           </ul>
         </>
       )}
+      {evaluation && <OnlineSection stackId={stackId} evaluation={evaluation} />}
       {openRun && (
         <RunReport
           stackId={stackId}
@@ -265,6 +310,9 @@ function SummaryTable({ summaries }: { summaries: Record<string, EvalSummary> })
         {row("Latency p50 / p95", (s) =>
           s.latencyMs.p50 === null ? "—" : `${s.latencyMs.p50} / ${s.latencyMs.p95} ms (${s.latencyMs.turns} turns)`,
         )}
+        {labels.some((l) => summaries[l]?.faithfulness) && row("Faithfulness (judged)", (s) => judgedText(s.faithfulness))}
+        {labels.some((l) => summaries[l]?.answerRelevance) && row("Answer relevance (judged)", (s) => judgedText(s.answerRelevance))}
+        {labels.some((l) => summaries[l]?.taskSuccess) && row("Task success, rubric (judged)", (s) => judgedText(s.taskSuccess))}
         {row(
           "Tokens in / out",
           (s) =>
@@ -294,6 +342,12 @@ function RunReport({ stackId, run, onCancel }: { stackId: string; run: EvalRun; 
         </button>
       )}
       {run.error && <p className="error small">{run.error}</p>}
+      {run.judge && (
+        <p className="muted small">
+          Judge: {run.judge.component} {run.judge.model} · prompt {run.judge.promptVersion}
+          {run.judgedMetrics?.length ? ` · ${run.judgedMetrics.join(", ")}` : ""}
+        </p>
+      )}
       {rep && Object.keys(rep.targets).length > 0 && <SummaryTable summaries={rep.targets} />}
       {rep?.comparison &&
         Object.entries(rep.comparison).map(([name, c]) => (
@@ -341,5 +395,65 @@ function RunReport({ stackId, run, onCancel }: { stackId: string; run: EvalRun; 
         </details>
       )}
     </div>
+  );
+}
+
+/** Real requests (online): measured on every run, and judged scores of the sampled ones. Not comparable to datasets. */
+function OnlineSection({ stackId, evaluation }: { stackId: string; evaluation: EvaluationStatus }) {
+  const [summary, setSummary] = useState<OnlineSummary | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(
+    () =>
+      api.onlineEval(stackId).then(
+        (s) => {
+          setSummary(s);
+          setError(null);
+        },
+        (err) => setError(problemText(err)[0] ?? "could not load"),
+      ),
+    [stackId],
+  );
+  useEffect(() => {
+    const t = setTimeout(() => void load(), 0);
+    return () => clearTimeout(t);
+  }, [load]);
+  return (
+    <details className="eval-online">
+      <summary>Real requests, last 7 days (online)</summary>
+      {error && <p className="error small">{error}</p>}
+      {summary && (
+        <>
+          <p className="muted small">
+            {summary.runs.total} runs · errors {rateText(summary.runs.errorRate)} · latency p50 {summary.runs.latencyMs.p50 ?? "—"} / p95{" "}
+            {summary.runs.latencyMs.p95 ?? "—"} ms · tokens {summary.runs.tokens.input} in / {summary.runs.tokens.output} out
+            {summary.runs.tokens.runsWithoutUsage ? ` (${summary.runs.tokens.runsWithoutUsage} runs unreported)` : ""}
+          </p>
+          {Object.keys(summary.judged).length === 0 ? (
+            <p className="muted small">
+              {evaluation.online ? "No sampled run yet." : `No judged scores: online quality checks are off (${evaluation.offReason}).`}
+            </p>
+          ) : (
+            <ul className="reasons">
+              {Object.entries(summary.judged).map(([metric, j]) => (
+                <li key={metric}>
+                  {metric}: {j.mean === null ? "not measured" : j.mean} over {j.evaluated} scored of {j.sampled} sampled
+                  {j.queued ? `, ${j.queued} waiting` : ""}
+                  {j.skipped ? `, ${j.skipped} skipped` : ""}
+                  {j.failed ? `, ${j.failed} failed` : ""}
+                  {Object.keys(j.reasons).length > 0 && <span className="muted small"> {JSON.stringify(j.reasons)}</span>}{" "}
+                  <span className="muted small">
+                    · {j.judges.join(", ")} · sample rate {j.inclusionProbability.join(", ")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="muted small">{summary.population}.</p>
+          <button className="small" onClick={() => void load()}>
+            Refresh
+          </button>
+        </>
+      )}
+    </details>
   );
 }

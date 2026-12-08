@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from fastapi import Request
@@ -19,6 +19,9 @@ from iakare_runtime.providers.base import Provider
 from iakare_runtime.secrets import SecretBackendUnavailable, SecretCipher
 from iakare_runtime.tools.mcp_toolkit import McpToolkit
 from iakare_runtime.vector import QdrantIndex
+
+if TYPE_CHECKING:
+    from iakare_api.runtime.scoring import OnlineScorer
 
 ProviderFactory = Callable[[str, dict[str, Any], dict[str, str], SecretLookup], Provider]
 ToolkitFactory = Callable[[str, dict[str, Any], dict[str, str], SecretLookup], McpToolkit]
@@ -34,6 +37,7 @@ class RuntimeDeps:
     toolkit_factory: ToolkitFactory
     planner_gate: PlannerGate = field(default_factory=PlannerGate, repr=False)
     traces: RunTraces | None = field(default=None, repr=False)  # OTLP export of finished runs (ADR-0019)
+    online: OnlineScorer | None = field(default=None, repr=False)  # judged online scores (ADR-0021), set at startup
     _index: QdrantIndex | None = field(default=None, repr=False)
 
     @property

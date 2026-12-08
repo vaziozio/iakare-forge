@@ -15,16 +15,17 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from iakare_api.errors import ProblemError
-from iakare_api.models import EvalDataset, EvalResult, EvalRun, Stack, utcnow
-from iakare_api.runtime import serving, sessions
+from iakare_api.models import EvalDataset, EvalResult, EvalRun, EvalScore, Stack, utcnow
+from iakare_api.runtime import scoring, serving, sessions
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_api.runtime.secret_store import make_lookup
-from iakare_core.evaluation.assertions import ObservedCall, TurnObservation, check, invariant
+from iakare_core.evaluation import judge as judging
+from iakare_core.evaluation.assertions import AssertionResult, ObservedCall, TurnObservation, check, invariant
 from iakare_core.evaluation.models import Case, dataset_hash, parse_jsonl
 from iakare_core.evaluation.report import Environment, Policy, RunConfig, build_report
 from iakare_core.registry.loader import Registry
 from iakare_runtime.actions import Decision
-from iakare_runtime.executor import Clock
+from iakare_runtime.executor import Clock, PlanNode
 
 log = logging.getLogger("iakare.eval")
 
@@ -87,6 +88,7 @@ def dataset_out(row: EvalDataset) -> dict[str, Any]:
         "cases": row.case_count,
         "turns": sum(len(c.turns) for c in cases),
         "assertions": sum(c.assertion_count() for c in cases),
+        "rubrics": sum(c.rubric_count() for c in cases),
         "tags": sorted({t for c in cases for t in c.tags}),
         "createdAt": row.created_at.isoformat(),
     }
@@ -140,7 +142,21 @@ def start_run(session: Session, stack: Stack, registry: Registry, config: RunCon
     total = len(cases) * len(targets) * config.repetitions
     if total > MAX_EXECUTIONS:
         raise ProblemError(422, "Evaluation too large", f"{total} case executions; the limit is {MAX_EXECUTIONS}.")
-    stored = config.model_dump(mode="json") | {"targets": targets, "datasetHash": dataset.content_hash}
+    judge_ref: dict[str, Any] | None = None
+    if config.judgedMetrics or any(c.rubric_count() for c in cases):
+        # One judge for every target, frozen for the run: the evaluator's judge of the first target (ADR-0021).
+        first_stack = session.get(Stack, targets[0]["stackId"]) or stack
+        _, plan = serving.preflight(session, first_stack, registry, targets[0]["revision"])
+        node = plan.evaluation.judge if plan.evaluation else None
+        if node is None:
+            raise ProblemError(
+                422,
+                "No judge model",
+                "This run needs a judge (a rubric or judged metrics): connect a model to the judge port of an evaluator "
+                f"in revision {targets[0]['revision']} of the first target, or drop the rubrics and judged metrics.",
+            )
+        judge_ref = scoring.judge_identity(node) | {"stackId": first_stack.id, "revision": targets[0]["revision"]}
+    stored = config.model_dump(mode="json") | {"targets": targets, "datasetHash": dataset.content_hash, "judge": judge_ref}
     stored["turns"] = sum(len(c.turns) for c in cases) * len(targets) * config.repetitions
     run = EvalRun(tenant_id=stack.tenant_id, stack_id=stack.id, dataset_id=dataset.id, config=stored, status="queued", total=total, done=0)
     session.add(run)
@@ -187,6 +203,8 @@ def run_out(run: EvalRun, dataset: EvalDataset | None = None) -> dict[str, Any]:
         "environment": c.get("environment"),
         "policies": c.get("policies", []),
         "tags": c.get("tags", []),
+        "judgedMetrics": c.get("judgedMetrics", []),
+        "judge": c.get("judge"),
         "createdAt": run.created_at.isoformat(),
         "startedAt": run.started_at.isoformat() if run.started_at else None,
         "finishedAt": run.finished_at.isoformat() if run.finished_at else None,
@@ -254,8 +272,12 @@ async def run_case(
     target: dict[str, Any],
     case: Case,
     env: Environment,
+    judge_node: PlanNode | None = None,
+    judged_metrics: list[str] | None = None,
+    eval_run_id: str | None = None,
 ) -> dict[str, Any]:
-    """Run one case on one target; the stored result row (without answers or arguments)."""
+    """Run one case on one target; the stored result row (without answers or arguments). With a judge, each answered
+    turn gets the judged metrics and its rubric scored (ADR-0021); only scores and reason codes are kept."""
     session_id = sessions.new_session_id()
     clock = _case_clock(case)
     urls = {q: e.baseUrl for q, e in env.toolkits.items() if e.baseUrl}
@@ -292,6 +314,7 @@ async def run_case(
                     clock=clock,
                     toolkit_urls=urls or None,
                     execute_writes=bool(target["executeWrites"]),
+                    source="eval",
                 )
             except ProblemError as exc:
                 error = str(exc.extra.get("code") or f"http_{exc.status}")
@@ -309,6 +332,13 @@ async def run_case(
             results = check(turn.expect, obs)
             inv, bad = invariant(obs)
             writes += bad
+            judged: list[dict[str, Any]] = []
+            metrics = list(judged_metrics or []) + (["task_success"] if turn.expect.rubric else [])
+            if judge_node is not None and metrics:
+                judged = await _judge_turn(session, deps, stack, run_row, judge_node, metrics, result, turn.expect.rubric, eval_run_id)
+                rubric = next((j for j in judged if j["metric"] == "task_success"), None)
+                if rubric is not None:
+                    results.append(_rubric_assertion(rubric))
             record |= {
                 "runId": run_row.id,
                 "latencyMs": run_row.latency_ms,
@@ -318,12 +348,72 @@ async def run_case(
                 "stopReason": result.stop_reason,
                 "tools": [{"tool": c.tool, "status": c.status} for c in obs.calls],
                 "assertions": [a.as_dict() for a in [*results, inv]],
+                "judged": judged,
             }
             turns.append(record)
     finally:
         sessions.delete_session(session, stack, session_id)
     passed = error is None and all(a["passed"] for t in turns for a in t.get("assertions", []))
     return {"passed": passed, "errorCode": error, "tags": case.tags, "turns": turns, "writesWithoutConfirmation": writes}
+
+
+def _rubric_assertion(outcome: dict[str, Any]) -> AssertionResult:
+    """A judged assertion: passes only when the judge said pass; not judged is not a pass."""
+    if outcome["status"] != "evaluated":
+        return AssertionResult("rubric", False, f"not judged ({outcome['status']}: {outcome['reason']})")
+    ok = outcome["label"] == "pass"
+    return AssertionResult("rubric", ok, None if ok else "the judge found the rubric not met")
+
+
+async def _judge_turn(
+    session: Session,
+    deps: RuntimeDeps,
+    stack: Stack,
+    run_row: Any,
+    node: PlanNode,
+    metrics: list[str],
+    result: Any,
+    rubric: str | None,
+    eval_run_id: str | None,
+) -> list[dict[str, Any]]:
+    outcomes = await scoring.judge_all(session, deps, stack.tenant_id, node, metrics, scoring.judge_input(result, rubric))
+    rows = []
+    for j in outcomes:
+        row = EvalScore(
+            tenant_id=stack.tenant_id,
+            stack_id=stack.id,
+            project_id=stack.project_id,
+            run_id=run_row.id,
+            revision=run_row.revision,
+            source="offline",
+            eval_run_id=eval_run_id,
+            metric=j.outcome.metric,
+            metric_version=judging.METRIC_VERSIONS[j.outcome.metric],
+            status="queued",
+            judge_component=node.component,
+            judge_model=str(node.config.get("modelId") or ""),
+            prompt_version=judging.PROMPT_VERSION,
+            judge_calls=0,
+        )
+        scoring.apply(row, j)
+        rows.append(row)
+    session.add_all(rows)
+    session.commit()
+    if deps.traces is not None:
+        deps.traces.export_scores(run_row.id, [scoring.score_out(r) for r in rows])
+    return [j.outcome.as_dict() | {"judgeCalls": j.calls, "inputTokens": j.input_tokens, "outputTokens": j.output_tokens} for j in outcomes]
+
+
+def _judge_node(session: Session, registry: Registry, ref: dict[str, Any] | None) -> PlanNode | None:
+    if not ref:
+        return None
+    judge_stack = session.get(Stack, ref["stackId"])
+    if judge_stack is None:
+        raise ProblemError(404, "Judge stack not found", "the stack of the judge was deleted")
+    _, plan = serving.preflight(session, judge_stack, registry, int(ref["revision"]))
+    if plan.evaluation is None or plan.evaluation.judge is None or plan.evaluation.judge.qid != ref["node"]:
+        raise ProblemError(409, "Judge changed", "the judge of this run is no longer in its revision")
+    return plan.evaluation.judge
 
 
 async def run_eval(session: Session, deps: RuntimeDeps, registry: Registry, payload: dict[str, Any]) -> None:
@@ -347,6 +437,7 @@ async def run_eval(session: Session, deps: RuntimeDeps, registry: Registry, payl
     session.commit()  # before any refresh below reloads the row
     stacks: dict[str, Stack] = {}
     try:
+        judge_node = _judge_node(session, registry, config.get("judge"))
         # Interleaved (case, then target): drift in a provider's behaviour during the run affects every target alike.
         for rep in range(1, int(config["repetitions"]) + 1):
             for case in cases:
@@ -362,7 +453,18 @@ async def run_eval(session: Session, deps: RuntimeDeps, registry: Registry, payl
                     if stack is None:
                         raise ProblemError(404, "Target stack not found", f"stack {target['stackId']} was deleted")
                     stacks[stack.id] = stack
-                    data = await run_case(session, deps, registry, stack, target, case, env)
+                    data = await run_case(
+                        session,
+                        deps,
+                        registry,
+                        stack,
+                        target,
+                        case,
+                        env,
+                        judge_node,
+                        list(config.get("judgedMetrics") or []),
+                        run.id,
+                    )
                     session.add(
                         EvalResult(
                             run_id=run.id,

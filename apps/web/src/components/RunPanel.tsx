@@ -4,11 +4,13 @@ import {
   api,
   ApiError,
   type Citation,
+  type EvaluationStatus,
   type GuardrailRecord,
   type InvokeOptions,
   type InvokeResult,
   type KnowledgeDoc,
   type Reason,
+  type RunScore,
   type RuntimeStatus,
   type Span,
   type ToolCallRecord,
@@ -16,6 +18,7 @@ import {
 import { editorStore } from "../store";
 import { parsePairs } from "./SchemaForm";
 import { answerSegments } from "./answerText";
+import { scoreText } from "./evalFormat";
 
 const PRINCIPAL_KEY = "iakare.principal";
 
@@ -167,8 +170,18 @@ export function RunPanel({ stackId, latestRevision, onSaveVersion }: Props) {
         <input id="run-principal" value={principal} onChange={(e) => setPrincipal(e.target.value.trim() || "local-user")} />
         <span className="muted small">Not a login: local mode trusts this value. It filters which documents can be retrieved.</span>
       </div>
-      <Ask stackId={stackId} principal={principal} enabled={canAsk} notExecuted={status.serving.notExecuted} onRun={refresh} />
-      {canAsk && status.revision !== null && <EvalPanel stackId={stackId} toolkits={status.serving.toolkits ?? []} />}
+      {status.serving.runnable && status.serving.evaluation && <EvaluationLine evaluation={status.serving.evaluation} />}
+      <Ask
+        stackId={stackId}
+        principal={principal}
+        enabled={canAsk}
+        notExecuted={status.serving.notExecuted}
+        evaluation={status.serving.evaluation ?? null}
+        onRun={refresh}
+      />
+      {canAsk && status.revision !== null && (
+        <EvalPanel stackId={stackId} toolkits={status.serving.toolkits ?? []} evaluation={status.serving.evaluation ?? null} />
+      )}
     </div>
   );
 }
@@ -400,12 +413,14 @@ function Ask({
   principal,
   enabled,
   notExecuted,
+  evaluation,
   onRun,
 }: {
   stackId: string;
   principal: string;
   enabled: boolean;
   notExecuted: Reason[];
+  evaluation: EvaluationStatus | null;
   onRun: () => Promise<void>;
 }) {
   const [question, setQuestion] = useState("");
@@ -603,6 +618,7 @@ function Ask({
               ` · ${result.usage.inputTokens} in / ${result.usage.outputTokens ?? "?"} out tokens (provider-reported)`}
           </p>
           <Trace spans={result.spans} />
+          {evaluation?.online && <Scores key={result.runId} stackId={stackId} runId={result.runId} rate={evaluation.sampleRate} />}
           {notExecuted.length > 0 && (
             <details>
               <summary className="muted small">Not executed on this request ({notExecuted.length})</summary>
@@ -714,6 +730,62 @@ function ToolCalls({ calls }: { calls: ToolCallRecord[] }) {
           <span className="tool-status">{c.confirmed ? "✓ confirmed by the user" : TOOL_STATUS[c.status]}</span> <code>{c.tool}</code>
           {c.status === "ok" || c.status === "error" ? <span className="muted small"> {Math.round(c.durationMs)} ms</span> : null}
           {c.reason && c.status !== "ok" && <span className="muted small"> — {c.reason}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What the design's evaluator does with real runs (ADR-0021). */
+function EvaluationLine({ evaluation }: { evaluation: EvaluationStatus }) {
+  const notMeasured = Object.keys(evaluation.notMeasured);
+  return (
+    <p className="muted small">
+      {evaluation.online ? (
+        <>
+          Quality checks: {Math.round(evaluation.sampleRate * 100)}% of runs are scored after the answer ({evaluation.judged.join(", ")}) by{" "}
+          {evaluation.judge?.component} {evaluation.judge?.model ?? ""}. Scores are signals from a model, not truth.
+        </>
+      ) : (
+        <>Online quality checks are off: {evaluation.offReason}.</>
+      )}
+      {notMeasured.length > 0 && <> Not measured: {notMeasured.join(", ")}.</>}
+    </p>
+  );
+}
+
+/** The judged scores of one run: written after the answer, so polled for a short while. */
+function Scores({ stackId, runId, rate }: { stackId: string; runId: string; rate: number }) {
+  const [scores, setScores] = useState<RunScore[] | null>(null);
+  useEffect(() => {
+    let stop = false;
+    let tries = 0;
+    const poll = async () => {
+      try {
+        const run = await api.getRun(stackId, runId);
+        if (stop) return;
+        setScores(run.scores);
+        if (run.scores.some((s) => s.status === "queued") && ++tries < 40) setTimeout(() => void poll(), 1500);
+      } catch {
+        // the answer is shown either way; scores are optional
+      }
+    };
+    void poll();
+    return () => {
+      stop = true;
+    };
+  }, [stackId, runId]);
+  if (scores === null) return null;
+  if (scores.length === 0)
+    return <p className="muted small">Quality: this run was not in the sample ({Math.round(rate * 100)}% of runs are scored).</p>;
+  return (
+    <ul className="spans">
+      {scores.map((s) => (
+        <li key={`${s.source}-${s.metric}`} className={s.status === "failed" ? "error" : undefined}>
+          {scoreText(s)}{" "}
+          <span className="muted small">
+            · {s.judgeComponent} {s.judgeModel} · {s.promptVersion}
+          </span>
         </li>
       ))}
     </ul>

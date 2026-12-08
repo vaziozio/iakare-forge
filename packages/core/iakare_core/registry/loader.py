@@ -39,6 +39,7 @@ REGISTERED_ADAPTERS: frozenset[str] = frozenset(
         "toolkit.mcp-http",
         "security.input",
         "security.output",
+        "evaluator.bundle",
     )
 )
 

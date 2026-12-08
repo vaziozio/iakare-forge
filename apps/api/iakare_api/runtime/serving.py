@@ -115,6 +115,7 @@ def status(session: Session, stack: Stack, registry: Registry, deps: RuntimeDeps
             "memory": serving.memory is not None,
             "toolkits": [t.qid for t in serving.toolkits],
             "guardrails": [g.qid for g in (serving.input_guard, serving.output_guard) if g],
+            "evaluation": _evaluation_status(serving, deps),
         }
     except NotRunnable as exc:
         out["serving"] = {"runnable": False, "reasons": exc.reasons, "notExecuted": []}
@@ -152,6 +153,23 @@ def status(session: Session, stack: Stack, registry: Registry, deps: RuntimeDeps
     return out
 
 
+def _evaluation_status(plan: ServingPlan, deps: RuntimeDeps) -> dict[str, Any] | None:
+    ev = plan.evaluation
+    if ev is None:
+        return None
+    return {
+        "node": ev.evaluator.qid,
+        "online": ev.online and deps.online is not None,
+        "offReason": ev.off_reason or (None if deps.online is not None else "the online scorer is not running"),
+        "sampleRate": ev.sample_rate,
+        "judged": list(ev.judged),
+        "everyRun": list(ev.every_run),
+        "notMeasured": ev.not_measured,
+        "judge": {"node": ev.judge.qid, "component": ev.judge.component, "model": ev.judge.config.get("modelId")} if ev.judge else None,
+        "dailyJudgeCalls": deps.settings.eval_daily_judge_calls,
+    }
+
+
 def preflight(session: Session, stack: Stack, registry: Registry, revision: int | None) -> tuple[StackRevision, ServingPlan]:
     """Resolve the revision and compile it; raises a 409 problem before anything executes."""
     number = revision or stack.latest_revision
@@ -183,6 +201,7 @@ async def run(
     clock: Clock | None = None,
     toolkit_urls: dict[str, str] | None = None,
     execute_writes: bool = True,
+    source: str = "request",
 ) -> tuple[Run, InvokeResult]:
     """One request on a saved revision. `clock`, `toolkit_urls` (toolkit qid -> evaluation baseUrl) and
     `execute_writes` exist for evaluation runs (ADR-0018): they change where tools are reached and whether a confirmed
@@ -209,7 +228,15 @@ async def run(
     started = time.perf_counter()
     started_ns = time.time_ns()
     lookup = make_lookup(session, stack.tenant_id, deps.cipher)
-    run_row = Run(tenant_id=stack.tenant_id, stack_id=stack.id, revision=row.revision, principal=principal, citations=0, no_evidence=False)
+    run_row = Run(
+        tenant_id=stack.tenant_id,
+        stack_id=stack.id,
+        revision=row.revision,
+        principal=principal,
+        citations=0,
+        no_evidence=False,
+        source=source,
+    )
     try:
         model_provider = deps.provider_factory(model_kind(plan.model.component), plan.model.config, plan.model.credential_refs, lookup)
         embed_provider = None
@@ -272,6 +299,12 @@ async def run(
     session.add(run_row)
     session.commit()
     _trace(deps, run_row, plan, started_ns)
+    if source == "request" and plan.evaluation is not None and deps.online is not None:
+        try:  # off the response path: a scoring problem never fails or changes the request
+            deps.online.offer(session, stack, run_row, plan.evaluation, result)
+        except Exception:
+            session.rollback()
+            log.exception("online evaluation offer failed run=%s", run_row.id)
     return run_row, result
 
 

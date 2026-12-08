@@ -107,6 +107,16 @@ def _print_report(run: dict[str, Any], out: Callable[[str], None]) -> None:
             f"provider errors {er['numerator']}/{er['denominator']}, flaky {len(s['flakyCases'])}, "
             f"writes without confirmation {s['writesWithoutConfirmation']}, latency p50 {s['latencyMs']['p50']} ms"
         )
+        for metric in ("faithfulness", "answerRelevance", "taskSuccess"):
+            j = s.get(metric)
+            if j:
+                out(
+                    f"    {metric}: {j['value']} over {j['scored']} scored turn(s) of {j['asked']} "
+                    f"(skipped {j['skipped']}, failed {j['failed']})"
+                )
+    judge = (run.get("judge") or {}) if isinstance(run.get("judge"), dict) else {}
+    if judge:
+        out(f"  judge: {judge.get('component')} {judge.get('model')} ({judge.get('promptVersion')})")
     for name, diff in (rep.get("comparison") or {}).items():
         out(f"  {name}: difference {diff['difference']} over {diff['pairedCases']} cases, 95% interval {diff.get('interval95')}")
     for r in rep.get("results", []):
@@ -152,6 +162,7 @@ def cmd_eval(args: argparse.Namespace, api: Api, out: Callable[[str], None], sle
         "repetitions": args.repetitions,
         "policies": [parse_policy(p) for p in args.policy or []],
         "tags": args.tag or [],
+        "judgedMetrics": args.judge_metric or [],
     }
     if args.environment:
         body["environment"] = json.loads(Path(args.environment).read_text(encoding="utf-8"))
@@ -188,6 +199,12 @@ def add_commands(sub: Any) -> None:
     e.add_argument("--environment", help="JSON file: {toolkits: {qid: {baseUrl, sandbox, resetTool}}}")
     e.add_argument("--policy", action="append", help="metric<op>value[@minCases], e.g. passRate>=0.9@5; repeatable")
     e.add_argument("--tag", action="append", help="run only cases with this tag; repeatable")
+    e.add_argument(
+        "--judge-metric",
+        action="append",
+        choices=["faithfulness", "answer_relevance"],
+        help="score every answered turn with the design's judge model (ADR-0021); repeatable",
+    )
     e.add_argument("--wait", action="store_true", help="wait for the result and exit with the gate's code")
     e.add_argument("--timeout", type=float, default=1800)
     e.add_argument("--poll", type=float, default=3)
