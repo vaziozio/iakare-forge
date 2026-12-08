@@ -57,6 +57,15 @@
         "minimum": 100,
         "maximum": 600000,
         "default": 30000
+      },
+      "reasoningEffort": {
+        "enum": [
+          "none",
+          "low",
+          "medium",
+          "high"
+        ],
+        "description": "Sent as reasoning_effort when set. OpenAI documents that some models (e.g. gpt-6-luna, read 2026-12-08) support function calling over Chat Completions only with 'none'."
       }
     }
   },

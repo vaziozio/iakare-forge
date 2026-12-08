@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -15,6 +16,7 @@ from iakare_runtime.errors import RuntimeFailure, from_http_status
 from iakare_runtime.providers.base import ChatMessage, ChatRequest, Completion, ModelInfo, ToolCall
 
 NAME = "gemini"
+MIN_SERVER_TIMEOUT_S = 10
 
 
 class GeminiProvider:
@@ -29,7 +31,11 @@ class GeminiProvider:
 
     def _client(self, timeout_s: float) -> genai.Client:
         options = types.HttpOptions(
-            timeout=max(1, int(timeout_s * 1000)),  # milliseconds (verified in SDK field description)
+            timeout=max(1, int(timeout_s * 1000)),  # milliseconds (verified in SDK field description): the local timeout
+            # The SDK also sends the timeout as X-Server-Timeout unless the header is set. The API rejects a deadline
+            # under 10 s with 400 INVALID_ARGUMENT ("Minimum allowed deadline is 10s", seen live 2026-12-08), which
+            # happened whenever little of the run's deadline was left; the local timeout still ends the call in time.
+            headers={"X-Server-Timeout": str(max(MIN_SERVER_TIMEOUT_S, math.ceil(timeout_s)))},
             retry_options=types.HttpRetryOptions(attempts=1),
             httpx_async_client=self._http_client,
         )
@@ -47,7 +53,11 @@ class GeminiProvider:
             # The Gemini API answers 400 INVALID_ARGUMENT (reason API_KEY_INVALID) for a bad key, not 401.
             if exc.code == 400 and ("API_KEY_INVALID" in str(exc.details) or "API key not valid" in (exc.message or "")):
                 raise RuntimeFailure(ErrorCode.unauthenticated, f"{NAME}: API key rejected") from None
-            raise from_http_status(int(exc.code), NAME) from None
+            headers = getattr(getattr(exc, "response", None), "headers", None) or {}
+            request_id = headers.get("x-request-id") if hasattr(headers, "get") else None
+            raise from_http_status(
+                int(exc.code), NAME, request_id, code=exc.status, message=exc.message, secrets=(self._api_key,)
+            ) from None
         except httpx2.TimeoutException:
             raise RuntimeFailure(ErrorCode.timeout, f"{NAME}: request timed out") from None
         except httpx2.TransportError:

@@ -437,6 +437,9 @@ def delete_app_session(stack_id: str, session_id: str, session: SessionDep, sett
     return {"sessionId": session_id, "deleted": sessions.delete_session(session, stack, session_id)}
 
 
+STREAM_HEARTBEAT_S = 10.0
+
+
 def _sse(event: str, data: dict[str, Any]) -> str:
     payload = json.dumps(data, separators=(",", ":"))
     return f"event: {event}\ndata: {payload}\n\n"
@@ -501,7 +504,13 @@ async def invoke_app_stream(
         task = asyncio.create_task(produce())
         try:
             while True:
-                kind, data = await queue.get()
+                try:
+                    kind, data = await asyncio.wait_for(queue.get(), STREAM_HEARTBEAT_S)
+                except TimeoutError:
+                    # An SSE comment while the run works (a model call can be silent for many seconds): the client
+                    # treats a long silence as a dead connection, e.g. an API restart behind a proxy.
+                    yield ": ping\n\n"
+                    continue
                 if kind == "end" or data is None:
                     break
                 yield _sse(kind, data)
@@ -511,6 +520,26 @@ async def invoke_app_stream(
 
     headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
     return StreamingResponse(events(), media_type="text/event-stream", headers=headers)
+
+
+@api.get("/stacks/{stack_id}/runs/{run_id}")
+def run_detail(stack_id: str, run_id: str, session: SessionDep, settings: SettingsDep) -> dict[str, Any]:
+    """One run with its steps (spans): names, status, timings, counts and sanitized provider error details. Runs store
+    no question, answer, prompt, tool argument or tool result."""
+    stack = get_stack(session, settings.tenant_id, stack_id)
+    row = session.scalars(select(Run).where(Run.stack_id == stack.id, Run.id == run_id)).first()
+    if row is None:
+        raise ProblemError(404, "Run not found")
+    return {
+        "id": row.id,
+        "revision": row.revision,
+        "status": row.status,
+        "errorCode": row.error_code,
+        "model": row.model,
+        "latencyMs": row.latency_ms,
+        "createdAt": row.created_at.isoformat(),
+        "spans": row.spans or [],
+    }
 
 
 @api.get("/stacks/{stack_id}/runs")

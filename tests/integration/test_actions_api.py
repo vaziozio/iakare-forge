@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from datetime import timedelta
 from typing import Any
 
@@ -20,6 +21,7 @@ from iakare_api.main import create_app
 from iakare_api.models import PendingActionRow, SessionTurn, SessionValue, utcnow
 from iakare_api.runtime import sessions
 from iakare_booking_demo.server import build_server
+from iakare_runtime.errors import from_http_status
 from iakare_runtime.providers.base import Completion, ToolCall
 from iakare_runtime.tools.mcp_toolkit import McpToolkit
 from iakare_runtime.vector import QdrantIndex
@@ -122,3 +124,63 @@ def test_retention_purge_deletes_old_conversations(booking_rt):
         removed = sessions.purge(s, retention=timedelta(hours=1), now=utcnow() + timedelta(hours=2))
         assert removed["values"] == 2 and removed["actions"] == 1
         assert s.scalar(select(func.count()).select_from(SessionTurn)) == 0
+
+
+class RejectsAfterTools(ScriptedProvider):
+    """TEST-ONLY: asks for list_services, then the provider rejects the next call like Gemini's 400."""
+
+    async def generate(self, request: Any) -> Completion:
+        if self.requests:
+            self.requests.append(request)
+            raise from_http_status(
+                400,
+                "gemini",
+                "req-77",
+                code="INVALID_ARGUMENT",
+                message="Bad 'contents[3].parts[0]': \"Maria Exemplo +55 11 90000-0001\"",
+            )
+        return await super().generate(request)
+
+
+def test_a_provider_rejection_is_diagnosable_without_payload(booking_rt, caplog):
+    client, state, sid, _, _ = booking_rt
+    state["provider"] = RejectsAfterTools([Completion("", "fake-chat", 9, 3, tool_calls=(ToolCall("c1", "list_services", {}),))])
+    question = "Quero marcar com a Maria amanhã"
+    with caplog.at_level(logging.INFO, logger="iakare.runtime"):
+        r = client.post(f"/runtime/v1/apps/{sid}/invoke", json={"question": question, "sessionValues": VALUES})
+    assert r.status_code == 422, r.text
+    problem = r.json()
+    assert (problem["providerStatus"], problem["providerCode"], problem["providerRequestId"]) == (400, "INVALID_ARGUMENT", "req-77")
+    assert problem["providerMessage"] == "Bad 'contents[3].parts[0]': [value removed]"
+
+    run = client.get(f"/api/v1/stacks/{sid}/runs/{problem['runId']}").json()
+    assert run["status"] == "failed" and [s["name"] for s in run["spans"]][-3:] == ["model.generate", "tool.call", "model.generate"]
+    failed = run["spans"][-1]
+    assert failed["status"] == "invalid_input" and failed["attributes"]["providerCode"] == "INVALID_ARGUMENT"
+    assert failed["attributes"]["providerMessage"] == "Bad 'contents[3].parts[0]': [value removed]"
+
+    logged = "\n".join(rec.getMessage() for rec in caplog.records if "invoke failed" in rec.getMessage())
+    assert "provider_code=INVALID_ARGUMENT" in logged and "provider_status=400" in logged
+    for leaked in ("Maria", "90000", question, SECRET_VALUE):
+        assert leaked not in logged and leaked not in json.dumps(run) and leaked not in r.text
+    assert client.get(f"/api/v1/stacks/{sid}/runs/not-a-run").status_code == 404
+
+
+class SlowProvider(ScriptedProvider):
+    """TEST-ONLY: answers after a pause, like a model call that streams nothing for a while."""
+
+    async def generate(self, request: Any) -> Completion:
+        await asyncio.sleep(0.3)
+        return await super().generate(request)
+
+
+def test_stream_sends_heartbeats_while_a_run_is_silent(booking_rt, monkeypatch):
+    from iakare_api.routers import runtime as runtime_router
+
+    client, state, sid, _, _ = booking_rt
+    monkeypatch.setattr(runtime_router, "STREAM_HEARTBEAT_S", 0.05)
+    state["provider"] = SlowProvider([Completion("Qual serviço você quer?", "fake-chat", 9, 3)])
+    with client.stream("POST", f"/runtime/v1/apps/{sid}/invoke/stream", json={"question": "oi"}) as r:
+        body = "".join(r.iter_text())
+    assert body.count(": ping") >= 2 and "event: done" in body
+    assert body.index(": ping") < body.index("event: done")

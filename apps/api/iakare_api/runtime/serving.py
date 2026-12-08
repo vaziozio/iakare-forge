@@ -57,7 +57,14 @@ def failure_problem(exc: RuntimeFailure) -> ProblemError:
         "Runtime error",
         exc.message,
         type_=f"https://iakare.dev/problems/runtime/{exc.code.value}",
-        extra={"code": exc.code.value, "retryable": exc.retryable, "providerRequestId": exc.provider_request_id},
+        extra={
+            "code": exc.code.value,
+            "retryable": exc.retryable,
+            "providerRequestId": exc.provider_request_id,
+            "providerStatus": exc.provider_status,
+            "providerCode": exc.provider_code,
+            "providerMessage": exc.provider_message,
+        },
     )
 
 
@@ -224,8 +231,19 @@ async def run(
         session.rollback()
         session.add(run_row)
         session.commit()
-        log.info("invoke failed stack=%s revision=%d code=%s", stack.id, row.revision, exc.code.value)
-        raise failure_problem(exc) from exc
+        log.info(
+            "invoke failed stack=%s revision=%d code=%s provider_status=%s provider_code=%s provider_request_id=%s provider_message=%r",
+            stack.id,
+            row.revision,
+            exc.code.value,
+            exc.provider_status,
+            exc.provider_code,
+            exc.provider_request_id,
+            exc.provider_message,  # sanitized: no quoted values, tokens or personal data patterns
+        )
+        problem = failure_problem(exc)
+        problem.extra["runId"] = run_row.id  # its steps: GET /api/v1/stacks/{id}/runs/{runId}
+        raise problem from exc
     run_row.status = "succeeded"
     run_row.model = result.model
     run_row.latency_ms = round((time.perf_counter() - started) * 1000, 1)

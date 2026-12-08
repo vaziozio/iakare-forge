@@ -58,12 +58,20 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   read tools `list_services`, `find_slots`, `my_bookings`; write tools `book`, `cancel` with idempotency keys and
   double-booking prevention), Compose profile `booking`, and the fictional FAQ `examples/docs/salon-faq.txt`.
 - `IAKARE_EXTRA_ENDPOINT_PORTS` adds ports to the endpoint allowlist (addresses are still checked).
+- `model.openai` accepts `reasoningEffort` (sent as `reasoning_effort`): OpenAI documents that some models, e.g.
+  `gpt-6-luna`, call functions over Chat Completions only with `none` (read 2026-12-08).
 
 ### Changed
 - `systemPromptRef` on the agent now blocks compilation with a reason instead of being ignored.
 - A model call is retried once after a retryable failure (503, 429, timeout) when nothing was streamed yet.
 - The Run panel keeps a conversation (history, New/Delete conversation, session values) and the question box
   sits below the latest answer.
+- Answers render `**bold**` and `` `code` `` (as React elements, never as HTML) instead of showing the markers.
+- Provider errors are diagnosable: the HTTP status, the provider's error code (e.g. `INVALID_ARGUMENT`,
+  `invalid_request_error`), its request id and a sanitized message are kept on the failed span, in the `invoke failed`
+  log line and in the error response; a retried model call records `attempts` and the first failure. The error response
+  carries `runId`, `GET /api/v1/stacks/{id}/runs/{runId}` returns that run's steps, and the Run panel shows the steps of
+  a failed run.
 - Wizard: the planner's design adjustments are **off by default** (M3-12). The designs open as the plain
   templates, which are the same on every run; ticking the checkbox applies the adjustments a majority of samples agreed
   on. Decided from the live measurement in PROGRESS: answers 10/12 stable, tailored designs 5/12.
@@ -72,6 +80,14 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   are indexed with a visible **warning** on the document, and the page count now includes pages without text
   (migration 0003 adds `documents.warning`). Before, such a file showed "1 page · indexed" and answers silently found
   nothing.
+
+### Fixed
+- Gemini calls late in a run failed with 400 `INVALID_ARGUMENT`: the SDK sent the run's remaining time as
+  `X-Server-Timeout`, and the API rejects a deadline under 10 s ("Minimum allowed deadline is 10s", found with the new
+  provider error details). The server deadline is now at least 10 s; the local timeout still ends the call in time.
+- The Run panel could stay on "Running…" forever when the API stopped mid-run behind the dev proxy (the proxy kept the
+  browser's request open). The stream now sends a heartbeat every 10 s and the client gives up after 45 s without data,
+  with a clear error; a non-JSON 502 from the proxy now says the API is not reachable instead of showing "OK".
 
 ## M2: first runtime slice
 

@@ -26,10 +26,18 @@ voted item by item ([ADR-0016](docs/adr/0016-planner-consensus-cache-limits.md))
 rules, and the model only fills the answers and proposes checked adjustments, applied only when you tick them. The run part (save, index, answer,
 access control) was recorded right after the wizard part, on the same tailored design.</sub>
 
+![A booking agent for a fictional nail salon: a policy question answered from the FAQ with a citation; a manicure booking looked up with list_services and find_slots, proposed and not executed until the customer replies "sim"; a cancellation proposed and confirmed with the Confirm button](docs/assets/booking-agent.gif)
+
+<sub>Agent with actions ([ADR-0017](docs/adr/0017-confirmed-writes-and-session-state.md)), recorded on 2026-12-08 in the
+Run panel against the live Gemini API (`gemini-3.5-flash-lite`) and the example MCP server
+[`examples/booking-mcp`](examples/booking-mcp) (fictional salon, FAQ and customer). Writes wait for the customer's
+confirmation; the phone is bound to the tools by the platform and never sent to the model. Gemini answered some
+requests with 503 or 400 or went past the 30 s deadline during the recording; those questions were asked again.</sub>
+
 > **Status: pre-alpha.** Design, validation and versioning work; **M2 adds a first
 > runtime slice** — a saved design with a model, document ingestion and vector search really runs, answers cite your
-> documents and respect per-document access lists — and **M3 adds agents with MCP tools**: the agent calls read-only
-> tools on a real MCP server, and writes are refused before any network call. The Gemini adapter is verified against
+> documents and respect per-document access lists — and **M3 adds agents with MCP tools**: the agent calls tools on a real MCP
+> server; read tools run when allowlisted, and a write runs only after the user confirms that exact action. The Gemini adapter is verified against
 > the live API (*implemented*); the other 17 runnable components are *experimental*, including deterministic
 > input/output guardrails; evaluation is still design-only, and no infrastructure is provisioned. **Local use only**: there is no login yet, so
 > do not expose it on a network. See [roadmap](#roadmap-and-next-steps).
@@ -55,9 +63,12 @@ access control) was recorded right after the wizard part, on the same tailored d
 - **Local mode, no API key** — an optional Compose profile runs a local model server (Ollama) with small open models
   (`qwen3:1.7b`, `all-minilm:22m`, Apache-2.0). The wizard fills them in and the whole flow runs on your machine.
 - **Agents with MCP tools (M3)** — a support agent calls tools on an MCP server over Streamable HTTP (official SDK).
-  *Discover tools* lists what the server offers; you allow read-only tools and their schema is pinned. Writes, unknown
-  tools, invalid arguments and spent budgets are refused before the network; step, tool-call and time limits stop
-  loops; tool calls show live in the Run panel. A demo MCP server with fictional orders ships in Compose.
+  *Discover tools* lists what the server offers; you allow tools and their schema is pinned. Unknown tools, invalid
+  arguments and spent budgets are refused before the network; step, tool-call and time limits stop loops; tool calls
+  show live in the Run panel. **Writes wait for the user**: a write the model chooses becomes a pending action bound to
+  its exact arguments, and runs once only after Confirm or a “yes” (ADR-0017). Values such as the customer's phone
+  are bound to tool arguments without passing through the model. Two example MCP servers with fictional data ship in
+  Compose: orders (read-only) and a nail-salon booking service (`examples/booking-mcp`).
 
 ![Editor with a wizard-generated support assistant](docs/media/editor.png)
 
@@ -167,6 +178,8 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 
 **M3 — agents that act, safely**
 - [x] MCP toolkit over Streamable HTTP (official SDK), tool allowlist, writes denied by default, a demo read-only server.
+- [x] Write tools with the user's confirmation, bound arguments, session state, agent instructions and time zone;
+      a booking reference scenario run live (ADR-0017).
 - [x] Bounded agent loop with tools (step, tool-call and time limits) — unblocks the *support agent* designs.
 - [x] Input/output guardrails, including PII redaction before data is sent to a hosted model — unblocks *Balanced* and *Robust*.
 - [x] LLM-assisted wizard (Gemini by default; OpenAI, Anthropic or a custom endpoint): structured JSON only, validated by

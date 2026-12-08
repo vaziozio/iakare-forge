@@ -417,6 +417,7 @@ class Tracer:
             return await fn()
         except RuntimeFailure as exc:
             span.status = exc.code.value
+            span.attributes.update(exc.diagnostics())
             raise
         finally:
             span.duration_ms = round((time.perf_counter() - self.t0) * 1000 - span.start_ms, 1)
@@ -455,7 +456,7 @@ async def _generate_once_more(
         left = deadline - time.monotonic()
         if not exc.retryable or sent or left <= MODEL_RETRY_DELAY_S + 1:
             raise
-        tracer.spans[-1].attributes["retried"] = exc.code.value
+        tracer.spans[-1].attributes.update(retried=exc.code.value, attempts=2, firstFailure=exc.diagnostics())
         await asyncio.sleep(MODEL_RETRY_DELAY_S)
         return await _generate(provider, replace(request, timeout_s=min(request.timeout_s, left - MODEL_RETRY_DELAY_S)), on_delta)
 

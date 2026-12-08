@@ -6,6 +6,7 @@ Shapes follow the official API references verified 2026-12-07 (ADR-0009). Live c
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 from typing import Any
 
@@ -14,7 +15,7 @@ import httpx2
 import pytest
 
 from iakare_core.plugins.contracts import ErrorCode
-from iakare_runtime.errors import RuntimeFailure
+from iakare_runtime.errors import RuntimeFailure, sanitize_provider_message
 from iakare_runtime.providers.base import ChatMessage, ChatRequest
 from iakare_runtime.providers.gemini import GeminiProvider
 from iakare_runtime.providers.http_providers import ANTHROPIC_VERSION, AnthropicProvider, OpenAIProvider
@@ -64,6 +65,15 @@ def test_openai_generate_maps_request_and_usage():
     assert "max_tokens" not in sent and "temperature" not in sent
     assert rec.requests[-1].headers["authorization"] == "Bearer sk-fixture"
     assert (out.text, out.input_tokens, out.output_tokens, out.provider_request_id) == ("hello [1]", 7, 3, "req_1")
+
+
+def test_openai_sends_reasoning_effort_only_when_set():
+    # OpenAI documents function calling over Chat Completions for some models only with reasoning_effort "none".
+    rec = Recorder(body={"choices": [{"message": {"content": "ok"}}]})
+    run(openai(rec).generate(dataclasses.replace(REQ, reasoning_effort="none")))
+    assert rec.sent()["reasoning_effort"] == "none"
+    run(openai(rec).generate(REQ))
+    assert "reasoning_effort" not in rec.sent()
 
 
 def test_openai_compatible_uses_max_tokens_and_optional_key():
@@ -298,3 +308,73 @@ def test_gemini_stream_contract():
             )
         )
     assert exc.value.code == ErrorCode.unavailable
+
+
+# ---------------------------------------------------------------- provider error diagnostics (kept sanitized)
+
+
+def test_sanitized_provider_message_keeps_field_paths_and_drops_values_keys_and_pii():
+    text = (
+        "Invalid value at 'contents[3].parts[0].function_response' (TYPE_STRING), \"Maria quer marcar\" "
+        "key AIzaSyD-fixture-1234567890 or sk-proj-fixture, phone +55 11 90000-0001, call 'my secret question'"
+    )
+    out = sanitize_provider_message(text, ("gm-own-key",))
+    assert out is not None
+    assert "'contents[3].parts[0].function_response'" in out and "TYPE_STRING" in out
+    for leaked in ("Maria", "AIzaSyD", "sk-proj", "90000", "secret question"):
+        assert leaked not in out
+    assert sanitize_provider_message("x " * 400) is not None and len(sanitize_provider_message("x " * 400) or "") <= 300
+    assert sanitize_provider_message("leaked gm-own-key here", ("gm-own-key",)) == "leaked [key removed] here"
+    assert sanitize_provider_message("unknown name 'Maria'") == "unknown name [value removed]"
+    assert sanitize_provider_message(None) is None and sanitize_provider_message("  ") is None
+
+
+def test_openai_error_keeps_code_and_sanitized_message():
+    rec = Recorder(
+        400,
+        {"error": {"message": "Invalid 'messages[2].tool_call_id': \"call_abc\" sk-fixture", "type": "invalid_request_error"}},
+        headers={"x-request-id": "req_9"},
+    )
+    with pytest.raises(RuntimeFailure) as exc:
+        run(openai(rec).generate(REQ))
+    failure = exc.value
+    assert failure.diagnostics() == {
+        "errorCode": "invalid_input",
+        "providerStatus": 400,
+        "providerCode": "invalid_request_error",
+        "providerMessage": "Invalid 'messages[2].tool_call_id': [value removed] [key removed]",  # own key scrubbed
+        "providerRequestId": "req_9",
+    }
+
+
+def test_openai_error_without_a_json_body_keeps_only_the_status():
+    rec = Recorder(502, b"<html>bad gateway</html>")
+    with pytest.raises(RuntimeFailure) as exc:
+        run(openai(rec).generate(REQ))
+    assert exc.value.diagnostics() == {"errorCode": "unavailable", "providerStatus": 502}
+
+
+def test_gemini_400_keeps_status_and_message():
+    rec = Recorder(
+        400,
+        {
+            "error": {
+                "code": 400,
+                "message": "Function call is missing a thought_signature in functionCall parts 'contents[4].parts[0]'.",
+                "status": "INVALID_ARGUMENT",
+            }
+        },
+    )
+    with pytest.raises(RuntimeFailure) as exc:
+        run(gemini(rec).generate(REQ))
+    d = exc.value.diagnostics()
+    assert (d["errorCode"], d["providerStatus"], d["providerCode"]) == ("invalid_input", 400, "INVALID_ARGUMENT")
+    assert "'contents[4].parts[0]'" in d["providerMessage"] and "gm-fixture" not in str(d)
+
+
+@pytest.mark.parametrize(("timeout_s", "header"), [(8.0, "10"), (0.5, "10"), (25.2, "26")])
+def test_gemini_server_deadline_is_never_below_the_api_minimum(timeout_s, header):
+    # Live 2026-12-08: a run with 8 s left sent X-Server-Timeout 8 and Gemini answered 400 "Minimum allowed deadline is 10s".
+    rec = Recorder(body={"candidates": [{"content": {"role": "model", "parts": [{"text": "ok"}]}}]})
+    run(gemini(rec).generate(dataclasses.replace(REQ, timeout_s=timeout_s)))
+    assert rec.requests[-1].headers["x-server-timeout"] == header

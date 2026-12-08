@@ -5,6 +5,13 @@ export interface Problem {
   reasons?: { node: string; reason: string }[];
   code?: string;
   retryable?: boolean;
+  /** Sanitized by the API: no quoted values, tokens or personal data patterns. */
+  providerStatus?: number | null;
+  providerCode?: string | null;
+  providerMessage?: string | null;
+  providerRequestId?: string | null;
+  /** The failed run, whose steps GET /stacks/{id}/runs/{runId} returns. */
+  runId?: string;
   type: string;
   title: string;
   status: number;
@@ -368,6 +375,18 @@ const API_UNREACHABLE: Problem = {
   detail: "Start the API (see docs/getting-started.md) and try again.",
 };
 
+/** The problem document of a failed response. A non-JSON 5xx comes from the dev proxy or nginx and means the API
+ * process behind it is down (the Vite proxy even answers 502 with the status text "OK"). */
+async function problemFrom(res: Response): Promise<Problem> {
+  try {
+    return (await res.json()) as Problem;
+  } catch {
+    return res.status >= 500
+      ? { ...API_UNREACHABLE, status: res.status }
+      : { type: "about:blank", title: res.statusText || "Request failed", status: res.status };
+  }
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
@@ -379,17 +398,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new ApiError({ ...API_UNREACHABLE, detail: "The web server stopped responding. Restart it and reload the page." });
   }
   if (!res.ok) {
-    let problem: Problem;
-    try {
-      problem = (await res.json()) as Problem;
-    } catch {
-      // Non-JSON 5xx from the dev proxy or nginx means the API process behind it is down.
-      problem =
-        res.status >= 500
-          ? { ...API_UNREACHABLE, status: res.status }
-          : { type: "about:blank", title: res.statusText || "Request failed", status: res.status };
-    }
-    throw new ApiError(problem);
+    throw new ApiError(await problemFrom(res));
   }
   const type = res.headers.get("content-type") ?? "";
   return (type.includes("json") ? await res.json() : await res.text()) as T;
@@ -492,6 +501,10 @@ export const api = {
       headers: { "X-Iakare-Principal": principal },
     }),
   invokeStream,
+  getRun: (stackId: string, runId: string) =>
+    request<{ id: string; status: string; errorCode: string | null; spans: Span[] }>(
+      `/api/v1/stacks/${encodeURIComponent(stackId)}/runs/${encodeURIComponent(runId)}`,
+    ),
   deleteSession: (stackId: string, sessionId: string) =>
     request<{ sessionId: string; deleted: Record<string, number> }>(
       `/runtime/v1/apps/${encodeURIComponent(stackId)}/sessions/${encodeURIComponent(sessionId)}`,
@@ -511,15 +524,59 @@ export function parseSse(block: string): { event: string; data: unknown } | null
   return { event, data: JSON.parse(data.join("\n")) as unknown };
 }
 
+/** The API sends a heartbeat every 10 s while a run works; this long without any byte means the connection is dead
+ * (e.g. the API restarted behind the dev proxy, which then keeps the browser's request open). */
+export const STREAM_IDLE_MS = 45_000;
+
+const STREAM_DEAD: Problem = {
+  type: "about:blank",
+  title: "The API stopped responding during the run",
+  status: 504,
+  detail:
+    "No data for 45 s, although the API sends a heartbeat every 10 s. The run may not have finished: check that the API is running, then ask again.",
+};
+
 /** Ask with streaming: onDelta receives answer text as it is generated, onTool each tool call as it finishes;
- * resolves with the full result. */
-async function invokeStream(
+ * resolves with the full result. Gives up when the stream is silent for `idleMs`. */
+export async function invokeStream(
   stackId: string,
   question: string,
   principal: string,
   onDelta: (text: string) => void,
   options: InvokeOptions = {},
   onTool?: (call: ToolCallRecord) => void,
+  idleMs: number = STREAM_IDLE_MS,
+): Promise<InvokeResult> {
+  const abort = new AbortController();
+  let idle = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const arm = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      idle = true;
+      abort.abort();
+    }, idleMs);
+  };
+  arm();
+  try {
+    return await readStream(stackId, question, principal, onDelta, options, onTool, abort.signal, arm);
+  } catch (err) {
+    if (idle) throw new ApiError(STREAM_DEAD);
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readStream(
+  stackId: string,
+  question: string,
+  principal: string,
+  onDelta: (text: string) => void,
+  options: InvokeOptions,
+  onTool: ((call: ToolCallRecord) => void) | undefined,
+  signal: AbortSignal,
+  alive: () => void,
 ): Promise<InvokeResult> {
   let res: Response;
   try {
@@ -527,23 +584,25 @@ async function invokeStream(
       method: "POST",
       body: json({ question, ...options }),
       headers: { "Content-Type": "application/json", "X-Iakare-Principal": principal },
+      signal,
     });
-  } catch {
+  } catch (err) {
+    if (signal.aborted) throw err;
     throw new ApiError({ ...API_UNREACHABLE, detail: "The web server stopped responding. Restart it and reload the page." });
   }
-  if (!res.ok || !res.body) {
-    let problem: Problem;
-    try {
-      problem = (await res.json()) as Problem;
-    } catch {
-      problem = { type: "about:blank", title: res.statusText || "Request failed", status: res.status };
-    }
-    throw new ApiError(problem);
-  }
+  if (!res.ok || !res.body) throw new ApiError(await problemFrom(res));
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   for (;;) {
-    const { value, done } = await reader.read();
+    let chunk: ReadableStreamReadResult<string>;
+    try {
+      chunk = await reader.read();
+    } catch (err) {
+      if (signal.aborted) throw err;
+      throw new ApiError({ type: "about:blank", title: "The answer stream was interrupted", status: 502 });
+    }
+    const { value, done } = chunk;
+    alive(); // any byte, the heartbeat included, proves the connection is alive
     if (value) buffer += value.replaceAll("\r\n", "\n");
     let cut: number;
     while ((cut = buffer.indexOf("\n\n")) >= 0) {

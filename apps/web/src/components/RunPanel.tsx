@@ -9,10 +9,12 @@ import {
   type KnowledgeDoc,
   type Reason,
   type RuntimeStatus,
+  type Span,
   type ToolCallRecord,
 } from "../api/client";
 import { editorStore } from "../store";
 import { parsePairs } from "./SchemaForm";
+import { answerSegments } from "./answerText";
 
 const PRINCIPAL_KEY = "iakare.principal";
 
@@ -23,7 +25,11 @@ interface Props {
 }
 
 function errorText(err: unknown): { text: string; reasons: Reason[] } {
-  if (err instanceof ApiError) return { text: err.message, reasons: err.problem.reasons ?? [] };
+  if (err instanceof ApiError) {
+    const { providerCode, providerMessage } = err.problem;
+    const said = [providerCode, providerMessage].filter(Boolean).join(": ");
+    return { text: said ? `${err.message} · provider says: ${said}` : err.message, reasons: err.problem.reasons ?? [] };
+  }
   return { text: err instanceof Error ? err.message : String(err), reasons: [] };
 }
 
@@ -403,6 +409,7 @@ function Ask({
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState<InvokeResult | null>(null);
   const [error, setError] = useState<{ text: string; reasons: Reason[] } | null>(null);
+  const [failedSpans, setFailedSpans] = useState<Span[] | null>(null);
   const [running, setRunning] = useState(false);
   const [open, setOpen] = useState<Citation | null>(null);
   const [partial, setPartial] = useState("");
@@ -417,6 +424,7 @@ function Ask({
   const ask = async (text: string = question, decision?: InvokeOptions["decision"]) => {
     setRunning(true);
     setError(null);
+    setFailedSpans(null);
     setOpen(null);
     setResult(null);
     setPartial("");
@@ -441,6 +449,13 @@ function Ask({
     } catch (err) {
       setResult(null);
       setError(errorText(err));
+      // The failed run's steps (names, timings, sanitized provider error), so a failure can be diagnosed here.
+      const runId = err instanceof ApiError ? err.problem.runId : undefined;
+      if (runId)
+        void api.getRun(stackId, runId).then(
+          (r) => setFailedSpans(r.spans),
+          () => undefined,
+        );
     } finally {
       setRunning(false);
     }
@@ -494,7 +509,9 @@ function Ask({
           {history.slice(0, -1).map((m, i) => (
             <li key={i}>
               <p className="q">{m.q}</p>
-              <p className="a">{m.a}</p>
+              <p className="a">
+                <AnswerText text={m.a} citations={[]} onOpen={() => undefined} />
+              </p>
             </li>
           ))}
         </ol>
@@ -503,6 +520,7 @@ function Ask({
         <div className="error">
           {error.text}
           <ReasonList reasons={error.reasons} />
+          {failedSpans && <Trace spans={failedSpans} open />}
         </div>
       )}
       {running && (partial || liveTools.length > 0) && (
@@ -582,17 +600,7 @@ function Ask({
             {result.usage.inputTokens != null &&
               ` · ${result.usage.inputTokens} in / ${result.usage.outputTokens ?? "?"} out tokens (provider-reported)`}
           </p>
-          <details>
-            <summary className="muted small">Trace ({result.spans.length} steps)</summary>
-            <ul className="spans">
-              {result.spans.map((s, i) => (
-                <li key={i}>
-                  <code>{s.name}</code> {s.node && <span className="muted">{s.node}</span>} <span>{s.duration_ms} ms</span>{" "}
-                  {s.status !== "ok" && <span className="error">{s.status}</span>}
-                </li>
-              ))}
-            </ul>
-          </details>
+          <Trace spans={result.spans} />
           {notExecuted.length > 0 && (
             <details>
               <summary className="muted small">Not executed on this request ({notExecuted.length})</summary>
@@ -710,20 +718,44 @@ function ToolCalls({ calls }: { calls: ToolCallRecord[] }) {
   );
 }
 
+function Trace({ spans, open = false }: { spans: Span[]; open?: boolean }) {
+  return (
+    <details open={open}>
+      <summary className="muted small">Trace ({spans.length} steps)</summary>
+      <ul className="spans">
+        {spans.map((s, i) => (
+          <li key={i}>
+            <code>{s.name}</code> {s.node && <span className="muted">{s.node}</span>} <span>{s.duration_ms} ms</span>{" "}
+            {s.status !== "ok" && (
+              <span className="error">
+                {s.status}
+                {typeof s.attributes.providerStatus === "number" && ` · HTTP ${s.attributes.providerStatus}`}
+                {typeof s.attributes.providerCode === "string" && ` · ${s.attributes.providerCode}`}
+              </span>
+            )}
+            {typeof s.attributes.retried === "string" && <span className="muted"> · retried after {s.attributes.retried}</span>}
+            {typeof s.attributes.providerMessage === "string" && <div className="muted small">{s.attributes.providerMessage}</div>}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 function AnswerText({ text, citations, onOpen }: { text: string; citations: Citation[]; onOpen: (c: Citation) => void }) {
   const byN = new Map(citations.map((c) => [c.n, c]));
-  const parts = text.split(/(\[\d{1,3}\])/g);
   return (
     <>
-      {parts.map((part, i) => {
-        const m = /^\[(\d{1,3})\]$/.exec(part);
-        const c = m ? byN.get(Number(m[1])) : undefined;
+      {answerSegments(text).map((s, i) => {
+        if (s.kind === "bold") return <strong key={i}>{s.value}</strong>;
+        if (s.kind === "code") return <code key={i}>{s.value}</code>;
+        const c = s.kind === "cite" ? byN.get(s.n) : undefined;
         return c ? (
           <button key={i} className="cite" title={`${c.filename}, page ${c.page}`} onClick={() => onOpen(c)}>
-            {part}
+            {s.value}
           </button>
         ) : (
-          <span key={i}>{part}</span>
+          <span key={i}>{s.value}</span>
         );
       })}
     </>

@@ -229,7 +229,13 @@ class FlakyProvider(ScriptedProvider):
 
         self.calls += 1
         if self.calls <= self.fail:
-            raise RuntimeFailure(self.code or ErrorCode.unavailable, "fake: provider unavailable (503)")
+            raise RuntimeFailure(
+                self.code or ErrorCode.unavailable,
+                "fake: provider unavailable (503)",
+                provider_status=503,
+                provider_code="UNAVAILABLE",
+                provider_message="The model is overloaded.",
+            )
         return await super().generate(request)
 
 
@@ -245,7 +251,14 @@ def test_a_retryable_model_failure_is_retried_once(registry, monkeypatch):
     ok = world.run(FlakyProvider([answer("Qual serviço?")], fail=1), "oi")
     assert ok.answer == "Qual serviço?"
     model_span = next(s for s in ok.spans if s.name == "model.generate")
-    assert model_span.attributes["retried"] == "unavailable"
+    assert model_span.attributes["retried"] == "unavailable" and model_span.attributes["attempts"] == 2
+    assert model_span.attributes["firstFailure"] == {
+        "errorCode": "unavailable",
+        "providerStatus": 503,
+        "providerCode": "UNAVAILABLE",
+        "providerMessage": "The model is overloaded.",
+    }
+    assert model_span.status == "ok"
     with pytest.raises(RuntimeFailure):
         world.run(FlakyProvider([answer("x")], fail=2), "oi")  # only one retry
     with pytest.raises(RuntimeFailure):

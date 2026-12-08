@@ -43,10 +43,17 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
   tool results do (the booking example echoes the customer's name). Confirmation by reply understands short
   Portuguese and English yes/no words only; the button works in any language. A model call is retried once; the
   session purge runs hourly in each worker process. The booking example server is SQLite, single process, fictional.
-  A server can still lie about being read-only: allowlist only servers you trust. Resources, prompts, stdio servers and OAuth to MCP servers are not supported;
-  a static bearer token by reference is. One MCP session per request (no pooling). With tools on offer, the answer is
-  shown when it is final instead of word by word. Tool-calling quality depends on the model: small local models
-  sometimes add a `[n]` citation to a tool result (flagged as an invalid citation) or skip the tool.
+  A server can still lie about being read-only: allowlist only servers you trust. Resources, prompts, stdio servers
+  and OAuth to MCP servers are not supported; a static bearer token by reference is. One MCP session per request (no
+  pooling). With tools on offer, the answer is shown when it is final instead of word by word. Tool-calling quality
+  depends on the model: small local models sometimes add a `[n]` citation to a tool result (flagged as an invalid
+  citation) or skip the tool.
+- **Run deadline.** An agent run has 30 s by default (`deadlineMs` on the agent); a slow hosted model can spend most
+  of it on one call (22 s seen on Gemini, 2026-12-08), so tool-heavy conversations may need a higher `deadlineMs`.
+- **Provider error messages are kept sanitized, not verbatim**: quoted values that are not field paths, token-like
+  strings, the provider's own key and personal data patterns are removed, and the message is cut to 300 characters.
+  This is pattern-based; it lowers the chance of payload in logs, it does not prove there is none. Run steps never hold
+  prompts, tool arguments or results (an opt-in debug capture is BACKLOG M4-4).
 - **`maxCostUsd` on the agent is not enforced** (no verified price source); `maxTokens` bounds each model call, not the
   whole run.
 

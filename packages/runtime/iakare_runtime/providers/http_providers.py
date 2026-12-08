@@ -42,7 +42,7 @@ class _HttpProvider:
             raise RuntimeFailure(ErrorCode.unavailable, f"{self.name}: network error") from None
         request_id = resp.headers.get("x-request-id") or resp.headers.get("request-id")
         if resp.status_code >= 300:
-            raise from_http_status(resp.status_code, self.name, request_id)
+            raise _status_failure(resp.status_code, self.name, request_id, resp.content, self._key)
         if len(resp.content) > MAX_RESPONSE_BYTES:
             raise RuntimeFailure(ErrorCode.internal, f"{self.name}: response too large")
         try:
@@ -63,7 +63,9 @@ class _HttpProvider:
                 client.stream("POST", f"{self._base}{path}", headers=self._headers(), json=json) as resp,
             ):
                 if resp.status_code >= 300:
-                    raise from_http_status(resp.status_code, self.name, resp.headers.get("x-request-id"))
+                    body = await resp.aread()
+                    request_id = resp.headers.get("x-request-id") or resp.headers.get("request-id")
+                    raise _status_failure(resp.status_code, self.name, request_id, body, self._key)
                 async for line in resp.aiter_lines():
                     received += len(line)
                     if received > MAX_RESPONSE_BYTES:
@@ -83,6 +85,28 @@ class _HttpProvider:
             raise RuntimeFailure(ErrorCode.timeout, f"{self.name}: request timed out") from None
         except httpx.TransportError:
             raise RuntimeFailure(ErrorCode.unavailable, f"{self.name}: network error") from None
+
+
+MAX_ERROR_BODY_BYTES = 16_000
+
+
+def _status_failure(status: int, name: str, request_id: str | None, body: bytes, key: str | None) -> RuntimeFailure:
+    """OpenAI ({"error": {"message", "type", "code"}}), Anthropic ({"error": {"type", "message"}}) and most compatible
+    servers share this error shape; the code and a sanitized message are kept for diagnosis."""
+    code: object = None
+    message: object = None
+    if len(body) <= MAX_ERROR_BODY_BYTES:
+        try:
+            parsed = jsonlib.loads(body or b"null")
+        except ValueError:
+            parsed = None
+        error = parsed.get("error") if isinstance(parsed, dict) else None
+        if isinstance(error, dict):
+            code = error.get("code") if isinstance(error.get("code"), str) else error.get("type")
+            message = error.get("message")
+        elif isinstance(error, str):
+            message = error
+    return from_http_status(status, name, request_id, code=code, message=message, secrets=(key,) if key else ())
 
 
 class _RejectedOption(Exception):
