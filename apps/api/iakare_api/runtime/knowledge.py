@@ -37,7 +37,7 @@ from iakare_runtime.errors import RuntimeFailure
 from iakare_runtime.executor import ActiveIndex, ChunkRecord, IngestionPlan, NotRunnable, compile_ingestion
 from iakare_runtime.factory import embedding_fingerprint, embedding_kind
 from iakare_runtime.ingest.chunk import chunk_pages
-from iakare_runtime.ingest.parse import PARSER_VERSION, parse
+from iakare_runtime.ingest.parse import PARSER_VERSION, parse_document
 from iakare_runtime.providers.base import ChatMessage
 from iakare_runtime.vector import EVERYONE, alias_name, collection_name
 
@@ -287,9 +287,9 @@ async def run_ingest(session: Session, deps: RuntimeDeps, registry: Registry, pa
     blob = session.get(DocumentBlob, doc.id)
     if blob is None:
         raise RuntimeFailure(ErrorCode.not_found, "uploaded content is missing", retryable=False)
-    pages = parse(blob.data, doc.mime, max_pages=int(plan.parser.config.get("maxPages") or 500))
+    parsed = parse_document(blob.data, doc.mime, max_pages=int(plan.parser.config.get("maxPages") or 500))
     chunks = chunk_pages(
-        pages,
+        parsed.pages,
         chunk_size=int(plan.chunker.config.get("chunkSize") or 512),
         overlap=int(plan.chunker.config.get("overlap") or 64),
         namespace=doc.id,
@@ -339,7 +339,7 @@ async def run_ingest(session: Session, deps: RuntimeDeps, registry: Registry, pa
         await deps.index.publish(alias_name(kb.kb_key), version.collection)
         version.status, version.published_at = "published", utcnow()
         kb.active_version = version.version
-    doc.status, doc.error, doc.pages, doc.chunk_count = "indexed", None, len(pages), len(rows)
+    doc.status, doc.error, doc.warning, doc.pages, doc.chunk_count = "indexed", None, parsed.warning, parsed.total_pages, len(rows)
     doc.parser_version, doc.updated_at = PARSER_VERSION, utcnow()
     session.commit()
     log.info("ingested document=%s chunks=%d version=%d", doc.id, len(rows), version.version)

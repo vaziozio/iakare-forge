@@ -265,6 +265,21 @@ def test_unparseable_document_fails_without_retry(rt):
     assert item["status"] == "failed" and "OCR" in item["error"]
 
 
+def test_mostly_image_pdf_is_indexed_with_a_warning(rt):
+    client, _, _, drain = rt
+    client.put("/api/v1/secrets", json={"ref": KEY_REF, "value": SECRET_VALUE})
+    sid = _stack(client)
+    _upload(client, sid, "brochure.pdf", make_pdf(["Offboarding guide", "", "", ""]))  # a title, then image-only pages
+    body = " ".join(f"Refunds are processed within {i} business days for every order." for i in range(40))
+    _upload(client, sid, "policy.pdf", make_pdf([body]))
+    assert drain() == 2
+    items = {d["filename"]: d for d in client.get(f"/api/v1/stacks/{sid}/knowledge").json()["items"]}
+    brochure = items["brochure.pdf"]
+    assert brochure["status"] == "indexed" and brochure["pages"] == 4 and brochure["chunks"] == 1
+    assert "17 characters from 4 pages" in brochure["warning"] and "3 of 4 pages have no text" in brochure["warning"]
+    assert items["policy.pdf"]["warning"] is None
+
+
 def test_failed_document_can_be_retried_after_storing_the_key(rt):
     client, _, _, drain = rt
     sid = _stack(client)

@@ -24,6 +24,12 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   the result; the Run panel explains flags, blocks, redactions and withheld answers. Wizard Balanced and Robust
   designs now run.
 
+### Changed
+- PDFs whose text layer is nearly empty (under 200 characters per page on average, e.g. design exports made of images)
+  are indexed with a visible **warning** on the document, and the page count now includes pages without text
+  (migration 0003 adds `documents.warning`). Before, such a file showed "1 page · indexed" and answers silently found
+  nothing.
+
 ## M2: first runtime slice
 
 ### Added

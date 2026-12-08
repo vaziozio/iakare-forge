@@ -202,6 +202,7 @@ def _doc_out(d: Document) -> dict[str, Any]:
         "sizeBytes": d.size_bytes,
         "status": d.status,
         "error": d.error,
+        "warning": d.warning,
         "pages": d.pages,
         "chunks": d.chunk_count,
         "visibility": knowledge.visibility_of(d.acl),

@@ -19,7 +19,9 @@ Status as of 2026-12-07 (M0, M1, M2, M3 parts 1–2: MCP tools, guardrails).
 - **Anthropic has no embedding API**: Anthropic designs with documents need an embedding provider from another vendor.
 - Newer Gemini models ignore `temperature`; Anthropic API version 2026-10-21 rejects it (the adapter refuses explicitly).
 - Context budgets and chunk sizes use an approximation of **4 characters per token** (labelled in the UI/manifests).
-- PDFs without a text layer (scans) fail with "OCR not supported". Encrypted PDFs are refused.
+- PDFs without a text layer (scans) fail with "OCR not supported"; PDFs with almost no text (mostly images) are
+  indexed with a warning on the document, since only that little text can be searched. Encrypted PDFs are refused.
+  Documents indexed before this check show no warning until they are uploaded again.
 - **Reindex re-embeds the stored chunks**; a changed chunk size/overlap only applies to documents uploaded afterwards
   (BACKLOG M2-F2). The previous collection is dropped right after the alias swap; a query in flight at that instant can
   fail once.

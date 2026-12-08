@@ -136,6 +136,8 @@ export interface KnowledgeDoc {
   sizeBytes: number;
   status: "queued" | "processing" | "indexed" | "failed";
   error: string | null;
+  /** Indexed with a caveat, e.g. a PDF whose text layer is nearly empty. */
+  warning: string | null;
   pages: number | null;
   chunks: number;
   visibility: "everyone" | "private";

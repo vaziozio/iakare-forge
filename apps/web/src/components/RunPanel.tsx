@@ -349,6 +349,7 @@ function Knowledge(props: {
                     remove
                   </button>
                 </div>
+                {d.warning && <p className="warn-line small">{d.warning}</p>}
                 {d.error && (
                   <span className="error small">
                     {d.error}{" "}

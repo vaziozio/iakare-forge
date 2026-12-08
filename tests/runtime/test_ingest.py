@@ -5,7 +5,7 @@ import pytest
 from iakare_core.plugins.contracts import ErrorCode
 from iakare_runtime.errors import RuntimeFailure
 from iakare_runtime.ingest.chunk import CHARS_PER_TOKEN, chunk_pages
-from iakare_runtime.ingest.parse import Page, parse
+from iakare_runtime.ingest.parse import MIN_CHARS_PER_PAGE, Page, parse, parse_document
 from iakare_runtime.ingest.sniff import MARKDOWN, PDF, TEXT, sniff
 from tests.runtime.pdfgen import make_pdf
 
@@ -39,6 +39,16 @@ def test_parse_limits_and_unsupported():
     assert exc.value.code == ErrorCode.unsupported and "OCR" in exc.value.message
     with pytest.raises(RuntimeFailure, match="could not be read"):
         parse(b"%PDF-1.4\ngarbage", PDF, max_pages=10)
+
+
+def test_parse_document_counts_every_page_and_warns_on_little_text():
+    sparse = parse_document(make_pdf(["Offboarding guide", "", ""]), PDF, max_pages=10)
+    assert sparse.total_pages == 3 and [p.number for p in sparse.pages] == [1]
+    assert sparse.warning is not None and "17 characters from 3 pages" in sparse.warning and "2 of 3 pages have no text" in sparse.warning
+    full = parse_document(make_pdf(["x" * MIN_CHARS_PER_PAGE, "y" * MIN_CHARS_PER_PAGE]), PDF, max_pages=10)
+    assert full.total_pages == 2 and full.warning is None
+    short_text = parse_document(b"Short note.", TEXT, max_pages=10)
+    assert short_text.total_pages == 1 and short_text.warning is None  # plain text is all text: never a warning
 
 
 def test_parse_text_is_one_page():
