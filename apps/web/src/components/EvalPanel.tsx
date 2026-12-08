@@ -10,7 +10,17 @@ import {
   type EvaluationStatus,
   type OnlineSummary,
 } from "../api/client";
-import { costSumText, evalCostText, judgedText, parsePolicies, parseTargets, rateText, runSize } from "./evalFormat";
+import {
+  SELF_JUDGED_NOTE,
+  costSumText,
+  evalCostText,
+  judgeText,
+  judgedText,
+  parsePolicies,
+  parseTargets,
+  rateText,
+  runSize,
+} from "./evalFormat";
 
 interface Props {
   stackId: string;
@@ -203,14 +213,16 @@ export function EvalPanel({ stackId, toolkits, evaluation = null }: Props) {
               </label>
             ))}
             <span className="muted small">
-              Judge: {judge.component} {judge.model ?? ""} (node {judge.node}), the same for every version in the run. Rubrics in the
-              dataset
+              Judge: {judgeText(judge)} (node {judge.node}), the same for every version in the run. Rubrics in the dataset
               {dataset?.rubrics ? ` (${dataset.rubrics})` : ""} are judged too. A judge's scores are signals, not truth.
             </span>
+            {judge.selfJudged && <span className="self-judged small">{SELF_JUDGED_NOTE}</span>}
           </>
         ) : (
           <span className="muted small">
-            No judge: connect a model to the judge port of an evaluator in the design to score rubrics, faithfulness or relevance.
+            {evaluation?.judgeProblem
+              ? `No judge: ${evaluation.judgeProblem}.`
+              : "No judge: add an evaluator to the design to score rubrics, faithfulness or relevance."}
             {dataset?.rubrics ? ` This dataset has ${dataset.rubrics} rubric(s): the run will be refused without a judge.` : ""}
           </span>
         )}
@@ -345,8 +357,9 @@ function RunReport({ stackId, run, onCancel }: { stackId: string; run: EvalRun; 
       {run.error && <p className="error small">{run.error}</p>}
       {run.judge && (
         <p className="muted small">
-          Judge: {run.judge.component} {run.judge.model} · prompt {run.judge.promptVersion}
+          Judge: {judgeText(run.judge)} · prompt {run.judge.promptVersion}
           {run.judgedMetrics?.length ? ` · ${run.judgedMetrics.join(", ")}` : ""}
+          {run.judge.selfJudged && <span className="self-judged"> · {SELF_JUDGED_NOTE}</span>}
         </p>
       )}
       {rep && Object.keys(rep.targets).length > 0 && <SummaryTable summaries={rep.targets} />}

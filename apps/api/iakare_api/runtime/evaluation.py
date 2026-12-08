@@ -149,13 +149,18 @@ def start_run(session: Session, stack: Stack, registry: Registry, config: RunCon
         _, plan = serving.preflight(session, first_stack, registry, targets[0]["revision"])
         node = plan.evaluation.judge if plan.evaluation else None
         if node is None:
+            problem = plan.evaluation.judge_problem if plan.evaluation else None
             raise ProblemError(
                 422,
                 "No judge model",
-                "This run needs a judge (a rubric or judged metrics): connect a model to the judge port of an evaluator "
-                f"in revision {targets[0]['revision']} of the first target, or drop the rubrics and judged metrics.",
+                f"This run needs a judge (a rubric or judged metrics), and revision {targets[0]['revision']} of the first "
+                "target has none it can use"
+                + (f": {problem}." if problem else ": add an evaluator to the design, or drop the rubrics and judged metrics."),
             )
-        judge_ref = scoring.judge_identity(node) | {"stackId": first_stack.id, "revision": targets[0]["revision"]}
+        judge_ref = scoring.judge_identity(node, plan.evaluation.self_judged if plan.evaluation else False) | {
+            "stackId": first_stack.id,
+            "revision": targets[0]["revision"],
+        }
     stored = config.model_dump(mode="json") | {"targets": targets, "datasetHash": dataset.content_hash, "judge": judge_ref}
     stored["turns"] = sum(len(c.turns) for c in cases) * len(targets) * config.repetitions
     run = EvalRun(tenant_id=stack.tenant_id, stack_id=stack.id, dataset_id=dataset.id, config=stored, status="queued", total=total, done=0)
@@ -275,6 +280,7 @@ async def run_case(
     judge_node: PlanNode | None = None,
     judged_metrics: list[str] | None = None,
     eval_run_id: str | None = None,
+    self_judged: bool = False,
 ) -> dict[str, Any]:
     """Run one case on one target; the stored result row (without answers or arguments). With a judge, each answered
     turn gets the judged metrics and its rubric scored (ADR-0021); only scores and reason codes are kept."""
@@ -346,7 +352,9 @@ async def run_case(
             judged: list[dict[str, Any]] = []
             metrics = list(judged_metrics or []) + (["task_success"] if turn.expect.rubric else [])
             if judge_node is not None and metrics:
-                judged = await _judge_turn(session, deps, stack, run_row, judge_node, metrics, result, turn.expect.rubric, eval_run_id)
+                judged = await _judge_turn(
+                    session, deps, stack, run_row, judge_node, metrics, result, turn.expect.rubric, eval_run_id, self_judged
+                )
                 rubric = next((j for j in judged if j["metric"] == "task_success"), None)
                 if rubric is not None:
                     results.append(_rubric_assertion(rubric))
@@ -388,6 +396,7 @@ async def _judge_turn(
     result: Any,
     rubric: str | None,
     eval_run_id: str | None,
+    self_judged: bool = False,
 ) -> list[dict[str, Any]]:
     outcomes = await scoring.judge_all(session, deps, stack.tenant_id, node, metrics, scoring.judge_input(result, rubric))
     rows = []
@@ -405,6 +414,7 @@ async def _judge_turn(
             status="queued",
             judge_component=node.component,
             judge_model=str(node.config.get("modelId") or ""),
+            self_judged=self_judged,
             prompt_version=judging.PROMPT_VERSION,
             judge_calls=0,
         )
@@ -427,9 +437,10 @@ def _judge_node(session: Session, registry: Registry, ref: dict[str, Any] | None
     if judge_stack is None:
         raise ProblemError(404, "Judge stack not found", "the stack of the judge was deleted")
     _, plan = serving.preflight(session, judge_stack, registry, int(ref["revision"]))
-    if plan.evaluation is None or plan.evaluation.judge is None or plan.evaluation.judge.qid != ref["node"]:
+    ev = plan.evaluation
+    if ev is None or ev.judge is None or ev.judge.qid != ref["node"] or ev.self_judged != bool(ref.get("selfJudged")):
         raise ProblemError(409, "Judge changed", "the judge of this run is no longer in its revision")
-    return plan.evaluation.judge
+    return ev.judge
 
 
 async def run_eval(session: Session, deps: RuntimeDeps, registry: Registry, payload: dict[str, Any]) -> None:
@@ -480,6 +491,7 @@ async def run_eval(session: Session, deps: RuntimeDeps, registry: Registry, payl
                         judge_node,
                         list(config.get("judgedMetrics") or []),
                         run.id,
+                        bool((config.get("judge") or {}).get("selfJudged")),
                     )
                     session.add(
                         EvalResult(

@@ -126,3 +126,12 @@ export function runSize(cases: number, turns: number, targets: number, repetitio
   const calls = turns * targets * repetitions;
   return `${executions} case run${executions === 1 ? "" : "s"}, ${calls} agent turn${calls === 1 ? "" : "s"}`;
 }
+
+/** ADR-0023: shown wherever a self-judged judge is named. */
+export const SELF_JUDGED_NOTE =
+  "Self-judged: no judge model is set, so the answering model scores its own answers, which tends to favour them. Set a different model as the evaluator's judge for an independent score.";
+
+/** The judge's name, marked when it is the answering model judging itself. */
+export function judgeText(j: { component: string | null; model: string | null; selfJudged?: boolean | null }): string {
+  return `${j.component ?? ""} ${j.model ?? ""}`.trim() + (j.selfJudged ? " (self-judged)" : "");
+}

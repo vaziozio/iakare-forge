@@ -350,6 +350,8 @@ class EvalScore(Base):
     reason: Mapped[str | None] = mapped_column(String(60), nullable=True)
     judge_component: Mapped[str | None] = mapped_column(String(60), nullable=True)
     judge_model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # ADR-0023: the answering model judged its own answer (no judge set); NULL on scores from before 0008.
+    self_judged: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     prompt_version: Mapped[str] = mapped_column(String(20))
     inclusion_probability: Mapped[float | None] = mapped_column(Float, nullable=True)
     judge_calls: Mapped[int] = mapped_column(Integer, default=0)

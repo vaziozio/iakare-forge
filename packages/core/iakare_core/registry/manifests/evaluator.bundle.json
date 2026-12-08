@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "category": "evaluator",
   "displayName": "Evaluator bundle",
-  "description": "Scores a sample of real runs (online, sampleRate) and evaluation runs (offline) with a judge model on its judge port: faithfulness and answer relevance; latency, error rate and token usage are measured on every run. cost and label-based metrics (recall_at_k, mrr, ndcg_at_k, exact_match) are not measured yet and are reported as such. Never on the request path: a judge failure never changes a run.",
+  "description": "Scores a sample of real runs (online, sampleRate) and evaluation runs (offline) with a judge model on its judge port (with none set, the answering model judges, labelled self-judged; a judge set to the answering model is refused): faithfulness and answer relevance; latency, error rate and token usage are measured on every run; cost is estimated from a dated price table when the model is in it. Label-based metrics (recall_at_k, mrr, ndcg_at_k, exact_match) are not measured yet and are reported as such. Never on the request path: a judge failure never changes a run.",
   "documentationUrl": null,
   "capabilities": [
     "evaluation.online",

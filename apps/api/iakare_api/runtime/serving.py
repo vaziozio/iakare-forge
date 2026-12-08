@@ -166,7 +166,15 @@ def _evaluation_status(plan: ServingPlan, deps: RuntimeDeps) -> dict[str, Any] |
         "judged": list(ev.judged),
         "everyRun": list(ev.every_run),
         "notMeasured": ev.not_measured,
-        "judge": {"node": ev.judge.qid, "component": ev.judge.component, "model": ev.judge.config.get("modelId")} if ev.judge else None,
+        "judge": {
+            "node": ev.judge.qid,
+            "component": ev.judge.component,
+            "model": ev.judge.config.get("modelId"),
+            "selfJudged": ev.self_judged,  # ADR-0023: no judge set, the answering model judges its own answers
+        }
+        if ev.judge
+        else None,
+        "judgeProblem": ev.judge_problem,
         "dailyJudgeCalls": deps.settings.eval_daily_judge_calls,
     }
 

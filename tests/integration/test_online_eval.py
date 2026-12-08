@@ -341,3 +341,110 @@ def test_an_unexpected_error_fails_the_scores_instead_of_leaving_them_queued(onl
     body = ask(client, sid)
     scores = wait_scores(client, sid, body["runId"])
     assert {(s["status"], s["reason"]) for s in scores} == {("failed", "internal")}
+
+
+class AnsweringAndJudging:
+    """TEST-ONLY: one model that both answers (scripted) and judges (fixed replies), told apart by the judge's prompt."""
+
+    def __init__(self, answers: Any, judge: FakeJudge) -> None:
+        self.answers, self.judge = answers, judge
+
+    async def generate(self, request: ChatRequest) -> Completion:
+        if request.system.startswith("You are an evaluator."):
+            return await self.judge.generate(request)
+        return await self.answers.generate(request)  # type: ignore[no-any-return]
+
+
+def _without_judge(doc: dict[str, Any]) -> dict[str, Any]:
+    doc["nodes"] = [n for n in doc["nodes"] if n["id"] != "judge"]
+    doc["edges"] = [e for e in doc["edges"] if "judge" not in (e["source"]["node"], e["target"]["node"])]
+    return doc
+
+
+def test_without_a_judge_the_answering_model_judges_and_is_labelled_self_judged(online):
+    client, state, sid, _, app = online(_without_judge(evaluated_design()))
+    state["provider"] = AnsweringAndJudging(state["provider"], state["judge"])
+    status = client.get(f"/api/v1/stacks/{sid}/runtime/status").json()["serving"]["evaluation"]
+    assert status["online"] is True and status["judgeProblem"] is None
+    assert status["judge"] == {"node": "model", "component": "model.gemini", "model": "fake-chat", "selfJudged": True}
+
+    body = ask(client, sid)
+    scores = wait_scores(client, sid, body["runId"])
+    assert {(s["status"], s["judgeModel"], s["selfJudged"]) for s in scores} == {("evaluated", "fake-chat", True)}
+    assert state["judge"].requests  # the answering model was asked to judge
+    summary = client.get(f"/api/v1/stacks/{sid}/eval/online").json()
+    assert summary["judged"]["faithfulness"]["judges"] == ["model.gemini fake-chat (self-judged)"]
+
+    ds = client.post(
+        f"/api/v1/stacks/{sid}/eval/datasets",
+        params={"name": "judged"},
+        content=_dataset(),
+        headers={"Content-Type": "application/x-ndjson"},
+    ).json()
+    run = client.post(f"/api/v1/stacks/{sid}/eval/runs", json={"datasetId": ds["id"], "targets": [{}]})
+    assert run.status_code == 202, run.text
+    assert run.json()["judge"]["selfJudged"] is True and run.json()["judge"]["node"] == "model"
+    asyncio.run(Worker(app.state.db, app.state.runtime, app.state.registry).run_until_idle())
+    report = client.get(f"/api/v1/stacks/{sid}/eval/runs/{run.json()['id']}").json()
+    assert report["status"] == "succeeded", report.get("error")
+    turn = report["report"]["results"][0]["turns"][0]
+    offline = client.get(f"/api/v1/stacks/{sid}/runs/{turn['runId']}").json()["scores"]
+    assert {(s["source"], s["selfJudged"]) for s in offline} == {("offline", True)}
+
+
+def test_an_explicit_judge_that_is_the_answering_model_is_refused(online):
+    doc = evaluated_design()
+    next(n for n in doc["nodes"] if n["id"] == "judge")["config"]["modelId"] = "fake-chat"  # same component and model
+    client, state, sid, _, _ = online(doc)
+    status = client.get(f"/api/v1/stacks/{sid}/runtime/status").json()["serving"]["evaluation"]
+    assert status["online"] is False and status["judge"] is None
+    assert "is the answering model" in status["offReason"] and status["judgeProblem"] == status["offReason"]
+
+    body = ask(client, sid)  # the run itself is never blocked by its evaluator
+    assert body["answer"] and client.get(f"/api/v1/stacks/{sid}/runs/{body['runId']}").json()["scores"] == []
+    assert not state["judge"].requests
+    ds = client.post(
+        f"/api/v1/stacks/{sid}/eval/datasets",
+        params={"name": "judged"},
+        content=_dataset(),
+        headers={"Content-Type": "application/x-ndjson"},
+    ).json()
+    r = client.post(f"/api/v1/stacks/{sid}/eval/runs", json={"datasetId": ds["id"], "targets": [{}]})
+    assert r.status_code == 422 and "is the answering model" in r.json()["detail"]
+
+
+def test_the_answering_node_wired_to_the_judge_port_is_refused_too(online):
+    doc = _without_judge(evaluated_design())
+    doc["edges"].append(
+        {
+            "id": "e-model-judge",
+            "kind": "dependency",
+            "source": {"node": "model", "port": "inference"},
+            "target": {"node": "eval", "port": "judge"},
+        }
+    )
+    client, _, sid, _, _ = online(doc)
+    status = client.get(f"/api/v1/stacks/{sid}/runtime/status").json()["serving"]["evaluation"]
+    assert status["online"] is False and "'model' is the answering model" in status["offReason"]
+
+
+def test_an_explicit_different_judge_is_not_self_judged(online):
+    client, _, sid, _, _ = online()
+    status = client.get(f"/api/v1/stacks/{sid}/runtime/status").json()["serving"]["evaluation"]
+    assert status["judge"]["selfJudged"] is False and status["judge"]["model"] == "fake-judge"
+    scores = wait_scores(client, sid, ask(client, sid)["runId"])
+    assert {s["selfJudged"] for s in scores} == {False}
+
+
+def test_a_judge_left_on_its_default_model_falls_back_to_self_judged(online):
+    """What the wizard builds: a judge node of the answering provider with no model chosen (ADR-0023)."""
+    doc = evaluated_design()
+    for node in doc["nodes"]:
+        if node["componentRef"].startswith("model."):
+            node["config"].pop("modelId", None)  # both take the documented default
+    client, state, sid, _, _ = online(doc)
+    state["provider"] = AnsweringAndJudging(state["provider"], state["judge"])
+    status = client.get(f"/api/v1/stacks/{sid}/runtime/status").json()["serving"]["evaluation"]
+    assert status["online"] is True and status["judge"]["node"] == "judge" and status["judge"]["selfJudged"] is True
+    scores = wait_scores(client, sid, ask(client, sid)["runId"])
+    assert {(s["status"], s["selfJudged"]) for s in scores} == {("evaluated", True)}

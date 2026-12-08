@@ -49,12 +49,13 @@ def judge_input(result: InvokeResult, rubric: str | None = None) -> judge.JudgeI
     )
 
 
-def judge_identity(node: PlanNode) -> dict[str, Any]:
+def judge_identity(node: PlanNode, self_judged: bool = False) -> dict[str, Any]:
     return {
         "node": node.qid,
         "component": node.component,
         "model": str(node.config.get("modelId") or ""),
         "promptVersion": judge.PROMPT_VERSION,
+        "selfJudged": self_judged,  # ADR-0023: the answering model judges itself (no judge set)
     }
 
 
@@ -82,6 +83,7 @@ def score_out(row: EvalScore) -> dict[str, Any]:
         "reason": row.reason,
         "judgeComponent": row.judge_component,
         "judgeModel": row.judge_model,
+        "selfJudged": row.self_judged,
         "promptVersion": row.prompt_version,
         "inclusionProbability": row.inclusion_probability,
         "evalRunId": row.eval_run_id,
@@ -195,7 +197,7 @@ class OnlineScorer:
         if not included:
             return "not_sampled"
         metrics = list(evaluation.judged)
-        identity = judge_identity(evaluation.judge)
+        identity = judge_identity(evaluation.judge, evaluation.self_judged)
         reason: str | None = None
         if result.stop_reason in FIXED_ANSWERS:
             reason = f"answer_{result.stop_reason}"
@@ -220,6 +222,7 @@ class OnlineScorer:
                 reason=reason,
                 judge_component=identity["component"],
                 judge_model=identity["model"],
+                self_judged=identity["selfJudged"],
                 prompt_version=judge.PROMPT_VERSION,
                 inclusion_probability=probability,
                 judge_calls=0,
@@ -353,7 +356,7 @@ def online_summary(session: Session, stack: Stack, revision: int | None, days: i
             "failed": sum(1 for s in rows if s.status == "failed"),
             "mean": round(sum(values) / len(values), 4) if values else None,
             "reasons": dict(sorted(reasons.items())),
-            "judges": sorted({f"{s.judge_component} {s.judge_model}".strip() for s in rows}),
+            "judges": sorted({f"{s.judge_component} {s.judge_model}{' (self-judged)' if s.self_judged else ''}".strip() for s in rows}),
             "promptVersions": sorted({s.prompt_version for s in rows}),
             "inclusionProbability": sorted({s.inclusion_probability for s in rows if s.inclusion_probability is not None}),
         }

@@ -137,6 +137,11 @@ def _print_report(run: dict[str, Any], out: Callable[[str], None]) -> None:
     judge = (run.get("judge") or {}) if isinstance(run.get("judge"), dict) else {}
     if judge:
         out(f"  judge: {judge.get('component')} {judge.get('model')} ({judge.get('promptVersion')})")
+        if judge.get("selfJudged"):  # ADR-0023
+            out(
+                "  judge is self-judged: the answering model scores its own answers, which favours them; "
+                "set a different model as the evaluator's judge"
+            )
     for name, diff in (rep.get("comparison") or {}).items():
         out(f"  {name}: difference {diff['difference']} over {diff['pairedCases']} cases, 95% interval {diff.get('interval95')}")
     for r in rep.get("results", []):

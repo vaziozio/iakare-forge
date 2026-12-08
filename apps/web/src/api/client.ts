@@ -430,7 +430,10 @@ export interface EvaluationStatus {
   judged: string[];
   everyRun: string[];
   notMeasured: Record<string, string>;
-  judge: { node: string; component: string; model: string | null } | null;
+  /** ADR-0023: `selfJudged` when no judge is set and the answering model judges its own answers. */
+  judge: { node: string; component: string; model: string | null; selfJudged?: boolean } | null;
+  /** Why the connected judge cannot be used (e.g. it is the answering model). */
+  judgeProblem?: string | null;
   dailyJudgeCalls: number;
 }
 
@@ -480,6 +483,8 @@ export interface RunScore {
   reason: string | null;
   judgeComponent: string | null;
   judgeModel: string | null;
+  /** ADR-0023: true when the answering model judged itself; null on scores from before it was recorded. */
+  selfJudged?: boolean | null;
   promptVersion: string;
   inclusionProbability: number | null;
   evalRunId: string | null;
@@ -661,7 +666,7 @@ export interface EvalRun {
   policies: EvalPolicy[];
   tags: string[];
   judgedMetrics?: string[];
-  judge?: { node: string; component: string; model: string; promptVersion: string } | null;
+  judge?: { node: string; component: string; model: string; promptVersion: string; selfJudged?: boolean } | null;
   createdAt: string;
   finishedAt: string | null;
   report?: {

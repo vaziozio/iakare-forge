@@ -1393,3 +1393,12 @@ ul.plain {
 .badge.cancelling {
   color: #fcd34d;
 }
+
+/* ADR-0023: the answering model judges its own answers */
+.self-judged {
+  color: #fcd34d;
+}
+span.self-judged.small {
+  display: block;
+  margin-top: 4px;
+}

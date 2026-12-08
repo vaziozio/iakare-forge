@@ -115,6 +115,14 @@ could not be measured or an unfinished run are insufficient, and missing evidenc
 The judge is a model node of the design connected to the **judge** port of an **evaluator** node (the wizard adds both
 to designs with quality checks). It is an external component like any model: the design's egress consent covers it.
 
+**Judge and answering model ([ADR-0023](adr/0023-judge-fallback-to-the-answering-model.md)).** A model judging its own
+answers tends to favour them, so the judge should be another model, preferably from another provider.
+- A judge you set (its `modelId` filled in, or the answering model node wired to the judge port) must not be the
+  answering model. If it is, online scoring is off with that reason and an offline run that needs a judge is refused.
+- With no judge set (nothing on the port, or a judge node whose model is left empty and defaults to the answering
+  model, as the wizard builds it), the answering model judges. Its scores are labelled **self-judged** in the runtime
+  status, on each score (`selfJudged`), on the offline run's judge, in the CLI and in the studio.
+
 | Metric | What the judge is asked | Score |
 |---|---|---|
 | `faithfulness@1` | list the answer's claims; is each one supported by what the model was given (passages and tool results, as sent)? | supported / claims; no evidence or no claim: skipped |

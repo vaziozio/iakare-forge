@@ -71,7 +71,10 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
   incubating and may rename attributes. Langfuse shows no input/output by design; content capture is M4-4.
 
 - **Judged and online evaluation (ADR-0021).** A judge's score is a model's opinion, not truth: no calibration set or
-  human review sampling yet, and scores from different judges are not comparable. Online scoring runs in the API
+  human review sampling yet, and scores from different judges are not comparable. With no judge set, the answering
+  model judges itself (ADR-0023), labelled self-judged: a known bias in its own favour. The wizard does not suggest a
+  judge from another model yet, so its designs start self-judged. Scores from before migration 0008 have
+  `selfJudged` null (not recorded). Online scoring runs in the API
   process (one queue per process, no sharing between replicas); scores waiting when the process stops are lost and
   marked `interrupted`, because the content is never persisted. Label-based metrics (recall@k, MRR, NDCG,
   exact match) are listed by the evaluator but not measured. The OTel GenAI conventions moved to the

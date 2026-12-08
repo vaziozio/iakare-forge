@@ -92,6 +92,9 @@ class EvaluationPlan:
     every_run: tuple[str, ...]  # measured on every run (latency, error_rate, token_usage)
     not_measured: dict[str, str]  # metric -> why it is not measured
     off_reason: str | None  # why online scoring is off, when it is
+    # ADR-0023: no judge on the port, so the answering model judges its own answers (a known bias, labelled).
+    self_judged: bool = False
+    judge_problem: str | None = None  # why the connected judge cannot be used (online off, offline refused)
 
 
 @dataclass(frozen=True)
@@ -340,12 +343,7 @@ def _evaluation(g: _Graph, model: PlanNode | None = None) -> EvaluationPlan | No
             every += ("cost",)
         else:
             not_measured["cost"] = f"no price for {kind}/{model_id} in price table {pricing.table().version}"
-    judge: PlanNode | None = None
-    judge_qid = g.dependency(qid, "judge")
-    if judge_qid is not None:
-        fn = g.node(judge_qid)
-        if fn.node.enabled and component_id(fn.node.componentRef) in MODEL_COMPONENTS:
-            judge = PlanNode.of(fn)
+    judge, self_judged, problem = _judge(g, qid, model)
     rate = float(node.config.get("sampleRate") or 0)
     connected = any(e.target.node == qid and e.target.port == "online" for e in g.flat.edges)
     reason = None
@@ -356,15 +354,53 @@ def _evaluation(g: _Graph, model: PlanNode | None = None) -> EvaluationPlan | No
     elif not judged:
         reason = "no judged metric (faithfulness, answer_relevance) is selected"
     elif judge is None:
-        reason = "no judge model is connected to its judge port"
-    else:
-        keys = ("modelId", "baseUrl") if judge.component == "model.openai-compatible" else ("modelId",)
-        before = len(g.reasons)
-        _check_config(g, judge, keys)  # an empty modelId takes the documented default, like the answering model
-        if len(g.reasons) > before:  # never blocks the run: online scoring is off instead
-            reason = "; ".join(r["reason"] for r in g.reasons[before:])
-            del g.reasons[before:]
-    return EvaluationPlan(node, judge, reason is None, rate, judged, every, not_measured, reason)
+        reason = problem or "no judge model is connected to its judge port"
+    return EvaluationPlan(node, judge, reason is None, rate, judged, every, not_measured, reason, self_judged, problem)
+
+
+def _judge(g: _Graph, evaluator: str, model: PlanNode | None) -> tuple[PlanNode | None, bool, str | None]:
+    """The evaluator's judge (ADR-0023): the model on its judge port, which must not be set to the answering model.
+    With nothing on the port, or a judge whose model is left empty and defaults to the answering model, the answering
+    model judges, marked self-judged. Returns (judge, self_judged, problem)."""
+    judge_qid = g.dependency(evaluator, "judge")
+    fn = g.node(judge_qid) if judge_qid is not None else None
+    if fn is None or not fn.node.enabled or component_id(fn.node.componentRef) not in MODEL_COMPONENTS:
+        if model is None:
+            return None, False, None
+        return PlanNode(model.qid, model.component, dict(model.config), dict(model.credential_refs)), True, None
+    judge = PlanNode.of(fn)
+    model_set = judge.config.get("modelId") not in (None, "")  # chosen by the user, not the documented default
+    keys = ("modelId", "baseUrl") if judge.component == "model.openai-compatible" else ("modelId",)
+    before = len(g.reasons)
+    _check_config(g, judge, keys)  # an empty modelId takes the documented default, like the answering model
+    if len(g.reasons) > before:  # never blocks the run: judging is off instead
+        problem = "; ".join(r["reason"] for r in g.reasons[before:])
+        del g.reasons[before:]
+        return None, False, problem
+    if model is not None and same_model(judge, model):
+        if not model_set and judge.qid != model.qid:  # the judge's model was never filled in: the fallback, labelled
+            return judge, True, None
+        return (
+            None,
+            False,
+            (
+                f"the judge '{judge.qid}' is the answering model ({judge.component} {judge.config.get('modelId') or ''}): "
+                "a model judging its own answers favours them; set a different model, or clear the judge's model (or "
+                "disconnect it) to let the answering model judge, labelled self-judged"
+            ),
+        )
+    return judge, False, None
+
+
+def same_model(a: PlanNode, b: PlanNode) -> bool:
+    """The same node, or the same component and model id (and endpoint, for an OpenAI-compatible server)."""
+    if a.qid == b.qid:
+        return True
+    if a.component != b.component or str(a.config.get("modelId") or "") != str(b.config.get("modelId") or ""):
+        return False
+    if a.component == "model.openai-compatible":
+        return str(a.config.get("baseUrl") or "").rstrip("/") == str(b.config.get("baseUrl") or "").rstrip("/")
+    return True
 
 
 def compile_ingestion(stack: StackSpec, registry: Registry) -> IngestionPlan:

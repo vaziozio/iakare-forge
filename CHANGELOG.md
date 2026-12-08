@@ -5,6 +5,11 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased] — M3: agents with tools
 
 ### Added
+- The answering model judges only when no judge is set (ADR-0023). A judge set to the answering model (its model
+  filled in, or the answering node wired to the judge port) is refused: online scoring off with the reason, offline
+  runs needing a judge refused. With no judge set, the answering model judges and every score says **self-judged**
+  (`selfJudged` on the runtime status, scores, offline runs; migration 0008 `eval_scores.self_judged`; CLI, Run panel,
+  *Evaluate*).
 - Estimated cost (ADR-0022, BACKLOG M4-1): a dated price table from the providers' official pages (OpenAI, Gemini,
   Anthropic; version 2026-12-08, standard tier, long-context tiers, validity windows) and the estimate of each run's
   model calls and each judge score, stored with the table version (migration 0007, `runs.cost_usd`, `runs.cost_note`,

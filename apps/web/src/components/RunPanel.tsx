@@ -18,7 +18,7 @@ import {
 import { editorStore } from "../store";
 import { parsePairs } from "./SchemaForm";
 import { answerSegments } from "./answerText";
-import { costText, scoreText } from "./evalFormat";
+import { SELF_JUDGED_NOTE, costText, judgeText, scoreText } from "./evalFormat";
 
 const PRINCIPAL_KEY = "iakare.principal";
 
@@ -745,7 +745,8 @@ function EvaluationLine({ evaluation }: { evaluation: EvaluationStatus }) {
       {evaluation.online ? (
         <>
           Quality checks: {Math.round(evaluation.sampleRate * 100)}% of runs are scored after the answer ({evaluation.judged.join(", ")}) by{" "}
-          {evaluation.judge?.component} {evaluation.judge?.model ?? ""}. Scores are signals from a model, not truth.
+          {evaluation.judge ? judgeText(evaluation.judge) : ""}. Scores are signals from a model, not truth.
+          {evaluation.judge?.selfJudged && <span className="self-judged"> {SELF_JUDGED_NOTE}</span>}
         </>
       ) : (
         <>Online quality checks are off: {evaluation.offReason}.</>
@@ -785,7 +786,7 @@ function Scores({ stackId, runId, rate }: { stackId: string; runId: string; rate
         <li key={`${s.source}-${s.metric}`} className={s.status === "failed" ? "error" : undefined}>
           {scoreText(s)}{" "}
           <span className="muted small">
-            · {s.judgeComponent} {s.judgeModel} · {s.promptVersion}
+            · {judgeText({ component: s.judgeComponent, model: s.judgeModel, selfJudged: s.selfJudged })} · {s.promptVersion}
           </span>
         </li>
       ))}

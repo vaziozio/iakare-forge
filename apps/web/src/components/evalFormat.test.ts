@@ -3,6 +3,7 @@ import {
   costSumText,
   costText,
   evalCostText,
+  judgeText,
   judgedText,
   parsePolicies,
   parseTargets,
@@ -82,5 +83,11 @@ describe("evaluation panel helpers", () => {
     expect(costSumText({ ...none, partialUsd: 0.0001331, withEstimate: 1, reason: "old", estimated: true })).toBe(
       "≈ $0.000133 for 1; not estimated for 2 (old)",
     );
+  });
+
+  it("marks a self-judged judge (ADR-0023)", () => {
+    expect(judgeText({ component: "model.openai", model: "gpt-6-luna", selfJudged: true })).toBe("model.openai gpt-6-luna (self-judged)");
+    expect(judgeText({ component: "model.gemini", model: "gemini-4-neon", selfJudged: false })).toBe("model.gemini gemini-4-neon");
+    expect(judgeText({ component: "model.gemini", model: null, selfJudged: null })).toBe("model.gemini");
   });
 });

@@ -23,3 +23,4 @@
 | [0020](0020-run-content-in-traces-by-design.md) | Run content in traces, decided by the design (M4-10, proposed) |
 | [0021](0021-judged-and-online-evaluation.md) | Judged metrics and online evaluation (M4-1) |
 | [0022](0022-estimated-cost-from-dated-prices.md) | Estimated cost from a dated price table (M4-1) |
+| [0023](0023-judge-fallback-to-the-answering-model.md) | The answering model judges only when no judge is set (M4-1) |

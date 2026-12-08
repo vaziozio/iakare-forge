@@ -1,5 +1,16 @@
 # Progress
 
+## 2026-12-08 — M4 part 5: the answering model judges only when no judge is set (ADR-0023)
+
+| Check | Evidence |
+|---|---|
+| Design | ADR-0023: a judge set by the user (its `modelId` filled in, or the answering node wired to the judge port) that resolves to the answering model is refused (online off with the reason, offline runs needing a judge refused). With no judge set (nothing on the port, or a judge with no model chosen that defaults to the answering model, as the wizard builds it), the answering model judges, labelled self-judged on the runtime status, each score, the offline run's judge, CLI and studio. Migration 0008 (`eval_scores.self_judged`, NULL before it) upgraded, downgraded and re-applied on a copy of the local database, then applied to it after a backup |
+| Tests | `test_online_eval.py` (+5): no judge → the answering model judges online and offline, `selfJudged` everywhere and `(self-judged)` in the summary; judge set to the same model → online off and offline refused, the run itself unaffected; the answering node wired to the judge port → refused; a judge left on its default model → self-judged; a different judge → not self-judged. `evalFormat.test.ts` (+1) |
+| Live (local stacks, no model calls) | 4 stacks with an evaluator: "manicure-ai (openai evidence)" (judge `gpt-6-luna` set, answering `gpt-6-luna`) and "my-ai-app (eval check)" (`gemini-3.5-flash-lite` both) now have online scoring off with the reason; the two wizard stacks "hr-assistant" and "hr-assistant-2" (judge with no model chosen) are self-judged with the warning in the Run panel |
+| Gates | ruff, ruff format, mypy (90 files), pytest 516 passed + 2 opt-in skipped, schemas with no drift, `iakare validate` (both examples), eslint, Prettier, tsc, vitest 32, vite build |
+
+Follow-up: the wizard should suggest a judge from another model or provider instead of leaving it self-judged.
+
 ## 2026-12-08 — M4 part 4: estimated cost and the online scorer fix (BACKLOG M4-1b)
 
 | Check | Evidence |
