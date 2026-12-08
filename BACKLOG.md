@@ -63,7 +63,7 @@ cost is unsupported (no verified prices), cancellation = deadline · M2-8: 15 co
 | M3-2 ✅ | Demo MCP server (fictional orders, read + destructive tool, bearer, DNS-rebinding protection) in Compose | P0 | CI smoke discovers it over the network |
 | M3-3 ✅ | Bounded agent loop with tool calling (OpenAI/compatible, Anthropic, Gemini), stop reasons, tool events in the stream | P0 | Live run with local qwen3:1.7b + demo server (PROGRESS) |
 | M3-4 ✅ | Input/output guardrails (size, injection signals, citation check, PII redaction before egress) | P0 | Unblocks Balanced/Robust designs (ADR-0013) |
-| M3-5 ✅ | LLM-assisted wizard: structured JSON validated by the harness, one repair, rule-based fallback | P1 | No private document sent without consent (ADR-0014) |
+| M3-5 ✅ | LLM-assisted wizard: structured JSON validated by the harness, one repair, rule-based fallback | P1 | No private document sent without consent (ADR-0014); live Gemini run in PROGRESS |
 | M3-8 | Wizard: requirement files (metadata processed locally, preview and consent before sharing content) | P2 | Spec 02 step 3 |
 | M3-9 | Canvas assistant: JSON patch with diff, Apply to draft or Reject | P2 | Spec 02 "Assistente no canvas" |
 | M3-6 | Human approval of write tools bound to exact arguments, tool hash, user and expiry | P2 | Needs login (M5) for a meaningful "user" |
