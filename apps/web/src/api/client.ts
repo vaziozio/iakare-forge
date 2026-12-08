@@ -113,6 +113,7 @@ export interface RuntimeStatus {
     retrieval?: boolean;
     memory?: boolean;
     toolkits?: string[];
+    guardrails?: string[];
   };
   ingestion: { present: boolean; runnable: boolean; reasons: Reason[] };
   credentials: { ref: string; set: boolean }[];
@@ -175,7 +176,18 @@ export interface InvokeResult {
   spans: Span[];
   principal: string;
   toolCalls: ToolCallRecord[];
-  stopReason: "answered" | "no_evidence" | "max_steps";
+  stopReason: "answered" | "no_evidence" | "max_steps" | "blocked" | "withheld";
+  guardrails: GuardrailRecord[];
+}
+
+/** What a guardrail decided. Signal names and redaction counts only: the checked text is never returned twice. */
+export interface GuardrailRecord {
+  node: string;
+  check: "input" | "output";
+  outcome: "allowed" | "flagged" | "blocked" | "redacted" | "withheld";
+  signals?: string[];
+  redactions?: Record<string, number>;
+  reason: string | null;
 }
 
 /** One tool call made (or refused) during a run. Arguments and results are never returned. */

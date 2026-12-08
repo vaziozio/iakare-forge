@@ -17,6 +17,12 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Inspector **Discover tools**: allow read-only tools and pin their schema hash; write tools shown as blocked. The Run
   panel lists tool calls live and in the result.
 - CI Compose smoke test discovers the demo server's tools over the network.
+- Deterministic guardrails (ADR-0013), now executable (experimental): `security.input` (size limit, prompt-injection
+  signals in flag or block mode, optional PII redaction of the question, passages and tool results before they reach a
+  provider) and `security.output` (answers withheld without a valid citation or successful tool call; PII redaction of
+  the answer and citations). Placement is checked at compile time; `guardrails` records and `guardrail.*` spans in
+  the result; the Run panel explains flags, blocks, redactions and withheld answers. Wizard Balanced and Robust
+  designs now run.
 
 ## M2: first runtime slice
 

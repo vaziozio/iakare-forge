@@ -3,6 +3,7 @@ import {
   api,
   ApiError,
   type Citation,
+  type GuardrailRecord,
   type InvokeResult,
   type KnowledgeDoc,
   type Reason,
@@ -473,6 +474,7 @@ function Ask({
         <div className="answer">
           {result.noEvidence && <p className="warn-line">No supporting passage was found in the documents this principal can read.</p>}
           <ToolCalls calls={result.toolCalls ?? []} />
+          <GuardrailNotes records={result.guardrails ?? []} />
           {result.stopReason === "max_steps" && (
             <p className="warn-line">The agent stopped at its step or tool-call limit before finishing (see the agent's maxSteps).</p>
           )}
@@ -536,6 +538,37 @@ function Ask({
 }
 
 const TOOL_STATUS: Record<ToolCallRecord["status"], string> = { ok: "✓", blocked: "⛔ refused", error: "✗ error", timeout: "⏱ timed out" };
+
+const GUARD_TEXT: Record<GuardrailRecord["outcome"], string> = {
+  allowed: "",
+  flagged: "The input check found prompt-injection signals; the request continued (flag mode)",
+  blocked: "The input check blocked this request",
+  redacted: "The output check redacted personal data",
+  withheld: "The output check withheld the answer: no valid citation and no successful tool call",
+};
+
+/** Guardrail decisions of a run: outcome, signal names and redaction counts (never the checked text). */
+function GuardrailNotes({ records }: { records: GuardrailRecord[] }) {
+  const shown = records.filter((r) => r.outcome !== "allowed");
+  if (shown.length === 0) return null;
+  return (
+    <>
+      {shown.map((r) => {
+        const details = r.signals?.length
+          ? r.signals.join(", ").replaceAll("_", " ")
+          : Object.entries(r.redactions ?? {})
+              .map(([kind, n]) => `${n} ${kind.replaceAll("_", " ")}`)
+              .join(", ") || r.reason;
+        return (
+          <p key={r.node + r.check} className="warn-line small">
+            {GUARD_TEXT[r.outcome]}
+            {details ? ` (${details})` : ""}. <span className="muted">{r.node}</span>
+          </p>
+        );
+      })}
+    </>
+  );
+}
 
 /** Tool calls of a run: name and outcome only (arguments and results are never shown or stored). */
 function ToolCalls({ calls }: { calls: ToolCallRecord[] }) {

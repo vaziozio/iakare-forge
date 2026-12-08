@@ -29,8 +29,8 @@ fictional sample documents from [`examples/docs`](examples/docs).</sub>
 > runtime slice** — a saved design with a model, document ingestion and vector search really runs, answers cite your
 > documents and respect per-document access lists — and **M3 adds agents with MCP tools**: the agent calls read-only
 > tools on a real MCP server, and writes are refused before any network call. The Gemini adapter is verified against
-> the live API (*implemented*); the other 15 runnable components are *experimental*; guardrails and evaluation are
-> still design-only, and no infrastructure is provisioned. **Local use only**: there is no login yet, so
+> the live API (*implemented*); the other 17 runnable components are *experimental*, including deterministic
+> input/output guardrails; evaluation is still design-only, and no infrastructure is provisioned. **Local use only**: there is no login yet, so
 > do not expose it on a network. See [roadmap](#roadmap-and-next-steps).
 
 ## What works today
@@ -142,7 +142,7 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 | Demo | Guided wizard (deterministic) + simplified studio | done |
 | M2 | Model adapters, ingestion, vector search with ACL, answers with citations | done (experimental) |
 | M2.5 | Fully local mode, browser tests, streaming, release hardening | in progress |
-| M3 | MCP tools, agent with tools, guardrails, LLM-assisted wizard | in progress (tools done) |
+| M3 | MCP tools, agent with tools, guardrails, LLM-assisted wizard | in progress (tools and guardrails done) |
 | M4 | Traces, evaluation, CI quality gate, plan/apply | planned |
 | M5 | Login, roles, multi-tenant isolation | planned |
 
@@ -161,7 +161,7 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 **M3 — agents that act, safely**
 - [x] MCP toolkit over Streamable HTTP (official SDK), tool allowlist, writes denied by default, a demo read-only server.
 - [x] Bounded agent loop with tools (step, tool-call and time limits) — unblocks the *support agent* designs.
-- [ ] Input/output guardrails, including PII redaction before data is sent to a hosted model — unblocks *Balanced* and *Robust*.
+- [x] Input/output guardrails, including PII redaction before data is sent to a hosted model — unblocks *Balanced* and *Robust*.
 - [ ] LLM-assisted wizard (Gemini by default; OpenAI, Anthropic or a custom endpoint): structured JSON only, validated by
       the same harness, rule-based wizard kept as fallback and baseline. Private documents are never sent without consent.
 

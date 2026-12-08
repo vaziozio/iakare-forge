@@ -1,5 +1,18 @@
 # Progress
 
+## 2026-12-07 — M3 part 2: deterministic guardrails
+
+| Check | Evidence |
+|---|---|
+| Design | ADR-0013: `security.input` (size, prompt-injection signals flag/block, PII redaction before egress) and `security.output` (citation-or-tool requirement, PII redaction); placement checked at compile time |
+| Unit tests | `tests/runtime/test_guardrails.py`: 11 injection phrasings found (English, Portuguese, fake role markers, zero-width, full-width letters), 5 ordinary questions with no signal; PII redaction of e-mail, phone, Luhn-valid card, valid CPF, SSN; invoice-like numbers, dates, order IDs, invalid cards and CPFs left alone |
+| Found by tests | A 16-digit number failing the Luhn check was half-redacted as a phone number → the phone pattern no longer matches inside longer digit runs |
+| Request path | Blocked input runs nothing (no embedding, no model call, no memory); flagged input continues and is recorded; unsupported answers withheld and never streamed; answer and citation text redacted; question/passages/tool results redacted before the provider sees them (wizard: confidential + hosted model) |
+| API | Robust support design through `/runtime/v1/apps/{id}/invoke`: tool-backed answer released with the e-mail redacted; stream with `onPromptInjection: block` → one `delta` with the fixed message, `done` with `stopReason: blocked` |
+| Gates | ruff, ruff format, mypy (70 files), pytest **313 passed, 2 opt-in skipped**, schemas unchanged, `iakare validate`, eslint, Prettier check, tsc, vitest 18, vite build |
+
+Not yet run live against a hosted model: the checks make no model call, and their behaviour on the request path is covered by the tests above.
+
 ## 2026-12-07 — M3 part 1: MCP tools over Streamable HTTP, bounded agent loop
 
 | Check | Evidence |

@@ -157,13 +157,29 @@ def build_stack(
     )
     b.node("response", "runtime.response@0.1.0", 4, 2, "Response")
     if guard_in:
-        b.node("guard", "security.input@0.1.0", 1, 2, "Input check", flagPromptInjection=True)
+        b.node(
+            "guard",
+            "security.input@0.1.0",
+            1,
+            2,
+            "Input check",
+            flagPromptInjection=True,
+            redactPii=external and inp.dataSensitivity == "confidential",
+        )
         b.edge("entry", "request", "guard", "input")
         b.edge("guard", "allowed", "agent", "request")
     else:
         b.edge("entry", "request", "agent", "request")
     if guard_out:
-        b.node("out", "security.output@0.1.0", 3, 2, "Output check", requireCitations=rag, redactPii=inp.dataSensitivity == "confidential")
+        b.node(
+            "out",
+            "security.output@0.1.0",
+            3,
+            2,
+            "Output check",
+            requireCitations=rag or tools,
+            redactPii=inp.dataSensitivity == "confidential",
+        )
         b.edge("agent", "answer", "out", "input")
         b.edge("out", "allowed", "response", "answer")
     else:
@@ -264,11 +280,21 @@ def build_stack(
     elif tier == "lean":
         notes["tradeoffs"].append("No quality monitoring: regressions are only noticed by users.")
 
-    if not guard_in:
+    if guard_in:
+        notes["rationale"].append(
+            "An input check blocks oversized questions and flags prompt-injection signals (pattern-based: a risk signal, not a guarantee)."
+        )
+        if external and inp.dataSensitivity == "confidential":
+            notes["rationale"].append(
+                "Personal data patterns are redacted from questions, passages and tool results before they reach the hosted model."
+            )
+    else:
         notes["tradeoffs"].append("No input guardrail: prompt-injection attempts reach the model unchecked.")
     if guard_out:
-        pii = " and redacts PII." if inp.dataSensitivity == "confidential" else "."
-        notes["rationale"].append("Output check requires citations" + pii)
+        backing = "a valid citation or a successful tool call" if tools else "a valid citation"
+        grounding = f"withholds answers without {backing}" if rag or tools else "checks every answer"
+        pii = " and redacts personal data patterns (e-mail, phone, card, CPF, SSN)" if inp.dataSensitivity == "confidential" else ""
+        notes["rationale"].append(f"An output check {grounding}{pii} before the answer leaves.")
     if tier == "lean":
         notes["tradeoffs"].append("Fewest moving parts: simplest to operate and cheapest, least protection.")
     if tier == "robust":

@@ -1,7 +1,8 @@
 """Compile an immutable revision into an execution plan and run it (spec 14, ADR-0009).
 
-Serving shape: runtime.http → agent.bounded → runtime.response; the agent depends on one model and optionally on
-retrieval.dense (→ vector.qdrant + embedding.provider), memory.session and MCP toolkits (M3: bounded tool loop, spec 12).
+Serving shape: runtime.http → [security.input] → agent.bounded → [security.output] → runtime.response; the agent
+depends on one model and optionally on retrieval.dense (→ vector.qdrant + embedding.provider), memory.session and MCP
+toolkits (M3: bounded tool loop, spec 12; deterministic guardrails, ADR-0013).
 Anything else on the serving path blocks the invocation with a reason; nodes off the path are reported, never
 silently claimed as executed.
 """
@@ -11,14 +12,14 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from iakare_core.composition.flatten import FlatGraph, FlatNode, flatten
 from iakare_core.ir.models import EdgeKind, StackSpec
 from iakare_core.plugins.contracts import ErrorCode
 from iakare_core.registry.loader import Registry
-from iakare_runtime import rag
+from iakare_runtime import guardrails, rag
 from iakare_runtime.errors import RuntimeFailure
 from iakare_runtime.factory import component_id, embedding_fingerprint
 from iakare_runtime.providers.base import ChatMessage, ChatRequest, Completion, Provider, StreamingProvider, ToolCall, ToolDef
@@ -60,6 +61,8 @@ class ServingPlan:
     not_executed: list[dict[str, str]] = field(default_factory=list)
     defaults: list[dict[str, Any]] = field(default_factory=list)
     toolkits: tuple[PlanNode, ...] = ()
+    input_guard: PlanNode | None = None
+    output_guard: PlanNode | None = None
 
 
 @dataclass(frozen=True)
@@ -126,6 +129,8 @@ SERVING_COMPONENTS = (
     "vector.qdrant",
     "embedding.provider",
     "toolkit.mcp-http",
+    "security.input",
+    "security.output",
     *MODEL_COMPONENTS,
 )
 # Every component the executor can run; tests keep this equal to the registry's REGISTERED_ADAPTERS.
@@ -162,7 +167,7 @@ def compile_serving(stack: StackSpec, registry: Registry) -> ServingPlan:
     if entry_qid not in g.flat.nodes:
         raise NotRunnable([{"node": entry_qid, "reason": "entrypoint must be a top-level component"}])
 
-    # Walk the data path entry → … → response; M2 accepts exactly entry → agent → response.
+    # Walk the data path entry → [input check] → agent → [output check] → response.
     path = [entry_qid]
     while len(path) < 10:
         nxt = g.data_targets(path[-1])
@@ -170,15 +175,27 @@ def compile_serving(stack: StackSpec, registry: Registry) -> ServingPlan:
             break
         path.append(nxt[0])
     entry = g.require(entry_qid, ("runtime.http",), "entrypoint")
-    for qid in path[1:-1]:
-        comp = component_id(g.node(qid).node.componentRef)
-        if comp != "agent.bounded":
+    middle = [(q, component_id(g.node(q).node.componentRef)) for q in path[1:-1]]
+    agents = [q for q, comp in middle if comp == "agent.bounded"]
+    agent_at = path.index(agents[0]) if agents else len(path)
+    input_guard = output_guard = None
+    for qid, comp in middle:
+        at = path.index(qid)
+        if comp == "agent.bounded":
+            continue
+        if comp == "security.input" and at < agent_at and input_guard is None:
+            input_guard = g.require(qid, ("security.input",), "input check")
+        elif comp == "security.output" and at > agent_at and output_guard is None:
+            output_guard = g.require(qid, ("security.output",), "output check")
+        elif comp in ("security.input", "security.output"):
+            where = "before" if comp == "security.input" else "after"
+            g.reasons.append({"node": qid, "reason": f"'{qid}' ({comp}) must appear once, {where} the agent on the request path"})
+        else:
             manifest = registry.get(g.node(qid).node.componentRef)
             milestone = manifest.targetMilestone if manifest else "?"
             g.reasons.append(
                 {"node": qid, "reason": f"'{qid}' ({comp}) on the request path is not executable yet (planned for {milestone})"}
             )
-    agents = [q for q in path if component_id(g.node(q).node.componentRef) == "agent.bounded"]
     agent = g.require(agents[0] if agents else None, ("agent.bounded",), "agent")
     response = g.require(path[-1] if len(path) > 1 else None, ("runtime.response",), "response")
     model = retrieval = vector = embedder = memory = None
@@ -204,10 +221,18 @@ def compile_serving(stack: StackSpec, registry: Registry) -> ServingPlan:
             g.reasons.append({"node": tk.qid, "reason": f"'{tk.qid}': allow at least one tool (Discover tools in the inspector)"})
     if toolkits and agent and int(agent.config.get("maxToolCalls") or 0) == 0:
         g.reasons.append({"node": agent.qid, "reason": f"'{agent.qid}': maxToolCalls is 0, so its toolkit could never be used"})
+    if output_guard and output_guard.config.get("requireCitations", True) and retrieval is None and not toolkits:
+        g.reasons.append(
+            {
+                "node": output_guard.qid,
+                "reason": f"'{output_guard.qid}': requireCitations needs a retriever or a toolkit on the agent "
+                "(turn it off for a model-only assistant)",
+            }
+        )
     if g.reasons or not (entry and agent and response and model):
         raise NotRunnable(g.reasons or [{"node": "", "reason": "incomplete serving path"}])
 
-    used = {p.qid for p in (entry, agent, response, model, retrieval, vector, embedder, memory, *toolkits) if p}
+    used = {p.qid for p in (entry, agent, response, model, retrieval, vector, embedder, memory, input_guard, output_guard, *toolkits) if p}
     not_executed = []
     for qid, fn in sorted(g.flat.nodes.items()):
         if qid in used:
@@ -217,7 +242,21 @@ def compile_serving(stack: StackSpec, registry: Registry) -> ServingPlan:
             "runs in the ingestion pipeline (Knowledge panel)" if comp in INGESTION_COMPONENTS else "not on the request path; not executed"
         )
         not_executed.append({"node": qid, "component": comp, "reason": why})
-    return ServingPlan(entry, agent, response, model, retrieval, vector, embedder, memory, not_executed, g.defaults, tuple(toolkits))
+    return ServingPlan(
+        entry,
+        agent,
+        response,
+        model,
+        retrieval,
+        vector,
+        embedder,
+        memory,
+        not_executed,
+        g.defaults,
+        tuple(toolkits),
+        input_guard,
+        output_guard,
+    )
 
 
 def compile_ingestion(stack: StackSpec, registry: Registry) -> IngestionPlan:
@@ -309,7 +348,8 @@ class InvokeResult:
     output_tokens: int | None
     spans: list[Span]
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
-    stop_reason: str = "answered"  # answered | no_evidence | max_steps
+    stop_reason: str = "answered"  # answered | no_evidence | max_steps | blocked | withheld
+    guardrails: list[dict[str, Any]] = field(default_factory=list)
 
 
 class Tracer:
@@ -356,6 +396,10 @@ async def _generate(provider: Provider, request: ChatRequest, on_delta: OnDelta 
     if final is None:
         raise RuntimeFailure(ErrorCode.internal, f"{provider.name}: stream ended without a final message")
     return final
+
+
+async def _now[V](value: V) -> V:
+    return value
 
 
 @dataclass
@@ -497,6 +541,54 @@ async def _run(
     on_tool: OnTool | None,
 ) -> InvokeResult:
     plan = ctx.plan
+    model_id = str(plan.model.config.get("modelId"))
+    guard_log: list[dict[str, Any]] = []
+    if plan.input_guard:
+        check = guardrails.check_input(question, plan.input_guard.config)
+        await tracer.span(
+            "guardrail.input",
+            plan.input_guard.qid,
+            lambda: _now(check),
+            outcome=check.outcome,
+            chars=check.chars,
+            signals=list(check.signals),
+        )
+        guard_log.append(check.record(plan.input_guard.qid))
+        if check.outcome == "blocked":
+            # Nothing runs and nothing is remembered: no retrieval, no model call, no memory write.
+            tracer.spans[-1].status = "blocked"
+            if on_delta:
+                await on_delta(guardrails.INPUT_BLOCKED_ANSWER)
+            return InvokeResult(
+                guardrails.INPUT_BLOCKED_ANSWER,
+                [],
+                [],
+                False,
+                model_id,
+                None,
+                None,
+                tracer.spans,
+                stop_reason="blocked",
+                guardrails=guard_log,
+            )
+
+    # Redaction before egress: everything sent to a provider (embedding, model) or kept in memory is scrubbed.
+    egress: dict[str, int] = {}
+    redact_egress = bool(plan.input_guard and plan.input_guard.config.get("redactPii"))
+
+    def scrub(text: str) -> str:
+        if not redact_egress:
+            return text
+        clean, counts = guardrails.redact_pii(text)
+        for kind, n in counts.items():
+            egress[kind] = egress.get(kind, 0) + n
+        if plan.input_guard and guard_log:
+            guard_log[0]["redactions"] = dict(egress)
+            input_span = next(sp for sp in tracer.spans if sp.name == "guardrail.input")
+            input_span.attributes["redactions"] = dict(egress)
+        return clean
+
+    question = scrub(question)
     history: list[ChatMessage] = []
     if plan.memory and ctx.memory and ctx.session_id:
         cfg = plan.memory.config
@@ -514,15 +606,19 @@ async def _run(
     if plan.retrieval and not sources and not toolkits:
         # No evidence and no tools: answer honestly without calling the model.
         answer = rag.NO_EVIDENCE
+        if plan.output_guard:
+            out = guardrails.check_output(answer, plan.output_guard.config, grounded=False, exempt=True)
+            await tracer.span("guardrail.output", plan.output_guard.qid, lambda: _now(out), outcome=out.outcome, redactions={})
+            guard_log.append(out.record(plan.output_guard.qid))
         if on_delta:
             await on_delta(answer)
         remember(answer)
-        model_id = str(plan.model.config.get("modelId"))
-        return InvokeResult(answer, [], [], True, model_id, None, None, tracer.spans, stop_reason="no_evidence")
+        return InvokeResult(answer, [], [], True, model_id, None, None, tracer.spans, stop_reason="no_evidence", guardrails=guard_log)
 
     tool_defs, owner = await _offer_tools(toolkits, tracer) if toolkits else ([], {})
     system = rag.system_prompt(retrieval=plan.retrieval is not None, tools=bool(tool_defs), sources=bool(sources))
-    content = rag.user_message(question, sources) if plan.retrieval else question
+    prompt_sources = [replace(src, text=scrub(src.text)) for src in sources] if redact_egress else sources
+    content = rag.user_message(question, prompt_sources) if plan.retrieval else question
     messages: list[ChatMessage] = [*history, ChatMessage("user", content)]
     max_out = int(plan.model.config.get("maxOutputTokens") or plan.agent.config.get("maxTokens") or 1024)
     max_steps = int(plan.agent.config.get("maxSteps") or 6)
@@ -548,8 +644,9 @@ async def _run(
             reasoning_effort=plan.model.config.get("reasoningEffort"),
             tools=offer,
         )
-        # With tools on offer the text may precede a tool call, so it is only streamed once it is known to be final.
-        stream_now = on_delta if not offer else None
+        # With tools on offer the text may precede a tool call, so it is only streamed once it is known to be final;
+        # with an output check it is only sent once checked.
+        stream_now = on_delta if not offer and not plan.output_guard else None
         completion = await tracer.span(
             "model.generate",
             plan.model.qid,
@@ -585,7 +682,7 @@ async def _run(
             tool_log.append(entry)
             if on_tool:
                 await on_tool(entry)
-            text = outcome.content if outcome else f"Tool call refused: {reason}."
+            text = scrub(outcome.content) if outcome else f"Tool call refused: {reason}."
             messages.append(ChatMessage("tool", text, tool_call_id=call.id, tool_name=call.name, is_error=status != "ok"))
     else:
         stop_reason = "max_steps"
@@ -593,10 +690,38 @@ async def _run(
     answer = final.text if final is not None and final.text.strip() else STEP_LIMIT_ANSWER
     if final is None or not final.text.strip():
         stop_reason = "max_steps"
+    used, invalid = rag.cited(answer, sources)
+    redact_sources = False
+    if plan.output_guard:
+        cfg = plan.output_guard.config
+        exempt = stop_reason == "max_steps" or answer.strip().startswith(rag.NO_EVIDENCE)
+        grounded = bool(used) or any(t["status"] == "ok" for t in tool_log)
+        out = guardrails.check_output(answer, cfg, grounded=grounded, exempt=exempt)
+        record = out.record(plan.output_guard.qid)
+        if out.outcome == "withheld":
+            stop_reason, used, invalid = "withheld", [], []
+        redact_sources = bool(cfg.get("redactPii")) and out.outcome != "withheld"
+        if redact_sources:
+            for s in used:
+                for kind, n in guardrails.redact_pii(s.text)[1].items():
+                    record["redactions"][kind] = record["redactions"].get(kind, 0) + n
+            if record["redactions"] and record["outcome"] == "allowed":
+                record["outcome"] = "redacted"
+        await tracer.span(
+            "guardrail.output",
+            plan.output_guard.qid,
+            lambda: _now(out),
+            outcome=record["outcome"],
+            validCitations=len(used),
+            redactions=dict(record["redactions"]),
+        )
+        if out.outcome == "withheld":
+            tracer.spans[-1].status = "withheld"
+        guard_log.append(record)
+        answer = out.answer
     if on_delta and not streamed:
         await on_delta(answer)
     remember(answer)
-    used, invalid = rag.cited(answer, sources)
     citations = [
         {
             "n": s.n,
@@ -605,7 +730,7 @@ async def _run(
             "filename": s.filename,
             "page": s.page,
             "score": round(s.score, 4),
-            "text": s.text,
+            "text": guardrails.redact_pii(s.text)[0] if redact_sources else s.text,
         }
         for s in used
     ]
@@ -623,4 +748,5 @@ async def _run(
         tracer.spans,
         tool_log,
         stop_reason,
+        guard_log,
     )

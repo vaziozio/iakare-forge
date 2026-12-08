@@ -53,7 +53,7 @@ cost is unsupported (no verified prices), cancellation = deadline · M2-8: 15 co
 | M25-2 ✅ | Optional Compose profile with a self-hosted, OpenAI-compatible model server (chat + embeddings); verify image version, licence and endpoints first | P0 | Demo answers with citations with no API key and no egress. Checked 2026-12-07: Ollama v0.40.21 (MIT) image is ~3.5 GB; llama.cpp server (MIT) is lighter but needs one server per model; embedding.provider also needs a `baseUrl` field for compatible endpoints |
 | M25-3 ✅ | Playwright flow on the local profile (M2-F5) | P1 | On demand, not a CI gate: real models are slow and non-deterministic. A deterministic stub-provider variant could gate CI later |
 | M25-4 | First GitHub CI run, badge, cited-answer screenshot/GIF, tag v0.2.0 | P1 | Owner authorises the push |
-| M25-5 | PII redaction guardrail before egress (moved forward from M3 guardrails) | P2 | Tests with synthetic PII only |
+| M25-5 ✅ | PII redaction guardrail before egress (moved forward from M3 guardrails) | P2 | Tests with synthetic PII only |
 
 ## M3 — MCP, agent, wizard, harness
 
@@ -62,7 +62,7 @@ cost is unsupported (no verified prices), cancellation = deadline · M2-8: 15 co
 | M3-1 ✅ | MCP Streamable HTTP client (official SDK 2.3.0), discovery, allowlist/denylist, effect from annotations (restrict only), schema pinning, argument validation and budgets before the network | P0 | ADR-0012; refusals never reach the server (tests) |
 | M3-2 ✅ | Demo MCP server (fictional orders, read + destructive tool, bearer, DNS-rebinding protection) in Compose | P0 | CI smoke discovers it over the network |
 | M3-3 ✅ | Bounded agent loop with tool calling (OpenAI/compatible, Anthropic, Gemini), stop reasons, tool events in the stream | P0 | Live run with local qwen3:1.7b + demo server (PROGRESS) |
-| M3-4 | Input/output guardrails (size, injection signals, citation check, PII redaction before egress) | P0 | Unblocks Balanced/Robust designs |
+| M3-4 ✅ | Input/output guardrails (size, injection signals, citation check, PII redaction before egress) | P0 | Unblocks Balanced/Robust designs (ADR-0013) |
 | M3-5 | LLM-assisted wizard: structured JSON validated by the harness, one repair, rule-based fallback | P1 | No private document sent without consent |
 | M3-6 | Human approval of write tools bound to exact arguments, tool hash, user and expiry | P2 | Needs login (M5) for a meaningful "user" |
 | M3-7 | Live tool-calling runs for Gemini, OpenAI and Anthropic | P1 | Owner's keys entered in the UI |

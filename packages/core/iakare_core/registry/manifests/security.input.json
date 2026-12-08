@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "category": "guardrail",
   "displayName": "Input guardrail",
-  "description": "Deterministic input checks (size, schema, prompt-injection signals). A risk signal, not a guarantee.",
+  "description": "Deterministic input check before the agent: a size limit and prompt-injection signals (pattern matches in English and Portuguese, hidden characters). Flags by default or blocks; can redact personal data before it reaches a provider; a risk signal, not a guarantee. The text is never recorded.",
   "documentationUrl": null,
   "capabilities": [
     "guardrail.input"
@@ -43,11 +43,27 @@
       "maxInputChars": {
         "type": "integer",
         "minimum": 1,
-        "maximum": 1000000
+        "maximum": 1000000,
+        "default": 4000,
+        "description": "Longer questions are blocked before retrieval or any model call."
       },
       "flagPromptInjection": {
         "type": "boolean",
         "default": true
+      },
+      "onPromptInjection": {
+        "type": "string",
+        "enum": [
+          "flag",
+          "block"
+        ],
+        "default": "flag",
+        "description": "flag: record the signals and continue; block: refuse with a fixed message."
+      },
+      "redactPii": {
+        "type": "boolean",
+        "default": false,
+        "description": "Redact personal data patterns in the question, retrieved passages and tool results before they are sent to the embedding or model provider or kept in memory."
       }
     }
   },
@@ -62,7 +78,7 @@
   ],
   "targetMilestone": "M3",
   "license": "Apache-2.0",
-  "status": "planned",
-  "executable": false,
+  "status": "experimental",
+  "executable": true,
   "compatibilityVersion": "v2alpha1"
 }

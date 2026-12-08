@@ -105,6 +105,7 @@ def status(session: Session, stack: Stack, registry: Registry, deps: RuntimeDeps
             "retrieval": serving.retrieval is not None,
             "memory": serving.memory is not None,
             "toolkits": [t.qid for t in serving.toolkits],
+            "guardrails": [g.qid for g in (serving.input_guard, serving.output_guard) if g],
         }
     except NotRunnable as exc:
         out["serving"] = {"runnable": False, "reasons": exc.reasons, "notExecuted": []}

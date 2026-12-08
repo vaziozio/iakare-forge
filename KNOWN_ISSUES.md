@@ -1,18 +1,21 @@
 # Known issues and limitations
 
-Status as of 2026-12-07 (M0, M1, M2, M3 part 1: MCP tools).
+Status as of 2026-12-07 (M0, M1, M2, M3 parts 1–2: MCP tools, guardrails).
 
 ## Product limitations (by design at this milestone)
-- **Partial execution (M2/M3).** 16 components have runtime adapters: HTTP entrypoint, bounded agent (tool loop),
+- **Partial execution (M2/M3).** 18 components have runtime adapters: HTTP entrypoint, bounded agent (tool loop),
   response, session memory, Gemini/OpenAI/Anthropic/OpenAI-compatible models, embedding provider, Qdrant, dense
-  retrieval, upload, PDF/TXT parser, recursive chunker, indexer, MCP toolkit. Only `model.gemini` is `implemented` (live run recorded in PROGRESS.md);
+  retrieval, upload, PDF/TXT parser, recursive chunker, indexer, MCP toolkit, input and output guardrails. Only `model.gemini` is `implemented` (live run recorded in PROGRESS.md);
   the others stay `experimental` until a live run is recorded for them.
 - **Default model IDs can age.** Empty Gemini `modelId`s run with defaults checked on 2026-12-07; a run records the
   effective model, but a saved version without a pinned ID follows the default of the installed release. Pin a model
-  for reproducible runs. Guardrails, rerankers, evaluation and telemetry export are design-only (M3/M4) and block a run if
+  for reproducible runs. Rerankers, evaluation and telemetry export are design-only (M4) and block a run if
   they sit on the request path. Plan/Apply (provisioning) is not available.
-- Only **saved revisions** execute; drafts never do. The serving path must be `runtime.http → agent.bounded →
-  runtime.response`.
+- Only **saved revisions** execute; drafts never do. The serving path must be `runtime.http → [security.input] →
+  agent.bounded → [security.output] → runtime.response`.
+- **Guardrails are pattern-based (ADR-0013).** Prompt-injection detection is a risk signal: it catches common
+  phrasings (English, Portuguese) and misses paraphrases; flag mode is the default. PII redaction covers e-mail, phone,
+  payment card, CPF and US SSN patterns, not names or addresses. With an output check, answers are not streamed.
 - **Anthropic has no embedding API**: Anthropic designs with documents need an embedding provider from another vendor.
 - Newer Gemini models ignore `temperature`; Anthropic API version 2026-10-21 rejects it (the adapter refuses explicitly).
 - Context budgets and chunk sizes use an approximation of **4 characters per token** (labelled in the UI/manifests).

@@ -13,3 +13,4 @@
 | [0010](0010-secret-backend.md) | Local secret backend with envelope encryption |
 | [0011](0011-job-queue-without-redis.md) | Database job queue instead of Redis for M2 |
 | [0012](0012-mcp-toolkit-and-agent-loop.md) | MCP toolkit and the bounded agent loop (M3) |
+| [0013](0013-deterministic-guardrails.md) | Deterministic guardrails on the request path (M3) |

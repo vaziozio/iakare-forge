@@ -368,6 +368,7 @@ def _invoke_body(run_row: Run, result: InvokeResult, principal: str) -> dict[str
         "principal": principal,
         "toolCalls": result.tool_calls,
         "stopReason": result.stop_reason,
+        "guardrails": result.guardrails,
     }
 
 

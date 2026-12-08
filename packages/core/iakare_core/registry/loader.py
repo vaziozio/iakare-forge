@@ -37,6 +37,8 @@ REGISTERED_ADAPTERS: frozenset[str] = frozenset(
         "chunker.recursive",
         "ingestion.indexer",
         "toolkit.mcp-http",
+        "security.input",
+        "security.output",
     )
 )
 

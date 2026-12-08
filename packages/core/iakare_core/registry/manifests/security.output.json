@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "category": "guardrail",
   "displayName": "Output guardrail",
-  "description": "Deterministic output checks (schema, citation presence, redaction).",
+  "description": "Deterministic output check after the agent: withholds answers with no valid citation and no successful tool call, and redacts e-mail addresses, phone numbers, payment cards, CPF and US SSNs before the answer leaves. Pattern-based.",
   "documentationUrl": null,
   "capabilities": [
     "guardrail.output"
@@ -42,11 +42,13 @@
     "properties": {
       "requireCitations": {
         "type": "boolean",
-        "default": true
+        "default": true,
+        "description": "Withhold answers not backed by a valid citation or a successful tool call."
       },
       "redactPii": {
         "type": "boolean",
-        "default": false
+        "default": false,
+        "description": "Redact personal data patterns in the answer and in returned citation text."
       }
     }
   },
@@ -61,7 +63,7 @@
   ],
   "targetMilestone": "M3",
   "license": "Apache-2.0",
-  "status": "planned",
-  "executable": false,
+  "status": "experimental",
+  "executable": true,
   "compatibilityVersion": "v2alpha1"
 }
