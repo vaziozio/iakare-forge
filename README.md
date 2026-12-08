@@ -36,7 +36,9 @@ fictional sample documents from [`examples/docs`](examples/docs).</sub>
 ## What works today
 
 - **Guided wizard** — answer three questions (use case, data & model, priorities) and compare *Lean / Balanced / Robust*
-  designs, each with rationale, trade-offs, open decisions and whether data leaves your network.
+  designs, each with rationale, trade-offs, open decisions and whether data leaves your network. Optionally describe
+  the application in your own words: a planner model (Gemini by default, OpenAI, Anthropic, or your local model, with
+  your consent) fills the answers as validated JSON, marking what was stated or inferred, and you review them first.
 - **Visual editor** — React Flow canvas with typed ports: incompatible connections are rejected, edges are styled by kind
   (data, dependency, control, telemetry), subgraphs can be opened and edited, undo/redo, autosave.
 - **Structural harness** — 31 versioned rules (types, cardinality, cycles, config schemas, credentials, inline secrets,
@@ -102,6 +104,7 @@ Details in [docs/architecture/overview.md](docs/architecture/overview.md).
 | Subgraph instances carry their own graph | Templates can evolve without silently changing existing designs | [0004](docs/adr/0004-subgraph-representation.md) |
 | Registry manifests as data, with status gating | The catalog cannot claim integrations that do not exist | [0005](docs/adr/0005-component-status-and-registry.md) |
 | Wizard is rule-based before it is LLM-based | Recommendations must be reproducible and pass the same harness; an LLM may suggest, never decide | [0007](docs/adr/0007-deterministic-wizard.md) |
+| The planner model interprets, the rules compose | It fills typed answers as validated JSON (one repair, keyword fallback); it cannot add components or permissions | [0014](docs/adr/0014-llm-assisted-wizard.md) |
 | Product rename keeps legacy documents readable | Stored designs and exports must survive a rename | [0008](docs/adr/0008-rename-iakare-forge.md) |
 | Run only immutable revisions; explain what cannot run | A run must be reproducible, and the UI must never imply that a design-only box executed | [0009](docs/adr/0009-m2-runtime-slice.md) |
 | Write-only envelope-encrypted secrets | Keys never return to the browser, logs or exports | [0010](docs/adr/0010-secret-backend.md) |
@@ -142,7 +145,7 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 | Demo | Guided wizard (deterministic) + simplified studio | done |
 | M2 | Model adapters, ingestion, vector search with ACL, answers with citations | done (experimental) |
 | M2.5 | Fully local mode, browser tests, streaming, release hardening | in progress |
-| M3 | MCP tools, agent with tools, guardrails, LLM-assisted wizard | in progress (tools and guardrails done) |
+| M3 | MCP tools, agent with tools, guardrails, LLM-assisted wizard | done (experimental) |
 | M4 | Traces, evaluation, CI quality gate, plan/apply | planned |
 | M5 | Login, roles, multi-tenant isolation | planned |
 
@@ -162,7 +165,7 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 - [x] MCP toolkit over Streamable HTTP (official SDK), tool allowlist, writes denied by default, a demo read-only server.
 - [x] Bounded agent loop with tools (step, tool-call and time limits) — unblocks the *support agent* designs.
 - [x] Input/output guardrails, including PII redaction before data is sent to a hosted model — unblocks *Balanced* and *Robust*.
-- [ ] LLM-assisted wizard (Gemini by default; OpenAI, Anthropic or a custom endpoint): structured JSON only, validated by
+- [x] LLM-assisted wizard (Gemini by default; OpenAI, Anthropic or a custom endpoint): structured JSON only, validated by
       the same harness, rule-based wizard kept as fallback and baseline. Private documents are never sent without consent.
 
 **M4 — measure before trusting**

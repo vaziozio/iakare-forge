@@ -24,6 +24,13 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   the result; the Run panel explains flags, blocks, redactions and withheld answers. Wizard Balanced and Robust
   designs now run.
 
+- LLM-assisted wizard (ADR-0014): describe the application in your own words and a planner model fills the wizard
+  answers (`POST /api/v1/wizard/interpret`). Gemini by default; OpenAI, Anthropic, an OpenAI-compatible endpoint, the
+  local model server or keyword rules only. Closed JSON contract validated in code, one repair, keyword fallback with
+  the reason, disagreement check against the keywords, JSON mode where the provider has one (`ChatRequest.json_output`),
+  consent before a hosted planner sees the description, nothing stored. Answers stay editable; the planner's template
+  suggestions are labelled on the candidate cards.
+
 ### Changed
 - PDFs whose text layer is nearly empty (under 200 characters per page on average, e.g. design exports made of images)
   are indexed with a visible **warning** on the document, and the page count now includes pages without text

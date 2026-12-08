@@ -1,7 +1,9 @@
 // Guided wizard: 3 questions → validated candidate architectures → open one in the editor.
-// Recommendations come from deterministic rules on the server (no LLM, nothing measured).
+// Designs come from deterministic rules on the server (nothing measured). Optionally, a planner model interprets a
+// free-text description into the same answers first (DescribePanel); it never composes the architecture itself.
 import { useEffect, useRef, useState } from "react";
-import { api, type Candidate, type Recommendation, type WizardInput } from "../api/client";
+import { api, type Candidate, type Interpretation, type Recommendation, type WizardInput } from "../api/client";
+import { DescribePanel } from "./DescribePanel";
 
 export const DEFAULT_INPUT: WizardInput = {
   name: "my-ai-app",
@@ -103,6 +105,7 @@ export function Wizard(props: {
   const [rec, setRec] = useState<Recommendation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [interpretation, setInterpretation] = useState<Interpretation | null>(null);
   const set = <K extends keyof WizardInput>(k: K, v: WizardInput[K]) => setInput((i) => ({ ...i, [k]: v }));
 
   const fetchCandidates = async () => {
@@ -158,11 +161,19 @@ export function Wizard(props: {
           <>
             <h2>What do you want to build?</h2>
             <Choices name="Use case" items={USE_CASES} value={input.useCase} onChange={(v) => set("useCase", v)} />
+            <DescribePanel
+              answers={input}
+              onInterpreted={(r) => {
+                setInterpretation(r);
+                setInput(r.answers);
+              }}
+            />
           </>
         )}
         {step === 1 && (
           <>
             <h2>Your data and model</h2>
+            {interpretation && <p className="muted small">Prefilled from your description: check each answer.</p>}
             <h3>How sensitive is the data users send or the documents you index?</h3>
             <Choices
               name="Data sensitivity"
@@ -189,6 +200,7 @@ export function Wizard(props: {
         {step === 2 && (
           <>
             <h2>What matters most?</h2>
+            {interpretation && <p className="muted small">Prefilled from your description: check each answer.</p>}
             <Choices name="Priority" items={PRIORITIES} value={input.priority} onChange={(v) => set("priority", v)} />
             <div className="wizard-fields">
               <label className="field">
@@ -215,9 +227,22 @@ export function Wizard(props: {
           <>
             <h2>Pick a design</h2>
             <p className="notice">ⓘ {rec.notice}</p>
+            {interpretation?.source === "llm" && (
+              <p className="muted small">
+                Your answers were prefilled by {interpretation.planner?.model} from your description; the designs themselves come from the
+                rules above, and its suggestions are marked on each card.
+              </p>
+            )}
             <div className="candidates">
               {rec.candidates.map((c) => (
-                <CandidateCard key={c.id} c={c} busy={busy} onUse={() => void use(c)} />
+                <CandidateCard
+                  key={c.id}
+                  c={c}
+                  busy={busy}
+                  onUse={() => void use(c)}
+                  suggestion={interpretation?.proposal.suggestedTemplates.find((t) => t.template === c.id)}
+                  suggestedBy={interpretation?.source === "llm" ? (interpretation.planner?.model ?? "planner") : "keyword rules"}
+                />
               ))}
             </div>
           </>
@@ -248,12 +273,24 @@ export function Wizard(props: {
   );
 }
 
-function CandidateCard({ c, busy, onUse }: { c: Candidate; busy: boolean; onUse: () => void }) {
+function CandidateCard(props: {
+  c: Candidate;
+  busy: boolean;
+  onUse: () => void;
+  suggestion?: { template: string; why: string };
+  suggestedBy?: string;
+}) {
+  const { c, busy, onUse, suggestion, suggestedBy } = props;
   return (
     <article className={`candidate ${c.recommended ? "recommended" : ""}`}>
       {c.recommended && <div className="ribbon">Recommended for you</div>}
       <h3>{c.title}</h3>
       <p>{c.summary}</p>
+      {suggestion && (
+        <p className="planner-note small">
+          Suggested by {suggestedBy}: {suggestion.why}
+        </p>
+      )}
       <div className="facts">
         <span>{c.components.length} components</span>
         <span className="ok">✓ structurally valid</span>

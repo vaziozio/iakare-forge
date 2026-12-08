@@ -76,6 +76,52 @@ export interface WizardInput {
   expectedDailyUsers: number | null;
 }
 
+export type PlannerProvider = "gemini" | "openai" | "anthropic" | "openai-compatible" | "local";
+
+/** One interpreted answer: how sure the planner is and whether the description said it. */
+export interface InterpretedField<T> {
+  value: T;
+  confidence: "high" | "medium" | "low";
+  origin: "stated" | "inferred";
+}
+
+export interface Interpretation {
+  source: "llm" | "rules";
+  planner: { provider: PlannerProvider; model: string | null; promptVersion: string } | null;
+  rulesVersion: string;
+  fallbackReason: string | null;
+  repairs: number;
+  validationErrors: string[];
+  proposal: {
+    requirements: {
+      name?: string;
+      useCase: InterpretedField<UseCase>;
+      dataSensitivity?: InterpretedField<Sensitivity>;
+      modelProvider?: InterpretedField<Provider>;
+      priority?: InterpretedField<Priority>;
+      evaluation?: InterpretedField<boolean>;
+      expectedDailyUsers?: InterpretedField<number>;
+    };
+    suggestedTemplates: { template: "lean" | "balanced" | "robust"; why: string }[];
+    assumptions: string[];
+    missingInputs: string[];
+  };
+  answers: WizardInput;
+  /** Keyword matches in the description that point elsewhere than the planner's answer (deterministic check). */
+  disagreements: { field: string; planner: string | number | boolean | null; rules: string | number | boolean }[];
+  promptInjectionSignals: string[];
+  dataSent: { to: PlannerProvider | null; egress: "none" | "local" | "external" };
+  usage: { inputTokens: number | null; outputTokens: number | null; source: string };
+  latencyMs: number;
+}
+
+export interface InterpretRequest {
+  description: string;
+  planner: { provider: PlannerProvider; modelId?: string | null; baseUrl?: string | null; credentialRef?: string | null } | null;
+  consent: boolean;
+  answers?: WizardInput;
+}
+
 export interface Candidate {
   id: "lean" | "balanced" | "robust";
   title: string;
@@ -282,6 +328,7 @@ export const api = {
   createStack: (projectId: string, name: string, document?: StackSpec) =>
     request<StackOut>("/api/v1/stacks", { method: "POST", body: json({ projectId, name, document }) }),
   recommend: (input: WizardInput) => request<Recommendation>("/api/v1/wizard/recommendations", { method: "POST", body: json(input) }),
+  interpret: (body: InterpretRequest) => request<Interpretation>("/api/v1/wizard/interpret", { method: "POST", body: json(body) }),
   saveDraft: (id: string, document: StackSpec, draftVersion: number) =>
     request<StackOut>(`/api/v1/stacks/${encodeURIComponent(id)}/draft`, {
       method: "PUT",

@@ -1,5 +1,17 @@
 # Progress
 
+## 2026-12-08 — M3 part 3: LLM-assisted wizard
+
+| Check | Evidence |
+|---|---|
+| Design | ADR-0014: the planner model only interprets a description into the wizard's typed answers (stated/inferred, confidence), template suggestions, assumptions and gaps; the deterministic builder still composes, and harness + runtime compiler still check |
+| Harness tests | `tests/unit/test_wizard_assist.py` (32): fenced/prose-wrapped JSON accepted; unknown use case or template, extra keys (components, credentials), negative users, duplicates, oversized lists rejected; control characters stripped; one repair with the errors, never two; provider failure and invalid replies fall back to rules with the reason; keyword baseline on 5 English/Portuguese descriptions; disagreement check |
+| API tests | `tests/integration/test_wizard_interpret_api.py` (10): hosted planner refused without consent and nothing sent; Gemini default model and stored key; missing key → rules with the reason; OpenAI needs a model ID; local needs no consent; rules-only sends nothing; injection reported, description quoted as data, never logged or stored |
+| Contracts | JSON mode: OpenAI-compatible `response_format: json_object`, Gemini `responseMimeType: application/json` (fixtures) |
+| Live (local, qwen3:1.7b, 3 descriptions) | First prompt (JSON Schema dump): 0/3 valid, rules fallback every time. Concrete example + JSON mode + bare-value leniency: 2/3 valid (28–42 s, ~1.8k in / 1–1.5k out tokens), but the model copied text from the example and missed "data must not leave the company"; the injection-laden description was reported and fell back to rules. After "never copy the example" + disagreement check, in the browser: answers prefilled, *Data is "confidential" by keywords, "internal" by the planner* shown, suggestion labelled on the Balanced card |
+| Conclusion | A 1.7B local model is fine for trying the flow offline, not as a reliable planner. Not yet run against Gemini/OpenAI/Anthropic (needs the owner's key and consent) |
+| Gates | ruff, ruff format, mypy (72 files), pytest **358 passed, 2 opt-in skipped** (coverage 94%; `assist.py` 99%, `planner.py` 100%), schemas unchanged, `iakare validate`, eslint, Prettier check, tsc, vitest 18, vite build |
+
 ## 2026-12-07 — M3 part 2: deterministic guardrails
 
 | Check | Evidence |

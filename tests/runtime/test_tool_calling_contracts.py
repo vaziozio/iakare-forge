@@ -165,3 +165,23 @@ def test_gemini_function_calling_contract():
     assert contents[2]["role"] == "user"
     assert contents[2]["parts"][0]["functionResponse"]["name"] == "get_order_status"
     assert contents[2]["parts"][0]["functionResponse"]["response"] == {"result": '{"status": "shipped"}'}
+
+
+# ---------------------------------------------------------------- JSON mode (wizard planner, ADR-0014)
+
+
+def test_json_mode_request_shapes():
+    plain = ChatRequest(model="m-1", system="Reply in JSON", messages=[ChatMessage("user", "x")], timeout_s=5)
+    asked = ChatRequest(model="m-1", system="Reply in JSON", messages=[ChatMessage("user", "x")], timeout_s=5, json_output=True)
+
+    rec = Recorder(body={"choices": [{"message": {"role": "assistant", "content": "{}"}}], "usage": {}})
+    provider = OpenAIProvider("https://api.example.test/v1", None, compatible=True, transport=httpx.MockTransport(rec))
+    run(provider.generate(plain))
+    assert "response_format" not in rec.sent()
+    run(provider.generate(asked))
+    assert rec.sent()["response_format"] == {"type": "json_object"}
+
+    grec = Recorder(body={"candidates": [{"content": {"role": "model", "parts": [{"text": "{}"}]}}], "usageMetadata": {}})
+    gemini = GeminiProvider("gm-fixture", http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(grec)))
+    run(gemini.generate(asked))
+    assert grec.sent()["generationConfig"]["responseMimeType"] == "application/json"

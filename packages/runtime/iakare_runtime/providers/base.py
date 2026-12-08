@@ -51,6 +51,7 @@ class ChatRequest:
     timeout_s: float = 30.0
     reasoning_effort: str | None = None  # OpenAI-compatible only; None = not sent
     tools: tuple[ToolDef, ...] = ()  # empty: no tools offered
+    json_output: bool = False  # ask for a JSON object where the API has a JSON mode (OpenAI/compatible, Gemini)
 
 
 @dataclass(frozen=True)

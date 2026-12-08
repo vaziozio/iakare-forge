@@ -143,6 +143,8 @@ class OpenAIProvider(_HttpProvider):
             payload["temperature"] = request.temperature
         if request.reasoning_effort:
             payload["reasoning_effort"] = request.reasoning_effort
+        if request.json_output:
+            payload["response_format"] = {"type": "json_object"}  # JSON mode; the prompt must also ask for JSON
         return payload
 
     async def generate_stream(self, request: ChatRequest) -> AsyncIterator[str | Completion]:

@@ -1190,3 +1190,53 @@ ul.plain {
 .tool-status {
   font-weight: 600;
 }
+
+/* M3: describe the application (LLM-assisted wizard) */
+.describe {
+  margin-top: 24px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.describe h3 {
+  margin-top: 0;
+}
+.describe textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.describe-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.describe .consent {
+  margin-top: 8px;
+}
+.interpretation {
+  margin-top: 12px;
+}
+.interpreted {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0;
+  display: grid;
+  gap: 4px;
+}
+.interpreted .origin,
+.interpreted .conf {
+  font-size: 0.8em;
+  padding: 1px 6px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+.interpreted .origin.inferred,
+.interpreted .conf.low {
+  color: var(--warn);
+}
+.planner-note {
+  border-left: 3px solid var(--accent);
+  padding-left: 8px;
+}

@@ -1,19 +1,31 @@
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.orm import Session
 
 from iakare_api.config import Settings
-from iakare_api.deps import get_registry, get_settings_dep
+from iakare_api.deps import get_registry, get_session, get_settings_dep
+from iakare_api.errors import ProblemError
+from iakare_api.runtime.deps import RuntimeDeps, get_runtime
+from iakare_api.runtime.secret_store import make_lookup
 from iakare_core.ir.models import StackSpec
+from iakare_core.planner import assist
 from iakare_core.planner.wizard import ExecutionSummary, LocalEndpoint, Recommendation, ToolServer, WizardInput, recommend
 from iakare_core.registry.loader import Registry
+from iakare_runtime import planner
+from iakare_runtime.errors import RuntimeFailure
 from iakare_runtime.executor import NotRunnable, compile_ingestion, compile_serving
+from iakare_runtime.guardrails import injection_signals
+from iakare_runtime.providers.base import Provider
 
 router = APIRouter(prefix="/api/v1/wizard", tags=["wizard"])
 RegistryDep = Annotated[Registry, Depends(get_registry)]
 SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
+SessionDep = Annotated[Session, Depends(get_session)]
+RuntimeDep = Annotated[RuntimeDeps, Depends(get_runtime)]
 
 
 def execution_summary(stack: StackSpec, registry: Registry) -> ExecutionSummary:
@@ -55,3 +67,92 @@ def recommendations(body: WizardInput, registry: RegistryDep, settings: Settings
     for c in rec.candidates:
         c.execution = execution_summary(StackSpec.model_validate(c.stack), registry)
     return rec
+
+
+# ---------------------------------------------------------------- LLM-assisted interpretation (ADR-0014)
+
+PlannerProvider = Literal["gemini", "openai", "anthropic", "openai-compatible", "local"]
+
+
+class PlannerIn(BaseModel):
+    """The model that interprets the description: chosen separately from the application's own model (spec 04)."""
+
+    model_config = ConfigDict(extra="forbid")
+    provider: PlannerProvider = "gemini"
+    modelId: str | None = Field(default=None, max_length=200)
+    baseUrl: str | None = Field(default=None, max_length=500)  # openai-compatible only
+    credentialRef: str | None = Field(default=None, max_length=220)
+
+
+class InterpretIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    description: str = Field(min_length=1, max_length=assist.MAX_DESCRIPTION_CHARS)
+    planner: PlannerIn | None = None  # None: keyword rules only, nothing is sent anywhere
+    consent: bool = False  # required when the description would leave this installation
+    answers: WizardInput | None = None  # answers already given in the form; interpreted values override them
+
+
+def _planner(
+    body: InterpretIn, settings: Settings, registry: Registry, session: Session, deps: RuntimeDeps
+) -> tuple[Provider | None, str | None, dict[str, Any]]:
+    p = body.planner
+    if p is None:
+        return None, None, {"provider": None, "egress": "none"}
+    model: str | None
+    if p.provider == "local":
+        if not settings.local_model_url:
+            raise ProblemError(409, "No local model server", "IAKARE_LOCAL_MODEL_URL is not configured on this installation.")
+        kind, config, refs = "openai-compatible", {"baseUrl": settings.local_model_url}, {}
+        model = p.modelId or settings.local_chat_model
+        egress = "local"
+    else:
+        kind = p.provider
+        config = {"baseUrl": p.baseUrl} if p.baseUrl else {}
+        ref = p.credentialRef or (f"secret://app/{kind}-api-key" if kind != "openai-compatible" else None)
+        refs = {"api": ref} if ref else {}
+        manifest = registry.get(f"model.{kind}@0.1.0")
+        fallback = manifest.constraints.fallback_for("modelId", {}) if manifest else None
+        model = p.modelId or (str(fallback.value) if fallback else None)
+        if not model:
+            raise ProblemError(422, "Choose a planner model", f"{kind} has no documented default model: set modelId.")
+        egress = "external"
+        if not body.consent:
+            raise ProblemError(
+                422,
+                "Consent required",
+                f"The description would be sent to {kind}. Confirm that this is allowed (consent: true) or use local or rules.",
+            )
+    try:
+        provider = deps.provider_factory(kind, config, refs, make_lookup(session, settings.tenant_id, deps.cipher))
+    except RuntimeFailure as exc:
+        # A missing key or a blocked endpoint is reported, and the rules still interpret the description.
+        return None, model, {"provider": p.provider, "egress": "none", "unavailable": f"{exc.code.value}: {exc.message}"}
+    return provider, model, {"provider": p.provider, "egress": egress}
+
+
+@router.post("/interpret")
+async def interpret(
+    body: InterpretIn, registry: RegistryDep, settings: SettingsDep, session: SessionDep, deps: RuntimeDep
+) -> dict[str, Any]:
+    """Interpret a free-text description into wizard answers. The planner model only returns validated JSON (one
+    repair at most); keyword rules take over when it is unavailable or invalid. Nothing is stored; candidates are
+    then generated by POST /recommendations from the reviewed answers."""
+    provider, model, sent = _planner(body, settings, registry, session, deps)
+    run = await planner.interpret(provider, model, body.description)
+    if sent.get("unavailable"):
+        run.fallback_reason = f"planner unavailable ({sent['unavailable']})"
+    return {
+        "source": run.source,
+        "planner": {"provider": sent["provider"], "model": model, "promptVersion": assist.PROMPT_VERSION} if sent["provider"] else None,
+        "rulesVersion": assist.RULES_ID,
+        "fallbackReason": run.fallback_reason,
+        "repairs": run.repairs,
+        "validationErrors": run.errors if run.source == "rules" else [],
+        "proposal": run.proposal.model_dump(mode="json", exclude_none=True),
+        "answers": run.proposal.answers(body.answers).model_dump(mode="json"),
+        "disagreements": assist.disagreements(run.proposal, assist.interpret_rules(body.description)) if run.source == "llm" else [],
+        "promptInjectionSignals": list(injection_signals(body.description)),
+        "dataSent": {"to": sent["provider"] if sent["egress"] != "none" else None, "egress": sent["egress"]},
+        "usage": {"inputTokens": run.input_tokens, "outputTokens": run.output_tokens, "source": "provider-reported"},
+        "latencyMs": run.latency_ms,
+    }

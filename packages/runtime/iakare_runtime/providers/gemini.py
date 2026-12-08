@@ -73,6 +73,7 @@ class GeminiProvider:
             tools=tools,
             # The runtime executes tools itself, after its policy checks: the SDK must never call anything.
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True) if tools else None,
+            response_mime_type="application/json" if request.json_output else None,
         )
         return contents, config
 

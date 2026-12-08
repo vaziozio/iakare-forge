@@ -1,6 +1,6 @@
 # Known issues and limitations
 
-Status as of 2026-12-07 (M0, M1, M2, M3 parts 1–2: MCP tools, guardrails).
+Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wizard).
 
 ## Product limitations (by design at this milestone)
 - **Partial execution (M2/M3).** 18 components have runtime adapters: HTTP entrypoint, bounded agent (tool loop),
@@ -26,8 +26,10 @@ Status as of 2026-12-07 (M0, M1, M2, M3 parts 1–2: MCP tools, guardrails).
   (BACKLOG M2-F2). The previous collection is dropped right after the alias swap; a query in flight at that instant can
   fail once.
 - Usage numbers are **provider-reported** token counts; no cost is computed (no verified price source).
-- **Wizard is rule-based** (ADR-0007): no LLM planner yet (M3). No planner model is called anywhere. The wizard does
-  not estimate cost, latency or capacity.
+- **Wizard designs are rule-based** (ADR-0007). A planner model only interprets a free-text description into the
+  wizard's answers (ADR-0014), and only when you choose one; small local models (e.g. qwen3:1.7b) often misread the
+  description or break the JSON contract, which falls back to keyword rules. Requirement files cannot be uploaded to
+  the wizard yet. The wizard does not estimate cost, latency or capacity.
 - **Cost / capacity**: no estimates are shown. Pricing is "unknown" by design until a verified, dated price source exists.
 - **Validation is structural only**: it is not evidence of runtime behaviour, latency, quality or cost.
 - **MCP tools (ADR-0012).** Only tools that are allowlisted *and* declared read-only by the server run; there is no
