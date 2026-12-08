@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from fastapi import Request
 
 from iakare_api.config import Settings
+from iakare_api.runtime.telemetry import RunTraces
 from iakare_runtime.factory import SecretLookup, provider_for, toolkit_for
 from iakare_runtime.netguard import DEFAULT_ALLOWED_PORTS
 from iakare_runtime.planner import PlannerGate
@@ -32,6 +33,7 @@ class RuntimeDeps:
     index_factory: Callable[[], QdrantIndex]
     toolkit_factory: ToolkitFactory
     planner_gate: PlannerGate = field(default_factory=PlannerGate, repr=False)
+    traces: RunTraces | None = field(default=None, repr=False)  # OTLP export of finished runs (ADR-0019)
     _index: QdrantIndex | None = field(default=None, repr=False)
 
     @property
@@ -41,6 +43,9 @@ class RuntimeDeps:
         return self._index
 
     async def close(self) -> None:
+        if self.traces is not None:
+            self.traces.shutdown()  # flushes what is still queued
+            self.traces = None
         if self._index is not None:
             await self._index.close()
             self._index = None
@@ -81,7 +86,11 @@ def build_runtime(settings: Settings) -> RuntimeDeps:
         calls_per_minute=settings.planner_calls_per_minute,
         daily_tokens=settings.planner_daily_tokens,
     )
-    return RuntimeDeps(settings, cipher, error, providers, index, toolkits, gate)
+    traces = None
+    if settings.otel_endpoint:
+        headers = settings.otel_headers.get_secret_value() if settings.otel_headers else None
+        traces = RunTraces.otlp(settings.otel_endpoint, headers, settings.otel_service_name)
+    return RuntimeDeps(settings, cipher, error, providers, index, toolkits, gate, traces=traces)
 
 
 def get_runtime(request: Request) -> RuntimeDeps:

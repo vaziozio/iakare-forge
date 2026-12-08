@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from iakare_api.errors import ProblemError
 from iakare_api.models import Document, Run, Stack, StackRevision
-from iakare_api.runtime import knowledge, sessions
+from iakare_api.runtime import knowledge, sessions, telemetry
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_api.runtime.secret_store import make_lookup, stored_refs
 from iakare_core.composition.flatten import flatten
@@ -207,6 +207,7 @@ async def run(
 
     tracer = Tracer()
     started = time.perf_counter()
+    started_ns = time.time_ns()
     lookup = make_lookup(session, stack.tenant_id, deps.cipher)
     run_row = Run(tenant_id=stack.tenant_id, stack_id=stack.id, revision=row.revision, principal=principal, citations=0, no_evidence=False)
     try:
@@ -248,6 +249,7 @@ async def run(
         session.rollback()
         session.add(run_row)
         session.commit()
+        _trace(deps, run_row, plan, started_ns)
         log.info(
             "invoke failed stack=%s revision=%d code=%s provider_status=%s provider_code=%s provider_request_id=%s provider_message=%r",
             stack.id,
@@ -269,4 +271,25 @@ async def run(
     run_row.spans = [asdict(s) for s in result.spans]
     session.add(run_row)
     session.commit()
+    _trace(deps, run_row, plan, started_ns)
     return run_row, result
+
+
+def _trace(deps: RuntimeDeps, run_row: Run, plan: ServingPlan, started_ns: int) -> None:
+    """Export the finished run as an OpenTelemetry trace when the operator configured an endpoint (ADR-0019)."""
+    if deps.traces is None:
+        return
+    try:
+        kind: str | None = model_kind(plan.model.component)
+    except RuntimeFailure:
+        kind = None
+    embed = (str(plan.embedder.config.get("provider") or "") or None) if plan.embedder is not None else None
+    deps.traces.export(
+        run_row,
+        list(run_row.spans),
+        started_ns=started_ns,
+        provider=kind,
+        agent=plan.agent.qid,
+        correlation=telemetry.correlation_id.get(),
+        embed_provider=embed,
+    )

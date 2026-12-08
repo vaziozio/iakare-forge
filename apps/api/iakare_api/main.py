@@ -19,6 +19,7 @@ from iakare_api.errors import install_error_handlers
 from iakare_api.routers import evaluations, health, projects, stacks, validations, wizard
 from iakare_api.routers import registry as registry_routes
 from iakare_api.routers import runtime as runtime_routes
+from iakare_api.runtime import telemetry
 from iakare_api.runtime.deps import build_runtime
 from iakare_api.runtime.worker import Worker
 from iakare_core import __version__
@@ -71,6 +72,7 @@ def create_app(settings: Settings | None = None, registry: Registry | None = Non
         incoming = request.headers.get("x-request-id", "")
         cid = incoming if 0 < len(incoming) <= 64 and incoming.replace("-", "").isalnum() else str(uuid.uuid4())
         request.state.correlation_id = cid
+        telemetry.correlation_id.set(cid)  # linked to the run's trace (ADR-0019)
         length = request.headers.get("content-length")
         # Uploads have their own (larger) limit, enforced again while streaming the body.
         limit = settings.max_upload_bytes if request.url.path.endswith("/knowledge/documents") else settings.max_request_bytes

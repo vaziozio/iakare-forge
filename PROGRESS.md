@@ -1,5 +1,15 @@
 # Progress
 
+## 2026-12-08 — M4 part 2: run traces as OpenTelemetry (BACKLOG M4-3)
+
+| Check | Evidence |
+|---|---|
+| Design | ADR-0019: spans built after the run from `Run.spans` (executor unchanged); trace id = run id; GenAI conventions where they fit (semantic-conventions 0.67b1, incubating); allowlist of attributes, no payload; off by default; OTLP/HTTP with headers (Langfuse); Compose profile `tracing` with Jaeger 2.23.0. Versions checked on 2026-12-08: opentelemetry-api/sdk/exporter-otlp-proto-http 1.46.1, Apache-2.0 |
+| Tests | `tests/integration/test_telemetry.py` (5): a booking run (proposal, then "sim" and the executed write) becomes traces with the same steps as the run, trace id = run id, correlation id from `X-Request-ID`, tokens on the root; no question, answer, name, phone, slot, session id or principal in any attribute; a failed run exports ERROR with the provider status and code but not its message; nothing set up without an endpoint; unknown and unsafe step attributes are dropped; chat and embeddings keep their own vendor |
+| Live (Gemini `gemini-3.5-flash-lite`, booking stack revision 5, API with `IAKARE_OTEL_ENDPOINT` → local Jaeger 2.23.0) | Trace `69bfd590…`: 7 spans (invoke_agent, embeddings, retrieval, iakare.tools.discover, 2× chat, execute_tool list_services), correlation id `live-trace-check-0001`, provider tokens present. Trace `7c1514b6be644959b546ebb723d721c7`: 5 spans, 5.9 s, `gcp.gemini` on embeddings and chat, correlation id `live-trace-check-0002`; Jaeger's GenAI view lists 4 GenAI calls. A search of both traces for the question, the answer, the phone and the customer name found nothing. Found and fixed live: the embeddings span carried the chat model's vendor |
+| Gates | ruff, ruff format, mypy (86 files), pytest 483 passed + 2 opt-in skipped, schemas with no drift, `iakare validate` (both examples), pip-audit (no known vulnerabilities), gitleaks, `docker compose --profile tracing config` |
+
+
 ## 2026-12-08 — M4 part 1: offline evaluation of agents (BACKLOG M4-5..M4-9)
 
 | Check | Evidence |

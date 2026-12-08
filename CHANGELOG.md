@@ -5,6 +5,12 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased] — M3: agents with tools
 
 ### Added
+- Run traces exported as OpenTelemetry over OTLP/HTTP (ADR-0019, BACKLOG M4-3): one trace per run built from its
+  recorded steps (GenAI semantic conventions: `invoke_agent`, `chat`, `execute_tool`, `retrieval`, `embeddings`);
+  trace id = run id (`traceId` in the invoke response and run detail), the API log's `X-Request-ID` on the root span;
+  attributes from an allowlist only (no question, answer, prompt, tool argument or result, session id, principal or
+  provider message). Off unless `IAKARE_OTEL_ENDPOINT` is set; `IAKARE_OTEL_HEADERS` for auth (e.g. Langfuse);
+  Compose profile `tracing` with Jaeger 2.23.0; guide `docs/telemetry.md`. OpenTelemetry Python 1.46.1 (Apache-2.0).
 - Offline evaluation of agents (ADR-0018, BACKLOG M4-5..M4-9), generic for any agent with tools: JSONL datasets of
   scripted conversations (user turns, Confirm/Decline decisions, session values, a fixed clock per case), versioned and
   validated per line; deterministic checks per turn (tools called and not called, arguments as a subset, the write

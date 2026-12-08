@@ -19,3 +19,4 @@
 | [0016](0016-planner-consensus-cache-limits.md) | Planner consensus over samples, in-memory cache, single-flight and limits (M3) |
 | [0017](0017-confirmed-writes-and-session-state.md) | Write tools with confirmation, bound arguments and session state (M3) |
 | [0018](0018-offline-agent-evaluation.md) | Offline evaluation of agents with tools and actions (M4-5..M4-9) |
+| [0019](0019-opentelemetry-run-traces.md) | Run traces exported as OpenTelemetry (M4-3) |

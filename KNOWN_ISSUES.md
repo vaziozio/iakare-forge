@@ -9,7 +9,7 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
   the others stay `experimental` until a live run is recorded for them.
 - **Default model IDs can age.** Empty Gemini `modelId`s run with defaults checked on 2026-12-07; a run records the
   effective model, but a saved version without a pinned ID follows the default of the installed release. Pin a model
-  for reproducible runs. Rerankers, evaluation and telemetry export are design-only (M4) and block a run if
+  for reproducible runs. Rerankers, evaluation and telemetry nodes in a design are design-only (M4; run traces are exported by the API itself, see docs/telemetry.md) and block a run if
   they sit on the request path. Plan/Apply (provisioning) is not available.
 - Only **saved revisions** execute; drafts never do. The serving path must be `runtime.http → [security.input] →
   agent.bounded → [security.output] → runtime.response`.
@@ -62,6 +62,10 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
   and the model is told so, which can change what it says next.
 - **`maxCostUsd` on the agent is not enforced** (no verified price source); `maxTokens` bounds each model call, not the
   whole run.
+
+- **Run traces (ADR-0019).** Built when a run ends: a run in progress is not visible in the trace backend, and a
+  crash before the background flush loses those spans (the database row stays). The OTel GenAI conventions are
+  incubating and may rename attributes. Langfuse shows no input/output by design; content capture is M4-4.
 
 ## Security
 - **No authentication in local mode.** Single tenant `local`. Compose binds ports to `127.0.0.1` only. Do not expose the

@@ -55,6 +55,9 @@ services:
       IAKARE_LOCAL_EMBED_MAX_TOKENS: ${IAKARE_LOCAL_EMBED_MAX_TOKENS:-256}
       # Demo MCP server (fictional orders): support-agent designs from the wizard use it. Empty -> not prefilled.
       IAKARE_DEMO_MCP_URL: ${IAKARE_DEMO_MCP_URL-http://mcp-demo:8090/mcp}
+      # Run traces over OTLP/HTTP (ADR-0019). Empty -> off. With --profile tracing: http://jaeger:4318
+      IAKARE_OTEL_ENDPOINT: ${IAKARE_OTEL_ENDPOINT:-}
+      IAKARE_OTEL_HEADERS: ${IAKARE_OTEL_HEADERS:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -143,6 +146,16 @@ services:
       ollama:
         condition: service_healthy
     restart: "no"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+
+  # ---- profile "tracing": Jaeger (Apache-2.0) to look at run traces locally. UI on 127.0.0.1:16686.
+  jaeger:
+    profiles: ["tracing"]
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:${IAKARE_JAEGER_UI_PORT:-16686}:16686"
+      - "127.0.0.1:${IAKARE_OTLP_HTTP_PORT:-4318}:4318"
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
 

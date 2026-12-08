@@ -75,6 +75,10 @@ requests with 503 or 400 or went past the 30 s deadline during the recording; th
   repetitions, read pass rates with their denominators and unstable cases, and gate CI with `iakare eval … --wait`
   (exit codes, JUnit). Writes go only to a toolkit you declare as a sandbox; otherwise they are simulated
   ([guide](docs/evaluation.md), ADR-0018).
+- **Run traces in your observability stack (M4)** — set `IAKARE_OTEL_ENDPOINT` and every run is exported over OTLP
+  with the same steps as the Run panel (GenAI semantic conventions, trace id = run id), to Jaeger (Compose profile
+  `tracing`), Langfuse or any collector. Counts, names and codes only: no question, answer or tool data
+  ([guide](docs/telemetry.md), ADR-0019).
 
 ![Editor with a wizard-generated support assistant](docs/media/editor.png)
 
@@ -192,7 +196,7 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
       the same harness, rule-based wizard kept as fallback and baseline. Private documents are never sent without consent.
 
 **M4 — measure before trusting**
-- [ ] OpenTelemetry traces (OTLP) for every run; optional Langfuse export.
+- [x] OpenTelemetry traces (OTLP) for every run, no payload, Jaeger profile, optional Langfuse export (ADR-0019).
 - [x] Offline evaluation of agents: versioned datasets of scripted conversations, deterministic behaviour checks,
       sandboxed writes, version comparison with repetitions (ADR-0018).
 - [x] CI quality gate (`iakare eval --wait` / `iakare gate`, exit codes + JUnit) with policies such as "no write without

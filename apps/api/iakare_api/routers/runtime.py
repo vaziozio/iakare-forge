@@ -24,6 +24,7 @@ from iakare_api.runtime import knowledge, serving, sessions
 from iakare_api.runtime.deps import RuntimeDeps, get_runtime
 from iakare_api.runtime.local_models import local_info
 from iakare_api.runtime.secret_store import delete_secret, list_refs, make_lookup, put_secret
+from iakare_api.runtime.telemetry import trace_id_of
 from iakare_api.services import audit, get_stack
 from iakare_core.registry.loader import Registry
 from iakare_runtime.actions import Decision
@@ -384,6 +385,7 @@ class InvokeIn(BaseModel):
 def _invoke_body(run_row: Run, result: InvokeResult, principal: str) -> dict[str, Any]:
     return {
         "runId": run_row.id,
+        "traceId": trace_id_of(run_row.id),  # the OpenTelemetry trace of this run, when export is on (ADR-0019)
         "revision": run_row.revision,
         "answer": result.answer,
         "citations": result.citations,
@@ -532,6 +534,7 @@ def run_detail(stack_id: str, run_id: str, session: SessionDep, settings: Settin
         raise ProblemError(404, "Run not found")
     return {
         "id": row.id,
+        "traceId": trace_id_of(row.id),
         "revision": row.revision,
         "status": row.status,
         "errorCode": row.error_code,
