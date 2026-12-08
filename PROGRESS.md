@@ -1,5 +1,16 @@
 # Progress
 
+## 2026-12-08 — M3 part 3b: planner adjustments
+
+| Check | Evidence |
+|---|---|
+| Design | ADR-0015: per suggested template, optional features and up to 12 allowlisted setting changes, each validated against the manifest schema and the protection rules; refused changes reported; whole design reverted if it no longer validates |
+| Unit tests | `tests/unit/test_wizard_adjust.py` (21): applied with the manifest default as *before*; no-op changes not reported; refused: non-adjustable key (`aclRequired`, `modelId`), unknown node, schema-invalid values, switching off citations or PII redaction the template turned on, `overlap ≥ chunkSize`, gate metric not computed, evaluator metrics dropping the gate's metric; guardrails added but never removed; release gate needs evaluation and goes with it; sample-rate note updated; revert path; adjustments only on the named templates; closed contract |
+| API test | `test_wizard_recommendations_apply_planner_adjustments`: `maxPages` 500 → 80 applied, `model.modelId` refused, extra keys → 422 |
+| Found while testing | Keyword rules read "quality matters more than cost" as *cost* (a false disagreement on the card) → comparisons are now read first (5 tests, English and Portuguese) |
+| Live (Gemini `gemini-3.5-flash-lite`, owner's key, consent, HR description) | Four runs of the same description: (1) Robust + release gate, `parser.maxPages` → 80, `memory.maxMessages` → 10, nothing refused, 1.5 s, 1827 in / 275 out tokens; (2) provider 503 → keyword fallback with the reason; (3) every adjustment equal to the template (`redactPii`, `requireCitations` already on) → nothing applied, 3.0 s, 1827 / 507 tokens; (4) in the browser: answers *docs qa, confidential, quality, monitoring, 300 users* all stated, Robust tailored `parser.maxPages` 500 → 80 "Policy PDFs are between 40 and 80 pages long", untick → plain template. Recorded as `docs/assets/wizard-planner.gif` |
+| Gates | ruff, ruff format, mypy (72 files), pytest **385 passed, 2 opt-in skipped** (coverage 95%; `wizard.py` 99%, `assist.py` 99%), schemas unchanged, `iakare validate`, eslint, Prettier check, tsc, vitest 18, vite build |
+
 ## 2026-12-08 — M3 part 3: LLM-assisted wizard
 
 | Check | Evidence |

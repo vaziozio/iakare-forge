@@ -30,8 +30,15 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   the reason, disagreement check against the keywords, JSON mode where the provider has one (`ChatRequest.json_output`),
   consent before a hosted planner sees the description, nothing stored. Answers stay editable; the planner's template
   suggestions are labelled on the candidate cards.
+- Planner adjustments (ADR-0015): the planner may tailor each suggested template — add guardrails, drop memory,
+  switch quality monitoring or a release gate, and change allowlisted settings (limits, chunking, retrieval depth,
+  page limit, sampling rate, metrics, gate threshold, temperature). Each change is checked against the component
+  schema and the protection rules, refused ones are listed with the reason, and the design is reverted if it no
+  longer validates. Cards show a "Tailored by <model>" diff (before → after, why); one checkbox compares with the
+  plain templates. Prompt `wizard-interpret@2`.
 
 ### Changed
+- Keyword rules read priority comparisons: "quality matters more than cost" is *quality*, not *cost*.
 - PDFs whose text layer is nearly empty (under 200 characters per page on average, e.g. design exports made of images)
   are indexed with a visible **warning** on the document, and the page count now includes pages without text
   (migration 0003 adds `documents.warning`). Before, such a file showed "1 page · indexed" and answers silently found

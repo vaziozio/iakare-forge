@@ -2,7 +2,15 @@
 // Designs come from deterministic rules on the server (nothing measured). Optionally, a planner model interprets a
 // free-text description into the same answers first (DescribePanel); it never composes the architecture itself.
 import { useEffect, useRef, useState } from "react";
-import { api, type Candidate, type Interpretation, type Recommendation, type WizardInput } from "../api/client";
+import {
+  api,
+  type AdjustmentReport,
+  type Candidate,
+  type Interpretation,
+  type Recommendation,
+  type TemplateAdjustment,
+  type WizardInput,
+} from "../api/client";
 import { DescribePanel } from "./DescribePanel";
 
 export const DEFAULT_INPUT: WizardInput = {
@@ -106,13 +114,20 @@ export function Wizard(props: {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [interpretation, setInterpretation] = useState<Interpretation | null>(null);
+  const [tailor, setTailor] = useState(true);
+  const plannerAdjustments = (r: Interpretation | null): Record<string, TemplateAdjustment> | undefined => {
+    const found = (r?.proposal.suggestedTemplates ?? []).filter((t) => t.adjust);
+    return found.length ? Object.fromEntries(found.map((t) => [t.template, t.adjust as TemplateAdjustment])) : undefined;
+  };
+  const adjustments = plannerAdjustments(interpretation);
   const set = <K extends keyof WizardInput>(k: K, v: WizardInput[K]) => setInput((i) => ({ ...i, [k]: v }));
 
-  const fetchCandidates = async () => {
+  const fetchCandidates = async (useTailoring = tailor) => {
     setBusy(true);
     setError(null);
     try {
-      setRec(await api.recommend(input));
+      const by = interpretation?.planner?.model ?? undefined;
+      setRec(await api.recommend(input, useTailoring ? adjustments : undefined, by));
       setStep(3);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -227,6 +242,23 @@ export function Wizard(props: {
           <>
             <h2>Pick a design</h2>
             <p className="notice">ⓘ {rec.notice}</p>
+            {adjustments && (
+              <label className="field inline">
+                <input
+                  type="checkbox"
+                  checked={tailor}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setTailor(e.target.checked);
+                    void fetchCandidates(e.target.checked);
+                  }}
+                />
+                <span>
+                  Apply {interpretation?.planner?.model}'s adjustments to the designs (each one checked; untick to compare with the
+                  templates)
+                </span>
+              </label>
+            )}
             {interpretation?.source === "llm" && (
               <p className="muted small">
                 Your answers were prefilled by {interpretation.planner?.model} from your description; the designs themselves come from the
@@ -291,6 +323,7 @@ function CandidateCard(props: {
           Suggested by {suggestedBy}: {suggestion.why}
         </p>
       )}
+      {c.adjustments && <AdjustmentDiff a={c.adjustments} />}
       <div className="facts">
         <span>{c.components.length} components</span>
         <span className="ok">✓ structurally valid</span>
@@ -344,5 +377,50 @@ function CandidateCard(props: {
         Use this design
       </button>
     </article>
+  );
+}
+
+const FEATURE_TEXT: Record<string, string> = {
+  inputGuard: "Input check",
+  outputGuard: "Output check",
+  memory: "Chat memory",
+  evaluation: "Quality monitoring",
+  releaseGate: "Release gate (test set + threshold + CI)",
+};
+
+const show = (v: unknown) => (v === null || v === undefined ? "default" : Array.isArray(v) ? v.join(", ") : String(v));
+
+/** What the planner changed on this design, against the template; refused changes are listed with the reason. */
+function AdjustmentDiff({ a }: { a: AdjustmentReport }) {
+  const changes = a.features.length + a.applied.length;
+  if (!changes && !a.rejected.length && !a.reverted)
+    return <p className="muted small">{a.by}'s adjustments for this design already match the template: nothing changed.</p>;
+  return (
+    <details className="adjustments" open>
+      <summary>
+        Tailored by {a.by} ({changes} change{changes === 1 ? "" : "s"}
+        {a.rejected.length ? `, ${a.rejected.length} refused` : ""})
+      </summary>
+      {a.reverted && <p className="warn-line small">{a.reverted}</p>}
+      <ul className="diff">
+        {a.features.map((f) => (
+          <li key={f.feature} className={f.on ? "add" : "remove"}>
+            <span className="sign">{f.on ? "+" : "−"}</span> {FEATURE_TEXT[f.feature] ?? f.feature}
+            {f.why && <span className="muted"> — {f.why}</span>}
+          </li>
+        ))}
+        {a.applied.map((s) => (
+          <li key={`${s.node}.${s.key}`} className="change">
+            <span className="sign">~</span> <code>{`${s.node}.${s.key}`}</code> {show(s.before)} → <strong>{show(s.after)}</strong>
+            {s.why && <span className="muted"> — {s.why}</span>}
+          </li>
+        ))}
+        {a.rejected.map((r) => (
+          <li key={r.target} className="refused">
+            <span className="sign">×</span> <code>{r.target}</code> <span className="muted">refused: {r.reason}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }

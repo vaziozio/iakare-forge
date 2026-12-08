@@ -210,3 +210,31 @@ def test_wizard_recommendations(client):
     rec = next(c for c in body["candidates"] if c["recommended"])
     assert rec["id"] == "balanced"
     assert client.post("/api/v1/wizard/recommendations", json={"useCase": "nope"}).status_code == 422
+
+
+def test_wizard_recommendations_apply_planner_adjustments(client):
+    body = {
+        "useCase": "docs_qa",
+        "evaluation": True,
+        "adjustments": {
+            "robust": {
+                "settings": [
+                    {"node": "parser", "key": "maxPages", "value": 80, "why": "policy PDFs are 40-80 pages"},
+                    {"node": "model", "key": "modelId", "value": "anything", "why": "not allowed"},
+                ]
+            }
+        },
+        "adjustedBy": "gemini-test",
+    }
+    r = client.post("/api/v1/wizard/recommendations", json=body)
+    assert r.status_code == 200
+    robust = next(c for c in r.json()["candidates"] if c["id"] == "robust")
+    report = robust["adjustments"]
+    assert report["by"] == "gemini-test"
+    assert [(a["key"], a["before"], a["after"]) for a in report["applied"]] == [("maxPages", 500, 80)]
+    assert [x["target"] for x in report["rejected"]] == ["model.modelId"]
+    parser = next(n for n in robust["stack"]["nodes"] if n["id"] == "parser")
+    assert parser["config"]["maxPages"] == 80
+    # Unknown fields in an adjustment are refused by the closed contract.
+    bad = body | {"adjustments": {"robust": {"settings": [], "run": "rm -rf"}}}
+    assert client.post("/api/v1/wizard/recommendations", json=bad).status_code == 422

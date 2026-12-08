@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass, field
 
 from iakare_core.planner import assist
+from iakare_core.registry.loader import Registry
 from iakare_runtime.errors import RuntimeFailure
 from iakare_runtime.providers.base import ChatMessage, ChatRequest, Provider
 
@@ -34,22 +35,25 @@ def _add(a: int | None, b: int | None) -> int | None:
     return b if a is None else a if b is None else a + b
 
 
-async def interpret(provider: Provider | None, model: str | None, description: str, *, timeout_s: float = 45.0) -> PlannerRun:
+async def interpret(
+    provider: Provider | None, model: str | None, description: str, *, registry: Registry | None = None, timeout_s: float = 45.0
+) -> PlannerRun:
     """provider None: rules only (no model configured). Provider failures and invalid replies fall back to rules,
     with the reason stated; the description is never logged."""
     t0 = time.perf_counter()
     if provider is None or not model:
         return PlannerRun(assist.interpret_rules(description), "rules", None, fallback_reason="no planner model selected")
     messages = [ChatMessage("user", assist.user_prompt(description))]
+    system = assist.system_prompt(registry)
     run = PlannerRun(assist.interpret_rules(description), "rules", model)
     for attempt in range(2):
         try:
             completion = await provider.generate(
                 ChatRequest(
                     model=model,
-                    system=assist.SYSTEM_PROMPT,
+                    system=system,
                     messages=list(messages),
-                    max_output_tokens=4096,
+                    max_output_tokens=6144,
                     timeout_s=timeout_s,
                     json_output=True,
                 )

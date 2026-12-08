@@ -1240,3 +1240,32 @@ ul.plain {
   border-left: 3px solid var(--accent);
   padding-left: 8px;
 }
+
+.adjustments {
+  border-left: 3px solid var(--accent);
+  padding-left: 8px;
+  margin: 6px 0;
+}
+.diff {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0;
+  display: grid;
+  gap: 3px;
+  font-size: 0.85em;
+}
+.diff .sign {
+  display: inline-block;
+  width: 1em;
+  font-weight: 700;
+}
+.diff .add .sign {
+  color: var(--ok);
+}
+.diff .remove .sign,
+.diff .refused .sign {
+  color: var(--bad);
+}
+.diff .change .sign {
+  color: var(--warn);
+}

@@ -8,7 +8,8 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from jsonschema import Draft202012Validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from iakare_core.harness.validate import validate_stack
 from iakare_core.ir.models import Metadata, Provenance, StackSpec
@@ -54,6 +55,42 @@ class ToolServer(BaseModel):
     description: str
 
 
+class Features(BaseModel):
+    """Optional parts of a template the planner may switch (ADR-0015). None keeps the template's choice."""
+
+    model_config = ConfigDict(extra="forbid")
+    inputGuard: bool | None = None
+    outputGuard: bool | None = None
+    memory: bool | None = None
+    evaluation: bool | None = None
+    releaseGate: bool | None = None  # test dataset + quality threshold + CI gate (needs evaluation)
+
+
+class SettingChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    node: str = Field(max_length=40)
+    key: str = Field(max_length=40)
+    value: Any
+    why: str = Field(default="", max_length=300)
+
+
+class TemplateAdjustment(BaseModel):
+    """What the planner proposes to change on one template; applied and checked by `adjust_stack`."""
+
+    model_config = ConfigDict(extra="forbid")
+    features: Features = Field(default_factory=Features)
+    featureReasons: dict[str, str] = Field(default_factory=dict, max_length=5)
+    settings: list[SettingChange] = Field(default_factory=list, max_length=12)
+
+
+class AdjustmentReport(BaseModel):
+    by: str
+    applied: list[dict[str, Any]]  # {node, key, before, after, why}
+    features: list[dict[str, Any]]  # {feature, on, why}
+    rejected: list[dict[str, Any]]  # {target, reason}
+    reverted: str | None = None  # the whole adjustment was dropped (the adjusted design failed validation)
+
+
 class ExecutionSummary(BaseModel):
     """Filled by the API from the runtime compiler; the core planner does not know about adapters."""
 
@@ -76,6 +113,7 @@ class Candidate(BaseModel):
     dataLeavesNetwork: bool
     validation: CandidateSummary
     execution: ExecutionSummary | None = None
+    adjustments: AdjustmentReport | None = None
 
 
 class Recommendation(BaseModel):
@@ -130,18 +168,35 @@ def _model(b: _Builder, inp: WizardInput, id_: str, row: float, col: float, labe
         b.creds(id_, api=f"secret://app/{inp.modelProvider}-api-key")
 
 
+def template_features(inp: WizardInput, tier: Tier) -> Features:
+    """The optional parts each template includes (the deterministic choice the planner may adjust)."""
+    evaluate = inp.evaluation and tier != "lean"
+    return Features(
+        inputGuard=tier in ("balanced", "robust"),
+        outputGuard=tier == "robust",
+        memory=True,
+        evaluation=evaluate,
+        releaseGate=evaluate and tier == "robust",
+    )
+
+
 def build_stack(
-    inp: WizardInput, tier: Tier, local: LocalEndpoint | None = None, tool_server: ToolServer | None = None
+    inp: WizardInput,
+    tier: Tier,
+    local: LocalEndpoint | None = None,
+    tool_server: ToolServer | None = None,
+    features: Features | None = None,
 ) -> tuple[StackSpec, dict[str, list[str]], bool]:
     local = local if inp.modelProvider == "self_hosted" else None
+    base = template_features(inp, tier)
+    f = base.model_copy(update={k: v for k, v in (features.model_dump() if features else {}).items() if v is not None})
     b = _Builder()
     notes: dict[str, list[str]] = {"rationale": [], "tradeoffs": [], "assumptions": [], "unknowns": []}
     rag = inp.useCase in ("docs_qa", "support_agent")
     tools = inp.useCase == "support_agent"
     external = inp.modelProvider != "self_hosted"
-    guard_in = tier in ("balanced", "robust")
-    guard_out = tier == "robust"
-    evaluate = inp.evaluation and tier != "lean"
+    guard_in, guard_out, evaluate = bool(f.inputGuard), bool(f.outputGuard), bool(f.evaluation)
+    release_gate = evaluate and bool(f.releaseGate)
 
     # Serving path (row 2).
     b.node("entry", "runtime.http@0.1.0", 0, 2, "API endpoint")
@@ -188,10 +243,12 @@ def build_stack(
     # Agent dependencies (row 3).
     _model(b, inp, "model", 3, 1.5, "Language model", local)
     b.edge("model", "inference", "agent", "model", "dependency")
-    b.node("memory", "memory.session@0.1.0", 2.5, 3, "Chat memory", ttlSeconds=3600)
-    b.edge("memory", "store", "agent", "memory", "dependency")
+    if f.memory:
+        b.node("memory", "memory.session@0.1.0", 2.5, 3, "Chat memory", ttlSeconds=3600)
+        b.edge("memory", "store", "agent", "memory", "dependency")
     provider_label = inp.modelProvider.replace("_", "-")
-    notes["rationale"].append(f"A bounded agent answers requests using the {provider_label} model with session memory.")
+    memory_text = " with session memory" if f.memory else " (no session memory: each question stands alone)"
+    notes["rationale"].append(f"A bounded agent answers requests using the {provider_label} model{memory_text}.")
 
     if tools:
         b.node(
@@ -258,15 +315,15 @@ def build_stack(
             metrics += ["faithfulness", "answer_relevance"]
         if tier == "robust" and rag:
             metrics.append("recall_at_k")
-        b.node("eval", "evaluator.bundle@0.1.0", 2.5, 4, "Quality checks", sampleRate=0.1 if tier == "balanced" else 0.2, metrics=metrics)
+        b.node("eval", "evaluator.bundle@0.1.0", 2.5, 4, "Quality checks", sampleRate=0.2 if tier == "robust" else 0.1, metrics=metrics)
         b.edge("otel", "traces", "eval", "online")
         if rag:
             _model(b, inp, "judge", 5, 2.5, "Judge model")
             b.edge("judge", "inference", "eval", "judge", "dependency")
             notes["tradeoffs"].append("A judge model scores answers: extra model cost per sampled request; scores are signals, not truth.")
-        sample_pct = 10 if tier == "balanced" else 20
+        sample_pct = 20 if tier == "robust" else 10
         notes["rationale"].append(f"{sample_pct}% of real requests are sampled for online quality checks.")
-        if tier == "robust":
+        if release_gate:
             b.node("dataset", "dataset.jsonl@0.1.0", 1.5, 5, "Test questions", datasetVersionRef=None)
             b.edge("dataset", "examples", "eval", "offline")
             metric = "faithfulness" if rag else "error_rate"
@@ -277,7 +334,7 @@ def build_stack(
             b.edge("gate", "decisions", "ci", "decisions")
             notes["rationale"].append("A versioned test set and a CI gate block releases whose quality drops.")
             notes["unknowns"].append("Test dataset (questions with expected answers) must be provided.")
-    elif tier == "lean":
+    else:
         notes["tradeoffs"].append("No quality monitoring: regressions are only noticed by users.")
 
     if guard_in:
@@ -350,6 +407,137 @@ def build_stack(
     return stack, notes, external
 
 
+# ---------------------------------------------------------------- planner adjustments (ADR-0015)
+
+# Settings the planner may change, per component. Everything else (model IDs, endpoints, collections, tool allowlists,
+# credentials, ACL, telemetry redaction, effects) is never adjustable by the planner.
+TUNABLE: dict[str, tuple[str, ...]] = {
+    "agent.bounded": ("maxSteps", "maxToolCalls", "deadlineMs", "maxTokens"),
+    "memory.session": ("ttlSeconds", "maxMessages"),
+    "chunker.recursive": ("chunkSize", "overlap"),
+    "retrieval.dense": ("topK", "tokenBudget"),
+    "parser.pdf-text": ("maxPages",),
+    "security.input": ("maxInputChars", "flagPromptInjection", "onPromptInjection", "redactPii"),
+    "security.output": ("requireCitations", "redactPii"),
+    "toolkit.mcp-http": ("maxCalls", "timeoutMs"),
+    "evaluator.bundle": ("sampleRate", "metrics"),
+    "policy.threshold": ("metric", "minScore", "minSamples"),
+    "model.*": ("temperature", "maxOutputTokens"),
+}
+# Protections an adjustment may switch on but never off (or only tighten).
+_ONLY_ON = {
+    ("security.input", "flagPromptInjection"),
+    ("security.input", "redactPii"),
+    ("security.output", "requireCitations"),
+    ("security.output", "redactPii"),
+}
+_ONLY_ADD_FEATURES = {"inputGuard", "outputGuard"}
+_SCORE_METRICS = {"faithfulness", "answer_relevance", "recall_at_k", "mrr", "ndcg_at_k", "exact_match"}
+
+
+def tunable_keys(component_ref: str) -> tuple[str, ...]:
+    comp = component_ref.split("@", 1)[0]
+    return TUNABLE.get("model.*" if comp.startswith("model.") else comp, ())
+
+
+def _setting_problem(stack: StackSpec, registry: Registry, change: SettingChange, template_cfg: dict[str, Any]) -> str | None:
+    node = next((n for n in stack.nodes if n.id == change.node), None)
+    if node is None:
+        return f"there is no node '{change.node}' in this design"
+    if change.key not in tunable_keys(node.componentRef):
+        return f"'{change.key}' is not adjustable by the planner on {node.componentRef.split('@')[0]}"
+    manifest = registry.get(node.componentRef)
+    prop = manifest.configSchema.get("properties", {}).get(change.key) if manifest else None
+    if prop is None:
+        return f"'{change.key}' is not a setting of {node.componentRef}"
+    errors = sorted(Draft202012Validator(prop).iter_errors(change.value), key=lambda e: e.path)
+    if errors:
+        return f"invalid value: {errors[0].message}"
+    comp = node.componentRef.split("@", 1)[0]
+    before = template_cfg.get(change.key, prop.get("default"))
+    if (comp, change.key) in _ONLY_ON and before is True and change.value is not True:
+        return "turning off a protection the template switched on is not allowed"
+    if (comp, change.key) == ("security.input", "onPromptInjection") and before == "block" and change.value != "block":
+        return "relaxing block to flag is not allowed"
+    if comp == "chunker.recursive":
+        size = change.value if change.key == "chunkSize" else node.config.get("chunkSize", 512)
+        overlap = change.value if change.key == "overlap" else node.config.get("overlap", 64)
+        if isinstance(size, int) and isinstance(overlap, int) and overlap >= size:
+            return "overlap must be smaller than chunkSize"
+    if (comp, change.key) == ("evaluator.bundle", "metrics"):
+        gate = next((n for n in stack.nodes if n.componentRef.startswith("policy.threshold")), None)
+        if gate is not None and gate.config.get("metric") not in change.value:
+            return f"the release gate scores '{gate.config.get('metric')}': keep it in the metrics"
+    if comp == "policy.threshold":
+        evaluator = next((n for n in stack.nodes if n.componentRef.startswith("evaluator.bundle")), None)
+        metrics = set(evaluator.config.get("metrics", [])) if evaluator else set()
+        metric = change.value if change.key == "metric" else node.config.get("metric")
+        if change.key == "metric" and change.value not in metrics:
+            return f"the quality checks do not compute '{change.value}' (computed: {', '.join(sorted(metrics)) or 'none'})"
+        if change.key == "minScore" and metric in _SCORE_METRICS and not 0 <= change.value <= 1:
+            return "scores are between 0 and 1"
+    return None
+
+
+def adjust_stack(
+    inp: WizardInput,
+    tier: Tier,
+    adjustment: TemplateAdjustment,
+    registry: Registry,
+    by: str,
+    local: LocalEndpoint | None = None,
+    tool_server: ToolServer | None = None,
+) -> tuple[StackSpec, dict[str, list[str]], bool, AdjustmentReport]:
+    """Template + planner adjustments, each one checked; the result must still pass the harness or it is dropped."""
+    base_features = template_features(inp, tier)
+    plain, plain_notes, plain_external = build_stack(inp, tier, local, tool_server)
+    report = AdjustmentReport(by=by, applied=[], features=[], rejected=[])
+    wanted = Features()
+    for name, value in adjustment.features.model_dump().items():
+        if value is None or value == getattr(base_features, name):
+            continue
+        why = adjustment.featureReasons.get(name, "")
+        if name in _ONLY_ADD_FEATURES and value is False:
+            report.rejected.append({"target": name, "reason": "removing a guardrail is not allowed: choose another design instead"})
+            continue
+        evaluation_on = wanted.evaluation if wanted.evaluation is not None else base_features.evaluation
+        if name == "releaseGate" and value and not evaluation_on:
+            report.rejected.append({"target": name, "reason": "a release gate needs quality monitoring (evaluation)"})
+            continue
+        setattr(wanted, name, value)
+        report.features.append({"feature": name, "on": value, "why": why})
+    if wanted.evaluation is False and base_features.releaseGate and wanted.releaseGate is not False:
+        wanted.releaseGate = False  # the gate scores what monitoring computes: it goes with it
+        report.features.append({"feature": "releaseGate", "on": False, "why": "removed with quality monitoring"})
+    stack, notes, external = build_stack(inp, tier, local, tool_server, wanted)
+    template_cfg = {n.id: dict(n.config) for n in stack.nodes}
+    for change in adjustment.settings:
+        problem = _setting_problem(stack, registry, change, template_cfg.get(change.node, {}))
+        target = f"{change.node}.{change.key}"
+        if problem:
+            report.rejected.append({"target": target, "reason": problem})
+            continue
+        node = next(n for n in stack.nodes if n.id == change.node)
+        before = node.config.get(change.key)
+        if before is None:  # the template relies on the component's documented default
+            manifest = registry.get(node.componentRef)
+            before = manifest.configSchema.get("properties", {}).get(change.key, {}).get("default") if manifest else None
+        if before == change.value:
+            continue
+        node.config[change.key] = change.value
+        if (node.componentRef.split("@", 1)[0], change.key) == ("evaluator.bundle", "sampleRate"):
+            notes["rationale"] = [
+                f"{round(change.value * 100)}% of real requests are sampled for online quality checks." if "are sampled" in r else r
+                for r in notes["rationale"]
+            ]
+        report.applied.append({"node": change.node, "key": change.key, "before": before, "after": change.value, "why": change.why})
+    if validate_stack(stack, registry).counts["blocker"]:
+        report.reverted = "the adjusted design failed structural validation, so the template is shown unchanged"
+        report.applied, report.features = [], []
+        return plain, plain_notes, plain_external, report
+    return stack, notes, external, report
+
+
 _TITLES: dict[Tier, tuple[str, str]] = {
     "lean": ("Lean", "Minimum to answer questions. Easiest to run, least protection."),
     "balanced": ("Balanced", "Adds an input guardrail and sampled quality monitoring."),
@@ -359,11 +547,20 @@ _PREFERRED: dict[str, Tier] = {"cost": "lean", "balanced": "balanced", "quality"
 
 
 def recommend(
-    inp: WizardInput, registry: Registry, local: LocalEndpoint | None = None, tool_server: ToolServer | None = None
+    inp: WizardInput,
+    registry: Registry,
+    local: LocalEndpoint | None = None,
+    tool_server: ToolServer | None = None,
+    adjustments: dict[Tier, TemplateAdjustment] | None = None,
+    adjusted_by: str = "planner",
 ) -> Recommendation:
     candidates: list[Candidate] = []
     for tier in ("lean", "balanced", "robust"):
-        stack, notes, external = build_stack(inp, tier, local, tool_server)
+        adjusted: AdjustmentReport | None = None
+        if adjustments and tier in adjustments:
+            stack, notes, external, adjusted = adjust_stack(inp, tier, adjustments[tier], registry, adjusted_by, local, tool_server)
+        else:
+            stack, notes, external = build_stack(inp, tier, local, tool_server)
         report = validate_stack(stack, registry)
         if report.counts["blocker"]:
             continue  # never offer a structurally invalid candidate
@@ -390,6 +587,7 @@ def recommend(
                     warnings=report.counts["warning"],
                     pendingNodes=sorted(k for k, v in report.nodeStates.items() if v == "pending"),
                 ),
+                adjustments=adjusted,
             )
         )
     return Recommendation(candidates=candidates)

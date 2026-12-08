@@ -15,3 +15,4 @@
 | [0012](0012-mcp-toolkit-and-agent-loop.md) | MCP toolkit and the bounded agent loop (M3) |
 | [0013](0013-deterministic-guardrails.md) | Deterministic guardrails on the request path (M3) |
 | [0014](0014-llm-assisted-wizard.md) | LLM-assisted wizard: the planner interprets, the rules compose (M3) |
+| [0015](0015-planner-adjustments.md) | Planner adjustments: tailor a template within checked limits, never author one (M3) |

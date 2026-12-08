@@ -102,7 +102,7 @@ export interface Interpretation {
       evaluation?: InterpretedField<boolean>;
       expectedDailyUsers?: InterpretedField<number>;
     };
-    suggestedTemplates: { template: "lean" | "balanced" | "robust"; why: string }[];
+    suggestedTemplates: { template: "lean" | "balanced" | "robust"; why: string; adjust?: TemplateAdjustment }[];
     assumptions: string[];
     missingInputs: string[];
   };
@@ -113,6 +113,21 @@ export interface Interpretation {
   dataSent: { to: PlannerProvider | null; egress: "none" | "local" | "external" };
   usage: { inputTokens: number | null; outputTokens: number | null; source: string };
   latencyMs: number;
+}
+
+/** Planner adjustments to one template; the server applies only what is allowed and reports the rest. */
+export interface TemplateAdjustment {
+  features?: Partial<Record<"inputGuard" | "outputGuard" | "memory" | "evaluation" | "releaseGate", boolean | null>>;
+  featureReasons?: Record<string, string>;
+  settings?: { node: string; key: string; value: unknown; why?: string }[];
+}
+
+export interface AdjustmentReport {
+  by: string;
+  applied: { node: string; key: string; before: unknown; after: unknown; why: string }[];
+  features: { feature: string; on: boolean; why: string }[];
+  rejected: { target: string; reason: string }[];
+  reverted: string | null;
 }
 
 export interface InterpretRequest {
@@ -134,9 +149,16 @@ export interface Candidate {
   assumptions: string[];
   unknowns: string[];
   dataLeavesNetwork: boolean;
-  validation: { status: string; blockers: number; warnings: number; pendingNodes: string[] };
+  validation: {
+    status: string;
+    blockers: number;
+    warnings: number;
+    pendingNodes: string[];
+  };
   /** From the real runtime compiler: can this design run in this version (after filling needsConfig)? */
   execution?: { canRun: boolean; needsConfig: string[]; blockers: string[] } | null;
+  /** Planner adjustments applied (and refused) on this design, when the answers came from a description. */
+  adjustments?: AdjustmentReport | null;
 }
 
 // ---------------------------------------------------------------- runtime (M2)
@@ -327,7 +349,11 @@ export const api = {
   stack: (id: string) => request<StackOut>(`/api/v1/stacks/${encodeURIComponent(id)}`),
   createStack: (projectId: string, name: string, document?: StackSpec) =>
     request<StackOut>("/api/v1/stacks", { method: "POST", body: json({ projectId, name, document }) }),
-  recommend: (input: WizardInput) => request<Recommendation>("/api/v1/wizard/recommendations", { method: "POST", body: json(input) }),
+  recommend: (input: WizardInput, adjustments?: Record<string, TemplateAdjustment>, adjustedBy?: string) =>
+    request<Recommendation>("/api/v1/wizard/recommendations", {
+      method: "POST",
+      body: json(adjustments ? { ...input, adjustments, adjustedBy } : input),
+    }),
   interpret: (body: InterpretRequest) => request<Interpretation>("/api/v1/wizard/interpret", { method: "POST", body: json(body) }),
   saveDraft: (id: string, document: StackSpec, draftVersion: number) =>
     request<StackOut>(`/api/v1/stacks/${encodeURIComponent(id)}/draft`, {

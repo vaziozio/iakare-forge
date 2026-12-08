@@ -49,7 +49,7 @@ def _run(provider: Script | None, description: str = "Answer customer questions 
 
 def test_example_in_the_prompt_is_itself_valid() -> None:
     assert assist.parse_proposal(json.dumps(assist.EXAMPLE))[0] is not None
-    assert "never copy its values" in assist.SYSTEM_PROMPT
+    assert "never copy its values" in assist.system_prompt()
 
 
 @pytest.mark.parametrize(
@@ -130,7 +130,7 @@ def test_valid_reply_needs_no_repair() -> None:
     run = _run(model)
     assert run.source == "llm" and run.repairs == 0 and run.fallback_reason is None and len(model.requests) == 1
     req = model.requests[0]
-    assert req.json_output and not req.tools and req.system == assist.SYSTEM_PROMPT
+    assert req.json_output and not req.tools and "never copy its values" in req.system
     assert run.input_tokens == 100 and run.output_tokens == 50
 
 
@@ -199,3 +199,17 @@ def test_disagreements_with_the_keyword_baseline() -> None:
     found = assist.disagreements(proposal, rules)
     assert {"field": "dataSensitivity", "planner": "internal", "rules": "confidential"} in found
     assert all(d["field"] != "useCase" for d in found)  # support_agent on both sides
+
+
+@pytest.mark.parametrize(
+    ("text", "priority"),
+    [
+        ("Wrong answers about pay are costly, so quality matters more than cost.", "quality"),
+        ("Accuracy over cost for this one.", "quality"),
+        ("A qualidade importa mais que o custo.", "quality"),
+        ("Price matters more than quality here.", "cost"),
+        ("Keep costs low.", "cost"),
+    ],
+)
+def test_rules_read_priority_comparisons(text: str, priority: str) -> None:
+    assert assist.interpret_rules(text).requirements.priority.value == priority
