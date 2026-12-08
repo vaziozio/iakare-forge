@@ -3,8 +3,13 @@
 Order of checks for every call (spec 10): allowlist → effect → pinned schema → argument schema → budget, all before
 any network traffic; then a bounded call, a sanitized and size-limited result, and a span. Server annotations are
 never trusted to *allow* anything: a tool runs only when the operator allowed it by name AND the server declares it
-read-only. Anything else (write, destructive or undeclared) is treated as a write and denied, because human approval
-of writes is not implemented yet.
+read-only. Anything else (write, destructive or undeclared) is treated as a write: it is denied unless the operator
+also listed it in `confirmTools`, and then it never runs when the model asks for it, only after the user confirms
+the exact call (ADR-0017; the executor keeps the pending action).
+
+`boundArguments` fills arguments from the platform instead of the model (session values given by the channel, the
+pending action's id as an idempotency key, the agent's time zone). Bound arguments are removed from the schema the
+model sees, and anything the model sends under those names is discarded.
 """
 
 from __future__ import annotations
@@ -106,8 +111,30 @@ class Selection:
     excluded: list[dict[str, str]] = field(default_factory=list)
 
 
+def bound_arguments(config: dict[str, Any]) -> dict[str, str]:
+    return {str(k): str(v) for k, v in (config.get("boundArguments") or {}).items()}
+
+
+def model_schema(schema: dict[str, Any], bound: set[str]) -> dict[str, Any]:
+    """The input schema without the arguments the platform fills in."""
+    if not bound:
+        return schema
+    props = {k: v for k, v in (schema.get("properties") or {}).items() if k not in bound}
+    out = dict(schema) | {"properties": props}
+    if "required" in schema:
+        out["required"] = [r for r in schema["required"] if r not in bound]
+    return out
+
+
+def _describe_for_model(tool: DiscoveredTool) -> str:
+    if tool.effect == "read":
+        return tool.description
+    return (tool.description + " Calling it does not run it: it proposes the action, and it runs only after the user confirms.").strip()
+
+
 def select(tools: list[DiscoveredTool], config: dict[str, Any]) -> Selection:
     allowed = set(config.get("allowedTools") or [])
+    confirm = set(config.get("confirmTools") or [])
     denied = set(config.get("deniedTools") or [])
     pinned: dict[str, str] = dict(config.get("toolSchemaHashes") or {})
     sel = Selection()
@@ -117,8 +144,8 @@ def select(tools: list[DiscoveredTool], config: dict[str, Any]) -> Selection:
             why = "denied by configuration"
         elif t.name not in allowed:
             why = "not in the allowlist"
-        elif t.effect != "read":
-            why = f"effect is {t.effect}: writes need human approval, which is not supported yet"
+        elif t.effect != "read" and t.name not in confirm:
+            why = f"effect is {t.effect}: a write runs only after the user confirms it; add it to confirmTools to allow that"
         elif t.name in pinned and pinned[t.name] != t.schema_hash:
             why = "schema changed since it was approved: review and allow it again"
         elif not _NAME.match(t.name):
@@ -213,27 +240,61 @@ class McpToolkit:
         return tools[:MAX_TOOLS]
 
     async def tools(self) -> list[ToolDef]:
-        """Discover, apply the policy and return what the model may call."""
+        """Discover, apply the policy and return what the model may call (bound arguments removed)."""
         self.selection = select(await self.discover(), self._config)
-        return [ToolDef(t.name, t.description, t.input_schema) for t in self.selection.offered.values()]
+        bound = set(bound_arguments(self._config))
+        return [ToolDef(t.name, _describe_for_model(t), model_schema(t.input_schema, bound)) for t in self.selection.offered.values()]
 
     def offers(self, name: str) -> bool:
         return name in self.selection.offered
+
+    def needs_confirmation(self, name: str) -> bool:
+        tool = self.selection.offered.get(name)
+        return tool is not None and tool.effect != "read"
+
+    def schema_hash(self, name: str) -> str | None:
+        tool = self.selection.offered.get(name)
+        return tool.schema_hash if tool else None
+
+    def bind(self, name: str, values: dict[str, str | None]) -> dict[str, Any] | str:
+        """Arguments of `name` filled by the platform, from `values` (keys such as `session.customer_phone`,
+        `action.id`, `agent.timezone`); a reason when one of them has no value."""
+        tool = self.selection.offered.get(name)
+        if tool is None:
+            return {}
+        out: dict[str, Any] = {}
+        for arg, source in bound_arguments(self._config).items():
+            if arg not in (tool.input_schema.get("properties") or {}):
+                continue
+            value = values.get(source)
+            if value in (None, ""):
+                what = "the session has no value" if source.startswith("session.") else "no value is available"
+                return f"argument '{arg}' is bound to {source}, but {what}"
+            out[arg] = value
+        return out
 
     def knows(self, name: str) -> bool:
         """Discovered here, offered or not (a refusal then carries this toolkit's reason)."""
         return name in self.selection.offered or any(e["tool"] == name for e in self.selection.excluded)
 
-    def check(self, call: ToolCall) -> str | None:
+    def arguments(self, call: ToolCall, bound: dict[str, Any]) -> dict[str, Any] | None:
+        """The model's arguments without the bound names, then the bound values (the platform's always win)."""
+        if call.arguments is None:
+            return None
+        names = set(bound_arguments(self._config))
+        return {k: v for k, v in call.arguments.items() if k not in names} | bound
+
+    def check(self, call: ToolCall, bound: dict[str, Any] | None = None) -> str | None:
         """Every reason to refuse a call before the network; None when the call may run."""
         tool = self.selection.offered.get(call.name)
         if tool is None:
             known = next((e["reason"] for e in self.selection.excluded if e["tool"] == call.name), None)
             return f"tool is not offered ({known})" if known else "unknown tool"
-        if call.arguments is None:
+        args = self.arguments(call, bound or {})
+        if args is None:
             return "arguments are not valid JSON"
         try:
-            jsonschema.validate(call.arguments, tool.input_schema)
+            jsonschema.validate(args, tool.input_schema)
         except jsonschema.ValidationError as exc:
             return f"arguments do not match the tool schema: {_clean(exc.message, 200)}"
         except jsonschema.SchemaError:
@@ -242,18 +303,22 @@ class McpToolkit:
             return "call budget of this toolkit is exhausted"
         return None
 
-    async def call(self, call: ToolCall) -> ToolOutcome:
-        if (reason := self.check(call)) is not None:
+    async def call(self, call: ToolCall, bound: dict[str, Any] | None = None, *, confirmed: bool = False) -> ToolOutcome:
+        """Run one call. A write runs only with confirmed=True, which only the executor sets, for an action the user
+        confirmed; asked for directly by the model it is refused here as well (defence in depth)."""
+        if (reason := self.check(call, bound)) is not None:
             return ToolOutcome("blocked", f"Tool call refused: {reason}.", reason)
+        if self.needs_confirmation(call.name) and not confirmed:
+            return ToolOutcome("blocked", "Tool call refused: it needs the user's confirmation.", "needs confirmation")
         client = self._require()
         self._calls += 1
         started = time.perf_counter()
         try:
-            result = await client.call_tool(call.name, call.arguments, read_timeout_seconds=self._timeout_s)
+            result = await client.call_tool(call.name, self.arguments(call, bound or {}), read_timeout_seconds=self._timeout_s)
         except MCPError as exc:
             ms = _ms(started)
             if exc.code == REQUEST_TIMEOUT:
-                # Read-only by policy, so an unknown outcome is harmless; it is still never replayed automatically.
+                # Never replayed automatically: for a write the outcome is unknown; its idempotency key makes a retry safe.
                 return ToolOutcome("timeout", "Tool call timed out; the result is unknown.", "timeout", ms)
             return ToolOutcome("error", f"Tool call failed (MCP error {exc.code}).", f"mcp error {exc.code}", ms)
         except Exception:  # noqa: BLE001 - transport failure of one call becomes an observable tool error

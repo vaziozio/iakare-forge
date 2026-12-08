@@ -63,6 +63,7 @@ def build_runtime(settings: Settings) -> RuntimeDeps:
             parts = urlsplit(configured)
             with contextlib.suppress(ValueError):
                 ports = ports | {parts.port or (443 if parts.scheme == "https" else 80)}
+    ports = ports | extra_ports(settings.extra_endpoint_ports)
 
     def providers(kind: str, config: dict[str, Any], refs: dict[str, str], secrets: SecretLookup) -> Provider:
         return provider_for(kind, config, refs, secrets, allow_private_endpoints=settings.allow_private_endpoints, allowed_ports=ports)
@@ -86,3 +87,12 @@ def build_runtime(settings: Settings) -> RuntimeDeps:
 def get_runtime(request: Request) -> RuntimeDeps:
     deps: RuntimeDeps = request.app.state.runtime
     return deps
+
+
+def extra_ports(text: str) -> frozenset[int]:
+    """Operator-allowed extra ports ("8091, 3000"); anything that is not a port number is ignored."""
+    out = set()
+    for part in text.split(","):
+        if part.strip().isdigit() and 0 < int(part) < 65536:
+            out.add(int(part))
+    return frozenset(out)

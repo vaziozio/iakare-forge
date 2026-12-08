@@ -95,3 +95,10 @@ def test_templates_validate_in_isolation(registry):
         blockers = [d for d in report.diagnostics if d.severity == "blocker"]
         # Only externally-provided inputs may be missing when a template stands alone.
         assert all(d.ruleId == "port.required_unconnected" for d in blockers), blockers
+
+
+def test_extra_endpoint_ports_setting_is_parsed_strictly():
+    from iakare_api.runtime.deps import extra_ports
+
+    assert extra_ports("8091, 3000") == {8091, 3000}
+    assert extra_ports("") == frozenset() and extra_ports("abc, 0, 70000, -1") == frozenset()

@@ -157,4 +157,4 @@ def test_without_documents_the_agent_still_uses_tools(registry):
     res = asyncio.run(go())
     assert res.answer == "Shipped." and res.tool_calls[0]["status"] == "ok"
     assert provider.requests[0].messages[-1].content.startswith(rag.NO_SOURCES_NOTE)
-    assert provider.requests[0].system.endswith(rag.TOOLS_ONLY_RULES)  # nothing to cite: no citation instruction
+    assert rag.TOOLS_ONLY_RULES in provider.requests[0].system  # nothing to cite: no citation instruction

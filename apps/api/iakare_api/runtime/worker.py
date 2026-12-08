@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from iakare_api.db import Database
 from iakare_api.models import Job, utcnow
-from iakare_api.runtime import knowledge
+from iakare_api.runtime import knowledge, sessions
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_core.plugins.contracts import ErrorCode
 from iakare_core.registry.loader import Registry
@@ -29,6 +29,7 @@ log = logging.getLogger("iakare.worker")
 Handler = Callable[[Session, RuntimeDeps, Registry, dict[str, Any]], Awaitable[None]]
 HANDLERS: dict[str, Handler] = {"ingest": knowledge.run_ingest, "reindex": knowledge.run_reindex}
 BACKOFF_S = (5, 30, 120)
+PURGE_EVERY_S = 3600
 
 
 class Worker:
@@ -105,9 +106,25 @@ class Worker:
             n += 1
         return n
 
+    def purge_sessions(self) -> dict[str, int]:
+        """Retention for conversations (BACKLOG M3-18): the memory TTL only filters reads; this deletes the rows."""
+        with self.db.session_factory() as session:
+            counts = sessions.purge(session, retention=timedelta(hours=self.deps.settings.session_retention_hours))
+        if any(counts.values()):
+            log.info("session retention purge deleted %s", counts)
+        return counts
+
     async def loop(self) -> None:
         poll = self.deps.settings.worker_poll_seconds
+        next_purge = 0.0
         while not self._stop.is_set():
+            now = asyncio.get_running_loop().time()
+            if now >= next_purge:
+                next_purge = now + PURGE_EVERY_S
+                try:
+                    self.purge_sessions()
+                except Exception:
+                    log.exception("session retention purge failed")
             try:
                 busy = await self.run_once()
             except Exception:

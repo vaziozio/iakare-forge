@@ -242,3 +242,20 @@ def test_personal_data_is_redacted_before_egress(registry):
     plain = FakeProvider()
     asyncio.run(_ask(registry, "I am ana@example.com: how long do refunds take?", plain, spec=internal))
     assert "ana@example.com" in plain.requests[-1].messages[-1].content
+
+
+def test_clarifying_questions_pass_only_when_allowed_and_claim_free():
+    strict = {"requireCitations": True}
+    chatty = strict | {"allowClarifyingQuestions": True}
+    question = "Qual serviço você quer?"
+    assert check_output(question, strict, grounded=False, exempt=False).outcome == "withheld"
+    passed = check_output(question, chatty, grounded=False, exempt=False)
+    assert passed.outcome == "allowed" and passed.answer == question and passed.reason
+    for claim in (
+        "Gel custa R$ 120. Quer marcar?",
+        "Temos horário às 10h?",
+        "Can you visit https://example.com?",
+        "Ok, I'll book it.",
+        "Which one? " + "x" * 400 + "?",
+    ):
+        assert check_output(claim, chatty, grounded=False, exempt=False).outcome == "withheld", claim

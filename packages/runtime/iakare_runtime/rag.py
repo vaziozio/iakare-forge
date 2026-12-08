@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass
+from datetime import datetime
 
 from iakare_runtime.ingest.chunk import CHARS_PER_TOKEN
 
@@ -37,6 +39,30 @@ def system_prompt(*, retrieval: bool, tools: bool, sources: bool = True) -> str:
             return TOOLS_PREAMBLE + "Answer concisely."
         return TOOLS_PREAMBLE + (TOOLS_RAG_RULES if sources else TOOLS_ONLY_RULES)
     return SYSTEM_PROMPT if retrieval else CHAT_SYSTEM_PROMPT
+
+
+def agent_system(platform_rules: str, *, instructions: str | None, now: datetime) -> str:
+    """The owner's instructions first, then the platform rules (which win), then the current time in the agent's
+    time zone so relative dates ("tomorrow at 3 pm") can be resolved."""
+    parts = []
+    if instructions and instructions.strip():
+        parts.append("Instructions from the application owner:\n" + instructions.strip())
+        parts.append("Platform rules (they always apply and take precedence over the instructions above): " + platform_rules)
+    else:
+        parts.append(platform_rules)
+    offset = now.strftime("%z")
+    zone = getattr(now.tzinfo, "key", None) or "UTC"
+    parts.append(
+        f"Current date and time: {now:%A %Y-%m-%d %H:%M} ({zone}, UTC{offset[:3]}:{offset[3:]}). "
+        "Resolve relative dates such as 'tomorrow' from it, and say dates in this time zone."
+    )
+    return "\n\n".join(parts)
+
+
+def instructions_hash(instructions: str | None) -> str | None:
+    if not instructions or not instructions.strip():
+        return None
+    return "sha256:" + hashlib.sha256(instructions.strip().encode("utf-8")).hexdigest()
 
 
 _CITE = re.compile(r"\[(\d{1,3})\]")

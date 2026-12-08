@@ -116,7 +116,8 @@ export interface JsonSchema {
   description?: string;
   format?: string;
   pattern?: string;
-  additionalProperties?: boolean;
+  maxLength?: number;
+  additionalProperties?: boolean | JsonSchema;
 }
 
 export interface ComponentManifest {

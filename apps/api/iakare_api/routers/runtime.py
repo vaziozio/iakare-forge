@@ -12,7 +12,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -20,12 +20,13 @@ from iakare_api.config import Settings
 from iakare_api.deps import get_registry, get_session, get_settings_dep
 from iakare_api.errors import ProblemError
 from iakare_api.models import Document, Job, Run
-from iakare_api.runtime import knowledge, serving
+from iakare_api.runtime import knowledge, serving, sessions
 from iakare_api.runtime.deps import RuntimeDeps, get_runtime
 from iakare_api.runtime.local_models import local_info
 from iakare_api.runtime.secret_store import delete_secret, list_refs, make_lookup, put_secret
 from iakare_api.services import audit, get_stack
 from iakare_core.registry.loader import Registry
+from iakare_runtime.actions import Decision
 from iakare_runtime.errors import RuntimeFailure
 from iakare_runtime.executor import InvokeResult
 from iakare_runtime.ingest.sniff import sniff
@@ -169,8 +170,11 @@ async def discover_tools(body: ToolDiscoverIn, session: SessionDep, settings: Se
     return {
         "items": items,
         "source": "MCP tools/list",
-        "policy": "Only tools you allow AND that the server declares read-only can run; writes need approval (not supported yet).",
-        "unsupported": ["resources", "prompts", "approval of write tools"],
+        "policy": (
+            "Read tools run when you allow them and the server declares them read-only. A write tool (or one with no "
+            "declared effect) runs only when you also mark it 'confirm', and then only after the user confirms the exact call."
+        ),
+        "unsupported": ["resources", "prompts"],
     }
 
 
@@ -347,11 +351,34 @@ def knowledge_reindex(stack_id: str, session: SessionDep, settings: SettingsDep,
 # ---------------------------------------------------------------- invoke + runs
 
 
+class DecisionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    actionId: str = Field(pattern=r"^act_[A-Za-z0-9_-]{8,40}$")
+    approve: bool
+
+
+SessionKey = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_]{1,40}$")]
+SessionText = Annotated[str, StringConstraints(min_length=1, max_length=200)]
+
+
 class InvokeIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     question: str = Field(min_length=1, max_length=4000)
     revision: int | None = Field(default=None, ge=1)
-    sessionId: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    # Omitted: the server creates one and returns it. Given: at least 16 characters, so it is hard to guess.
+    sessionId: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{16,64}$")
+    # Values the channel knows for this conversation (e.g. the customer's phone), bound to tool arguments by
+    # boundArguments; never sent to the model. Kept with the session until it is deleted or expires.
+    sessionValues: dict[SessionKey, SessionText] | None = Field(default=None, max_length=20)
+    # The user's decision on a pending action (a Confirm/Decline button); a reply of exactly "yes"/"no" also works
+    # when the agent allows it.
+    decision: DecisionIn | None = None
+
+    def session(self) -> str:
+        return self.sessionId or sessions.new_session_id()
+
+    def to_decision(self) -> Decision | None:
+        return Decision(self.decision.approve, self.decision.actionId) if self.decision else None
 
 
 def _invoke_body(run_row: Run, result: InvokeResult, principal: str) -> dict[str, Any]:
@@ -370,6 +397,9 @@ def _invoke_body(run_row: Run, result: InvokeResult, principal: str) -> dict[str
         "toolCalls": result.tool_calls,
         "stopReason": result.stop_reason,
         "guardrails": result.guardrails,
+        "instructionsHash": result.instructions_hash,
+        "pendingAction": result.pending_action,
+        "action": result.action,
     }
 
 
@@ -384,10 +414,27 @@ async def invoke_app(
     principal: PrincipalDep,
 ) -> dict[str, Any]:
     stack = get_stack(session, settings.tenant_id, stack_id)
+    session_id = body.session()
     run_row, result = await serving.run(
-        session, stack, registry, deps, question=body.question, revision=body.revision, session_id=body.sessionId, principal=principal
+        session,
+        stack,
+        registry,
+        deps,
+        question=body.question,
+        revision=body.revision,
+        session_id=session_id,
+        principal=principal,
+        session_values=body.sessionValues,
+        decision=body.to_decision(),
     )
-    return _invoke_body(run_row, result, principal)
+    return _invoke_body(run_row, result, principal) | {"sessionId": session_id}
+
+
+@runtime.delete("/apps/{stack_id}/sessions/{session_id}")
+def delete_app_session(stack_id: str, session_id: str, session: SessionDep, settings: SettingsDep) -> dict[str, Any]:
+    """Delete a conversation: its memory, session values and actions (pending or decided)."""
+    stack = get_stack(session, settings.tenant_id, stack_id)
+    return {"sessionId": session_id, "deleted": sessions.delete_session(session, stack, session_id)}
 
 
 def _sse(event: str, data: dict[str, Any]) -> str:
@@ -411,6 +458,7 @@ async def invoke_app_stream(
     stack = get_stack(session, settings.tenant_id, stack_id)
     serving.preflight(session, stack, registry, body.revision)  # 404/409 as plain problems, before the stream opens
     stack_pk = stack.id
+    session_id = body.session()
     db = request.app.state.db
     queue: asyncio.Queue[tuple[str, dict[str, Any] | None]] = asyncio.Queue()
 
@@ -433,12 +481,14 @@ async def invoke_app_stream(
                     deps,
                     question=body.question,
                     revision=body.revision,
-                    session_id=body.sessionId,
+                    session_id=session_id,
                     principal=principal,
                     on_delta=on_delta,
                     on_tool=on_tool,
+                    session_values=body.sessionValues,
+                    decision=body.to_decision(),
                 )
-                await queue.put(("done", _invoke_body(run_row, result, principal)))
+                await queue.put(("done", _invoke_body(run_row, result, principal) | {"sessionId": session_id}))
         except ProblemError as exc:
             await queue.put(("error", {"type": exc.type, "title": exc.title, "status": exc.status, "detail": exc.detail, **exc.extra}))
         except Exception:

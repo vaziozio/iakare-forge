@@ -1,0 +1,163 @@
+"""Session state in the database (BACKLOG M3-15/M3-18, ADR-0017): pending write actions, values given by the channel,
+deletion of a session and the retention purge. Isolated by tenant, stack and session id."""
+
+from __future__ import annotations
+
+import secrets
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import delete, select, update
+from sqlalchemy.orm import Session
+
+from iakare_api.models import PendingActionRow, SessionTurn, SessionValue, Stack, utcnow
+from iakare_runtime.actions import PendingAction
+
+MAX_VALUES = 20
+
+
+def new_session_id() -> str:
+    """Server-generated, not guessable (192 bits): whoever holds it can read the conversation until login (M5)."""
+    return "s_" + secrets.token_urlsafe(24)
+
+
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)  # SQLite returns naive UTC
+
+
+def _action(row: PendingActionRow) -> PendingAction:
+    return PendingAction(
+        row.id,
+        row.session_id,
+        row.toolkit,
+        row.tool,
+        dict(row.arguments),
+        row.arguments_hash,
+        row.schema_hash,
+        _aware(row.created_at),
+        _aware(row.expires_at),
+        row.status,
+    )
+
+
+class DbActions:
+    """ActionStore over `pending_actions`. Every change is committed at once: a claimed action stays claimed even if
+    the rest of the request fails, so a confirmation can never run twice."""
+
+    def __init__(self, session: Session, stack: Stack, revision: int) -> None:
+        self.session = session
+        self.stack = stack
+        self.revision = revision
+
+    def propose(self, action: PendingAction) -> None:
+        self.session.execute(
+            update(PendingActionRow)
+            .where(
+                PendingActionRow.stack_id == self.stack.id,
+                PendingActionRow.session_id == action.session_id,
+                PendingActionRow.status == "pending",
+            )
+            .values(status="superseded", decided_at=utcnow())
+        )
+        self.session.add(
+            PendingActionRow(
+                id=action.id,
+                tenant_id=self.stack.tenant_id,
+                stack_id=self.stack.id,
+                revision=self.revision,
+                session_id=action.session_id,
+                toolkit=action.toolkit,
+                tool=action.tool,
+                arguments=action.arguments,
+                arguments_hash=action.arguments_hash,
+                schema_hash=action.schema_hash,
+                status="pending",
+                created_at=action.created_at.astimezone(UTC),
+                expires_at=action.expires_at.astimezone(UTC),
+            )
+        )
+        self.session.commit()
+
+    def pending(self, session_id: str, now: datetime) -> list[PendingAction]:
+        rows = self.session.scalars(
+            select(PendingActionRow)
+            .where(
+                PendingActionRow.stack_id == self.stack.id,
+                PendingActionRow.session_id == session_id,
+                PendingActionRow.status == "pending",
+                PendingActionRow.expires_at > now.astimezone(UTC),
+            )
+            .order_by(PendingActionRow.created_at)
+        ).all()
+        return [_action(r) for r in rows]
+
+    def claim(self, action_id: str, session_id: str, now: datetime, *, approve: bool) -> PendingAction | str:
+        done = self.session.execute(
+            update(PendingActionRow)
+            .where(
+                PendingActionRow.id == action_id,
+                PendingActionRow.stack_id == self.stack.id,
+                PendingActionRow.session_id == session_id,
+                PendingActionRow.status == "pending",
+                PendingActionRow.expires_at > now.astimezone(UTC),
+            )
+            .values(status="executing" if approve else "rejected", decided_at=utcnow())
+            .execution_options(synchronize_session=False)
+        )
+        self.session.commit()
+        row = self.session.get(PendingActionRow, action_id)
+        if row is not None:
+            self.session.refresh(row)
+        if row is None or row.stack_id != self.stack.id or row.session_id != session_id:
+            return "there is no such action in this conversation"
+        if getattr(done, "rowcount", 0) != 1:
+            return "it expired; ask for it again" if row.status == "pending" else f"it was already handled ({row.status})"
+        return _action(row)
+
+    def finish(self, action_id: str, status: str, reason: str | None) -> None:
+        self.session.execute(
+            update(PendingActionRow)
+            .where(PendingActionRow.id == action_id, PendingActionRow.stack_id == self.stack.id)
+            .values(status=status, reason=(reason or None) and reason[:500])
+        )
+        self.session.commit()
+
+
+def load_values(session: Session, stack: Stack, session_id: str) -> dict[str, str]:
+    rows = session.scalars(select(SessionValue).where(SessionValue.stack_id == stack.id, SessionValue.session_id == session_id))
+    return {r.key: r.value for r in rows}
+
+
+def save_values(session: Session, stack: Stack, session_id: str, values: dict[str, str]) -> dict[str, str]:
+    """Merge new values into the session's (a value given again replaces the old one); at most MAX_VALUES keys."""
+    rows = session.scalars(select(SessionValue).where(SessionValue.stack_id == stack.id, SessionValue.session_id == session_id))
+    current = {r.key: r for r in rows}
+    for key, value in values.items():
+        if key in current:
+            current[key].value, current[key].updated_at = value, utcnow()
+        elif len(current) < MAX_VALUES:
+            current[key] = SessionValue(tenant_id=stack.tenant_id, stack_id=stack.id, session_id=session_id, key=key, value=value)
+            session.add(current[key])
+    session.flush()
+    return {k: r.value for k, r in current.items()}
+
+
+def delete_session(session: Session, stack: Stack, session_id: str) -> dict[str, int]:
+    counts = {}
+    for name, model in (("turns", SessionTurn), ("values", SessionValue), ("actions", PendingActionRow)):
+        result = session.execute(delete(model).where(model.stack_id == stack.id, model.session_id == session_id))
+        counts[name] = int(getattr(result, "rowcount", 0) or 0)
+    session.commit()
+    return counts
+
+
+def purge(session: Session, *, retention: timedelta, now: datetime | None = None) -> dict[str, int]:
+    """Delete conversation turns, session values and decided or expired actions older than the retention period
+    (the memory TTL only filters what is read; this removes the rows)."""
+    cutoff = (now or utcnow()) - retention
+    counts = {
+        "turns": session.execute(delete(SessionTurn).where(SessionTurn.created_at < cutoff)),
+        "values": session.execute(delete(SessionValue).where(SessionValue.updated_at < cutoff)),
+        "actions": session.execute(delete(PendingActionRow).where(PendingActionRow.created_at < cutoff)),
+    }
+    session.commit()
+    return {k: int(getattr(v, "rowcount", 0) or 0) for k, v in counts.items()}

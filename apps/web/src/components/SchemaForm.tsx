@@ -111,6 +111,12 @@ function Field({
         ))}
       </div>
     );
+  } else if (
+    t.includes("object") &&
+    typeof schema.additionalProperties === "object" &&
+    types(schema.additionalProperties).includes("string")
+  ) {
+    control = <MapField id={id} value={value} onChange={onChange} />;
   } else if (t.includes("array")) {
     const current = Array.isArray(value) ? (value as unknown[]).join(", ") : "";
     control = (
@@ -129,13 +135,17 @@ function Field({
       />
     );
   } else if (t.includes("string") || !t.length) {
+    // Long free text (for example agent instructions) gets a multi-line box.
+    const Box = (schema.maxLength ?? 0) > 500 ? "textarea" : "input";
     control = (
-      <input
+      <Box
         id={id}
         value={typeof value === "string" ? value : ""}
         placeholder={fallback ? `default: ${fallback}` : nullable ? "unset" : ""}
         autoComplete="off"
-        onChange={(e) => {
+        rows={Box === "textarea" ? 6 : undefined}
+        maxLength={schema.maxLength}
+        onChange={(e: { target: { value: string } }) => {
           const v = e.target.value;
           if (looksLikeSecret(name, v)) {
             // Never keep a secret value in the document: secrets are configured as secret:// references.
@@ -172,4 +182,47 @@ function Field({
       ))}
     </div>
   );
+}
+
+/** A map of strings edited as `key=value` lines; applied when the box loses focus (half-typed lines are kept). */
+function MapField({ id, value, onChange }: { id: string; value: unknown; onChange: (v: unknown) => void }) {
+  const toText = (v: unknown) =>
+    v && typeof v === "object"
+      ? Object.entries(v as Record<string, unknown>)
+          .map(([k, x]) => `${k}=${String(x)}`)
+          .join("\n")
+      : "";
+  const [text, setText] = useState(() => toText(value));
+  // Reset the text when the value changes from outside (undo, YAML import), without an effect.
+  const [seen, setSeen] = useState(value);
+  if (seen !== value) {
+    setSeen(value);
+    setText(toText(value));
+  }
+  const apply = () => {
+    onChange(parsePairs(text));
+  };
+  return (
+    <textarea
+      id={id}
+      rows={3}
+      value={text}
+      placeholder="key=value, one per line"
+      spellCheck={false}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={apply}
+    />
+  );
+}
+
+/** `key=value` lines to a map (lines without a key or a value are ignored); undefined when empty. */
+export function parsePairs(text: string): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  for (const line of text.split("\n")) {
+    const at = line.indexOf("=");
+    const key = at > 0 ? line.slice(0, at).trim() : "";
+    const val = at > 0 ? line.slice(at + 1).trim() : "";
+    if (key && val) out[key] = val;
+  }
+  return Object.keys(out).length ? out : undefined;
 }

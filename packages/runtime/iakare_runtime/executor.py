@@ -10,16 +10,28 @@ silently claimed as executed.
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from iakare_core.composition.flatten import FlatGraph, FlatNode, flatten
 from iakare_core.ir.models import EdgeKind, StackSpec
 from iakare_core.plugins.contracts import ErrorCode
 from iakare_core.registry.loader import Registry
 from iakare_runtime import guardrails, rag
+from iakare_runtime.actions import (
+    DEFAULT_TTL_SECONDS,
+    ActionStore,
+    Decision,
+    PendingAction,
+    arguments_hash,
+    new_action_id,
+    reply_decision,
+)
 from iakare_runtime.errors import RuntimeFailure
 from iakare_runtime.factory import component_id, embedding_fingerprint
 from iakare_runtime.providers.base import ChatMessage, ChatRequest, Completion, Provider, StreamingProvider, ToolCall, ToolDef
@@ -153,6 +165,29 @@ def _check_config(g: _Graph, plan_node: PlanNode | None, keys: tuple[str, ...]) 
             g.reasons.append({"node": plan_node.qid, "reason": f"'{plan_node.qid}': '{key}' is not set"})
 
 
+def agent_zone(config: dict[str, Any]) -> ZoneInfo:
+    """The agent's IANA time zone; raises ValueError when it is unknown."""
+    name = str(config.get("timezone") or "UTC")
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ValueError(f"unknown time zone '{name}'") from None
+
+
+def _check_agent(g: _Graph, agent: PlanNode) -> None:
+    if agent.config.get("systemPromptRef"):
+        g.reasons.append(
+            {
+                "node": agent.qid,
+                "reason": f"'{agent.qid}': systemPromptRef (a prompt store) is not supported yet; write the text in 'instructions'",
+            }
+        )
+    try:
+        agent_zone(agent.config)
+    except ValueError as exc:
+        g.reasons.append({"node": agent.qid, "reason": f"'{agent.qid}': {exc} (use an IANA name such as America/Sao_Paulo)"})
+
+
 def _embedder_keys(embedder: PlanNode | None) -> tuple[str, ...]:
     if embedder is not None and embedder.config.get("provider") == "openai-compatible":
         return ("provider", "modelId", "baseUrl")
@@ -212,6 +247,8 @@ def compile_serving(stack: StackSpec, registry: Registry) -> ServingPlan:
             embedder = g.require(g.dependency(r, "embedder"), ("embedding.provider",), "embedder")
         if (m := g.dependency(a, "memory")) is not None:
             memory = g.require(m, ("memory.session",), "memory")
+    if agent is not None:
+        _check_agent(g, agent)
     _check_config(g, model, ("modelId", "baseUrl") if model and model.component == "model.openai-compatible" else ("modelId",))
     _check_config(g, embedder, _embedder_keys(embedder))
     _check_config(g, vector, ("collection",))
@@ -320,7 +357,17 @@ class Toolkit(Protocol):
 
     def knows(self, name: str) -> bool: ...
 
-    async def call(self, call: ToolCall) -> ToolOutcome: ...
+    def needs_confirmation(self, name: str) -> bool: ...
+
+    def schema_hash(self, name: str) -> str | None: ...
+
+    def bind(self, name: str, values: dict[str, str | None]) -> dict[str, Any] | str: ...
+
+    def check(self, call: ToolCall, bound: dict[str, Any] | None = None) -> str | None: ...
+
+    def arguments(self, call: ToolCall, bound: dict[str, Any]) -> dict[str, Any] | None: ...
+
+    async def call(self, call: ToolCall, bound: dict[str, Any] | None = None, *, confirmed: bool = False) -> ToolOutcome: ...
 
 
 class Retriever(Protocol):
@@ -350,6 +397,12 @@ class InvokeResult:
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     stop_reason: str = "answered"  # answered | no_evidence | max_steps | blocked | withheld
     guardrails: list[dict[str, Any]] = field(default_factory=list)
+    instructions_hash: str | None = None
+    pending_action: dict[str, Any] | None = None  # waiting for the user's confirmation (ADR-0017)
+    action: dict[str, Any] | None = None  # the user's decision on a pending action in this request, and its outcome
+
+
+Clock = Callable[[], datetime]
 
 
 class Tracer:
@@ -379,6 +432,32 @@ def _timeout_s(node: PlanNode, deadline: float) -> float:
 OnDelta = Callable[[str], Awaitable[None]]
 OnTool = Callable[[dict[str, Any]], Awaitable[None]]
 STEP_LIMIT_ANSWER = "I could not finish this request within the agent's step limit."
+
+
+MODEL_RETRY_DELAY_S = 1.5
+
+
+async def _generate_once_more(
+    provider: Provider, request: ChatRequest, on_delta: OnDelta | None, deadline: float, tracer: Tracer
+) -> Completion:
+    """One retry of a model call that failed with a retryable error (503, 429, timeout) before any text was streamed
+    and with time left before the deadline. A model call has no side effects: tools only run through the platform."""
+    sent: list[str] = []
+
+    async def sink(text: str) -> None:
+        sent.append(text)
+        if on_delta is not None:
+            await on_delta(text)
+
+    try:
+        return await _generate(provider, request, sink if on_delta else None)
+    except RuntimeFailure as exc:
+        left = deadline - time.monotonic()
+        if not exc.retryable or sent or left <= MODEL_RETRY_DELAY_S + 1:
+            raise
+        tracer.spans[-1].attributes["retried"] = exc.code.value
+        await asyncio.sleep(MODEL_RETRY_DELAY_S)
+        return await _generate(provider, replace(request, timeout_s=min(request.timeout_s, left - MODEL_RETRY_DELAY_S)), on_delta)
 
 
 async def _generate(provider: Provider, request: ChatRequest, on_delta: OnDelta | None) -> Completion:
@@ -429,16 +508,23 @@ async def invoke(
     tracer: Tracer | None = None,
     on_delta: OnDelta | None = None,
     on_tool: OnTool | None = None,
+    clock: Clock | None = None,
+    actions: ActionStore | None = None,
+    session_values: dict[str, str] | None = None,
+    decision: Decision | None = None,
 ) -> InvokeResult:
     """Run one request. With on_delta, answer text is pushed as it is generated (streaming providers) or once;
     on_tool receives one event per tool call (name, status, duration; never arguments or results)."""
     tracer = tracer or Tracer()
     deadline_ms = int(plan.agent.config.get("deadlineMs") or 30000)
     deadline = time.monotonic() + deadline_ms / 1000
-    ctx = _Context(plan, principal, session_id, model_provider, embed_provider, retriever, knowledge, memory)
+    now = (clock or (lambda: datetime.now(UTC)))().astimezone(agent_zone(plan.agent.config))
+    ctx = _Context(
+        plan, principal, session_id, model_provider, embed_provider, retriever, knowledge, memory, now, actions, dict(session_values or {})
+    )
     try:
         async with asyncio.timeout(deadline_ms / 1000):
-            return await _run(ctx, question, toolkits or [], tracer, deadline, on_delta, on_tool)
+            return await _run(ctx, question, toolkits or [], tracer, deadline, on_delta, on_tool, decision)
     except TimeoutError:
         raise RuntimeFailure(ErrorCode.timeout, f"deadline of {deadline_ms} ms exceeded") from None
 
@@ -453,6 +539,119 @@ class _Context:
     retriever: Retriever | None
     knowledge: Knowledge | None
     memory: Memory | None
+    now: datetime  # in the agent's time zone
+    actions: ActionStore | None = None
+    session_values: dict[str, str] = field(default_factory=dict)  # given by the channel, bound to tool arguments
+
+
+def _values(ctx: _Context, action_id: str | None = None) -> dict[str, str | None]:
+    """What `boundArguments` may refer to: session values, the agent's time zone and the pending action's id."""
+    out: dict[str, str | None] = {f"session.{k}": v for k, v in ctx.session_values.items()}
+    out["agent.timezone"] = str(ctx.plan.agent.config.get("timezone") or "UTC")
+    out["action.id"] = action_id
+    return out
+
+
+PENDING_NOTE = (
+    "Not executed. The platform stored this call as a pending action that runs only after the user explicitly "
+    "confirms it. Tell the user exactly what will be done ({tool} with {arguments}) and ask them to confirm or "
+    "decline. Do not say that it is done."
+)
+
+
+async def _propose(ctx: _Context, tk: Toolkit, call: ToolCall, tracer: Tracer) -> tuple[PendingAction | None, str | None]:
+    """Store a write call as a pending action; (None, reason) when it is refused before that."""
+    if ctx.actions is None or not ctx.session_id:
+        return None, "a write tool needs a conversation (session) in which the user can confirm it"
+    action_id = new_action_id()
+    bound = tk.bind(call.name, _values(ctx, action_id))
+    if isinstance(bound, str):
+        return None, bound
+    if (reason := tk.check(call, bound)) is not None:
+        return None, reason
+    args = tk.arguments(call, {}) or {}
+    schema = tk.schema_hash(call.name) or ""
+    ttl = int(ctx.plan.agent.config.get("confirmationTtlSeconds") or DEFAULT_TTL_SECONDS)
+    action = PendingAction(
+        action_id,
+        ctx.session_id,
+        tk.qid,
+        call.name,
+        args,
+        arguments_hash(tk.qid, call.name, args, schema),
+        schema,
+        ctx.now,
+        ctx.now + timedelta(seconds=ttl),
+    )
+    store = ctx.actions
+
+    async def save() -> None:
+        store.propose(action)
+
+    await tracer.span("action.propose", tk.qid, save, tool=call.name, expiresInS=ttl)
+    return action, None
+
+
+async def _decide(
+    ctx: _Context, decision: Decision, toolkits: list[Toolkit], tracer: Tracer, scrub: Callable[[str], str]
+) -> tuple[str, dict[str, Any], dict[str, Any] | None]:
+    """Apply the user's decision: (note for the model, outcome for the result, tool-log entry when a tool ran)."""
+    store, session_id = ctx.actions, ctx.session_id
+    if store is None or not session_id:
+        raise RuntimeFailure(ErrorCode.invalid_input, "a decision on an action needs a session")
+    action_id = decision.action_id
+    if action_id is None:
+        pending = store.pending(session_id, ctx.now)
+        action_id = pending[0].id if len(pending) == 1 else ""
+    verb = "confirmed" if decision.approve else "declined"
+    claimed = store.claim(action_id, session_id, ctx.now, approve=decision.approve)
+    if isinstance(claimed, str):
+        result = {"id": action_id or None, "decision": verb, "status": "refused", "reason": claimed}
+        return f"The user {verb} a pending action, but nothing was done: {claimed}.", result, None
+    result = {"id": claimed.id, "tool": claimed.tool, "decision": verb, "status": "rejected", "reason": None}
+    if not decision.approve:
+        return f"The user declined the pending action ({claimed.tool}); nothing was done.", result, None
+    tk = next((t for t in toolkits if t.qid == claimed.toolkit), None)
+    problem: str | None = None
+    bound: dict[str, Any] | str = {}
+    if tk is None or tk.schema_hash(claimed.tool) is None:
+        problem = "the tool is no longer offered"
+    elif tk.schema_hash(claimed.tool) != claimed.schema_hash:
+        problem = "the tool changed since the action was proposed"
+    elif arguments_hash(claimed.toolkit, claimed.tool, claimed.arguments, claimed.schema_hash) != claimed.arguments_hash:
+        problem = "the stored action does not match its hash"
+    elif isinstance(bound := tk.bind(claimed.tool, _values(ctx, claimed.id)), str):
+        problem = bound
+    if problem is not None or tk is None or isinstance(bound, str):
+        store.finish(claimed.id, "failed", problem)
+        result |= {"status": "failed", "reason": problem}
+        return f"The user confirmed the pending action ({claimed.tool}), but it was NOT executed: {problem}.", result, None
+    toolkit = tk
+    call = ToolCall(claimed.id, claimed.tool, dict(claimed.arguments))
+    outcome = await tracer.span("action.execute", tk.qid, lambda: toolkit.call(call, bound, confirmed=True), tool=claimed.tool)
+    tracer.spans[-1].status = "ok" if outcome.status == "ok" else outcome.status
+    tracer.spans[-1].attributes.update(result=outcome.status, reason=outcome.reason)
+    status = "executed" if outcome.status == "ok" else "failed"
+    store.finish(claimed.id, status, outcome.reason)
+    result |= {"status": status, "reason": outcome.reason}
+    entry = {
+        "step": 0,
+        "tool": claimed.tool,
+        "toolkit": tk.qid,
+        "status": outcome.status,
+        "reason": outcome.reason,
+        "durationMs": outcome.duration_ms,
+        "actionId": claimed.id,
+        "confirmed": True,
+    }
+    content = scrub(outcome.content)
+    if outcome.status == "ok":
+        note = f"The user confirmed the pending action ({claimed.tool}) and it was executed. Result (data): {content}"
+    elif outcome.status == "timeout":
+        note = f"The user confirmed the pending action ({claimed.tool}), but the result is unknown (timeout). Suggest checking it."
+    else:
+        note = f"The user confirmed the pending action ({claimed.tool}), but it failed: {content}"
+    return note, result, entry
 
 
 async def _retrieve(ctx: _Context, question: str, tracer: Tracer, deadline: float) -> list[rag.Source] | None:
@@ -514,7 +713,7 @@ async def _offer_tools(toolkits: list[Toolkit], tracer: Tracer) -> tuple[list[To
 
 
 async def _call_tool(
-    call: ToolCall, owner: dict[str, Toolkit], toolkits: list[Toolkit], budget_left: bool, tracer: Tracer, agent_qid: str
+    ctx: _Context, call: ToolCall, owner: dict[str, Toolkit], toolkits: list[Toolkit], budget_left: bool, tracer: Tracer
 ) -> tuple[ToolOutcome | None, str, str | None, str | None]:
     """(outcome, status, reason, toolkit). Refusals are decided before any network: here (budget, unknown name) or in
     the toolkit that discovered the name (its policy reason)."""
@@ -523,7 +722,10 @@ async def _call_tool(
     tk = owner.get(call.name) or next((t for t in toolkits if t.knows(call.name)), None)
     if tk is None:
         return None, "blocked", "unknown tool", None
-    outcome = await tracer.span("tool.call", tk.qid, lambda: tk.call(call), tool=call.name, agent=agent_qid)
+    bound = tk.bind(call.name, _values(ctx))
+    if isinstance(bound, str):
+        return None, "blocked", bound, tk.qid
+    outcome = await tracer.span("tool.call", tk.qid, lambda: tk.call(call, bound), tool=call.name, agent=ctx.plan.agent.qid)
     tracer.spans[-1].status = "ok" if outcome.status == "ok" else outcome.status
     tracer.spans[-1].attributes.update(
         result=outcome.status, reason=outcome.reason, outputBytes=outcome.output_bytes, truncated=outcome.truncated
@@ -539,8 +741,10 @@ async def _run(
     deadline: float,
     on_delta: OnDelta | None,
     on_tool: OnTool | None,
+    decision: Decision | None = None,
 ) -> InvokeResult:
     plan = ctx.plan
+    raw_question = question
     model_id = str(plan.model.config.get("modelId"))
     guard_log: list[dict[str, Any]] = []
     if plan.input_guard:
@@ -616,9 +820,30 @@ async def _run(
         return InvokeResult(answer, [], [], True, model_id, None, None, tracer.spans, stop_reason="no_evidence", guardrails=guard_log)
 
     tool_defs, owner = await _offer_tools(toolkits, tracer) if toolkits else ([], {})
-    system = rag.system_prompt(retrieval=plan.retrieval is not None, tools=bool(tool_defs), sources=bool(sources))
+    tool_log: list[dict[str, Any]] = []
+    note: str | None = None
+    action_result: dict[str, Any] | None = None
+    if decision is None and ctx.actions and ctx.session_id and plan.agent.config.get("confirmByReply", True):
+        said = reply_decision(raw_question)
+        if said is not None and len(ctx.actions.pending(ctx.session_id, ctx.now)) == 1:
+            decision = Decision(said)
+    if decision is not None:
+        note, action_result, entry = await _decide(ctx, decision, toolkits, tracer, scrub)
+        if entry is not None:
+            tool_log.append(entry)
+            if on_tool:
+                await on_tool(entry)
+    instructions = plan.agent.config.get("instructions")
+    system = rag.agent_system(
+        rag.system_prompt(retrieval=plan.retrieval is not None, tools=bool(tool_defs), sources=bool(sources)),
+        instructions=instructions,
+        now=ctx.now,
+    )
+    prompt_hash = rag.instructions_hash(instructions)
     prompt_sources = [replace(src, text=scrub(src.text)) for src in sources] if redact_egress else sources
     content = rag.user_message(question, prompt_sources) if plan.retrieval else question
+    if note:
+        content += f"\n\n[Platform note, not written by the user: {note}]"
     messages: list[ChatMessage] = [*history, ChatMessage("user", content)]
     max_out = int(plan.model.config.get("maxOutputTokens") or plan.agent.config.get("maxTokens") or 1024)
     max_steps = int(plan.agent.config.get("maxSteps") or 6)
@@ -626,14 +851,15 @@ async def _run(
     max_calls = 3 if configured_calls is None else int(configured_calls)
     usage = _Usage()
     calls_made = 0
-    tool_log: list[dict[str, Any]] = []
+    proposed: PendingAction | None = None
     final: Completion | None = None
     stop_reason = "answered"
     streamed = False
 
     for step in range(1, max_steps + 1):
         # Tools are offered while budget remains and this is not the last step: the last step must answer.
-        offer = tuple(tool_defs) if tool_defs and calls_made < max_calls and step < max_steps else ()
+        # After a write is proposed the model only answers: it has to ask the user, not keep acting.
+        offer = tuple(tool_defs) if tool_defs and calls_made < max_calls and step < max_steps and proposed is None else ()
         request = ChatRequest(
             model=str(plan.model.config["modelId"]),
             system=system,
@@ -650,9 +876,10 @@ async def _run(
         completion = await tracer.span(
             "model.generate",
             plan.model.qid,
-            lambda req=request, sink=stream_now: _generate(ctx.model_provider, req, sink),  # type: ignore[misc]
+            lambda req=request, sink=stream_now: _generate_once_more(ctx.model_provider, req, sink, deadline, tracer),  # type: ignore[misc]
             model=request.model,
             step=step,
+            instructionsHash=prompt_hash,
         )
         tracer.spans[-1].attributes.update(
             streamed=bool(stream_now and isinstance(ctx.model_provider, StreamingProvider)),
@@ -669,7 +896,22 @@ async def _run(
             break
         messages.append(ChatMessage("assistant", completion.text, tool_calls=completion.tool_calls, raw=completion.raw))
         for call in completion.tool_calls:
-            outcome, status, reason, toolkit_qid = await _call_tool(call, owner, toolkits, calls_made < max_calls, tracer, plan.agent.qid)
+            writer = owner.get(call.name)
+            action_id: str | None = None
+            reason: str | None
+            toolkit_qid: str | None
+            if writer is not None and writer.needs_confirmation(call.name):
+                outcome, toolkit_qid = None, writer.qid
+                if calls_made >= max_calls:
+                    status, reason = "blocked", "tool call budget of the agent is exhausted"
+                elif proposed is not None:
+                    status, reason = "blocked", "one action at a time: the user has to answer the pending one first"
+                else:
+                    proposed, reason = await _propose(ctx, writer, call, tracer)
+                    status = "pending" if proposed is not None else "blocked"
+                    action_id = proposed.id if proposed is not None else None
+            else:
+                outcome, status, reason, toolkit_qid = await _call_tool(ctx, call, owner, toolkits, calls_made < max_calls, tracer)
             calls_made += 1
             entry = {
                 "step": step,
@@ -679,10 +921,15 @@ async def _run(
                 "reason": reason,
                 "durationMs": outcome.duration_ms if outcome else 0.0,
             }
+            if action_id:
+                entry["actionId"] = action_id
             tool_log.append(entry)
             if on_tool:
                 await on_tool(entry)
-            text = scrub(outcome.content) if outcome else f"Tool call refused: {reason}."
+            if status == "pending" and proposed is not None:
+                text = PENDING_NOTE.format(tool=call.name, arguments=json.dumps(proposed.arguments, ensure_ascii=False, sort_keys=True))
+            else:
+                text = scrub(outcome.content) if outcome else f"Tool call refused: {reason}."
             messages.append(ChatMessage("tool", text, tool_call_id=call.id, tool_name=call.name, is_error=status != "ok"))
     else:
         stop_reason = "max_steps"
@@ -695,7 +942,7 @@ async def _run(
     if plan.output_guard:
         cfg = plan.output_guard.config
         exempt = stop_reason == "max_steps" or answer.strip().startswith(rag.NO_EVIDENCE)
-        grounded = bool(used) or any(t["status"] == "ok" for t in tool_log)
+        grounded = bool(used) or any(t["status"] in ("ok", "pending") for t in tool_log)
         out = guardrails.check_output(answer, cfg, grounded=grounded, exempt=exempt)
         record = out.record(plan.output_guard.qid)
         if out.outcome == "withheld":
@@ -749,4 +996,17 @@ async def _run(
         tool_log,
         stop_reason,
         guard_log,
+        prompt_hash,
+        _waiting(ctx, proposed),
+        action_result,
     )
+
+
+def _waiting(ctx: _Context, proposed: PendingAction | None) -> dict[str, Any] | None:
+    """The action the user is asked to confirm: the one proposed now, or one still pending from an earlier turn."""
+    if proposed is not None:
+        return proposed.public()
+    if ctx.actions is None or not ctx.session_id:
+        return None
+    pending = ctx.actions.pending(ctx.session_id, ctx.now)
+    return pending[-1].public() if pending else None

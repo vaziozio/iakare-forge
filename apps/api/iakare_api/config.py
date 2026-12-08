@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     max_upload_bytes: int = 20_000_000
     worker_enabled: bool = True
     worker_poll_seconds: float = 1.0
+    # Conversations (memory turns, session values, pending and decided actions) are deleted after this many hours.
+    session_retention_hours: int = 168
     job_lease_seconds: int = 600
     # Local mode (optional): an OpenAI-compatible model server on this machine, e.g. Ollama. No key, no egress.
     local_model_url: str | None = None  # e.g. http://127.0.0.1:11434/v1
@@ -32,6 +34,9 @@ class Settings(BaseSettings):
     local_embed_max_tokens: int | None = 256  # all-minilm:22m context per `ollama show` (Ollama 0.40.21)
     # Demo MCP server (optional, apps/mcp-demo): fictional order data. Prefills support-agent designs from the wizard.
     demo_mcp_url: str | None = None  # e.g. http://127.0.0.1:8090/mcp
+    # Extra ports the operator allows for model and MCP endpoints, comma-separated (default: 80, 443, 8000, 8080, 11434).
+    # Every resolved address is still checked by the SSRF guard.
+    extra_endpoint_ports: str = ""
     # Wizard planner (ADR-0016): samples voted per item; in-memory cache, single-flight and limits per installation.
     planner_samples: int = 3  # hosted planners; the local model server uses 1 (slow on a laptop)
     planner_cache_ttl_seconds: int = 86_400

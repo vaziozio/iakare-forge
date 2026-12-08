@@ -160,10 +160,12 @@ function NodeInspector({ node, manifest }: { node: IRNode; manifest?: ComponentM
       <ModelPicker node={node} onPick={(id) => update((n) => (n.config.modelId = id))} />
       <ToolPicker
         node={node}
-        onChange={(allowedTools, toolSchemaHashes) =>
+        onChange={(allowedTools, toolSchemaHashes, confirmTools) =>
           update((n) => {
             n.config.allowedTools = allowedTools;
             n.config.toolSchemaHashes = toolSchemaHashes;
+            if (confirmTools.length) n.config.confirmTools = confirmTools;
+            else delete n.config.confirmTools;
           })
         }
       />

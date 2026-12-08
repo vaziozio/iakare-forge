@@ -1,5 +1,6 @@
 // Discover the tools an MCP server reports and choose which ones the agent may call.
-// Only tools the server declares read-only can be allowed: writes need human approval, which is not supported yet.
+// Read tools (declared read-only by the server) run when allowed. A write tool (or one with no declared effect) can only
+// be allowed "with confirmation": the agent proposes it and it runs after the user confirms the exact call (ADR-0017).
 // Allowing a tool also pins its schema hash, so a changed schema blocks it until it is reviewed again.
 import { useState } from "react";
 import { api, type DiscoveredTool } from "../api/client";
@@ -7,11 +8,13 @@ import type { IRNode } from "../ir/types";
 
 const EFFECT_TEXT: Record<DiscoveredTool["effect"], string> = {
   read: "read-only (declared by the server)",
-  write: "writes or is destructive: blocked",
-  unknown: "effect not declared: treated as a write, blocked",
+  write: "writes or is destructive: only with the user's confirmation",
+  unknown: "effect not declared: treated as a write, only with confirmation",
 };
 
-export function ToolPicker({ node, onChange }: { node: IRNode; onChange: (allowed: string[], hashes: Record<string, string>) => void }) {
+type OnChange = (allowed: string[], hashes: Record<string, string>, confirm: string[]) => void;
+
+export function ToolPicker({ node, onChange }: { node: IRNode; onChange: OnChange }) {
   const [tools, setTools] = useState<DiscoveredTool[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -20,6 +23,7 @@ export function ToolPicker({ node, onChange }: { node: IRNode; onChange: (allowe
   const baseUrl = (node.config.baseUrl as string | undefined) ?? "";
   const allowed = new Set((node.config.allowedTools as string[] | undefined) ?? []);
   const hashes = { ...((node.config.toolSchemaHashes as Record<string, string> | undefined) ?? {}) };
+  const confirm = new Set((node.config.confirmTools as string[] | undefined) ?? []);
 
   const load = async () => {
     if (!baseUrl) return setError("Set baseUrl first.");
@@ -36,14 +40,17 @@ export function ToolPicker({ node, onChange }: { node: IRNode; onChange: (allowe
 
   const toggle = (t: DiscoveredTool, on: boolean) => {
     const next = new Set(allowed);
+    const nextConfirm = new Set(confirm);
     if (on) {
       next.add(t.name);
       hashes[t.name] = t.schemaHash;
+      if (t.effect !== "read") nextConfirm.add(t.name);
     } else {
       next.delete(t.name);
+      nextConfirm.delete(t.name);
       delete hashes[t.name];
     }
-    onChange([...next].sort(), hashes);
+    onChange([...next].sort(), hashes, [...nextConfirm].sort());
   };
 
   return (
@@ -55,23 +62,21 @@ export function ToolPicker({ node, onChange }: { node: IRNode; onChange: (allowe
       {tools && (
         <>
           <p className="muted small">
-            {tools.length} tool{tools.length === 1 ? "" : "s"} reported by the server. A tool runs only if you allow it here <em>and</em>{" "}
-            the server declares it read-only.
+            {tools.length} tool{tools.length === 1 ? "" : "s"} reported by the server. A read-only tool runs when you allow it. A write tool
+            can only be allowed <em>with confirmation</em>: the agent proposes the call and it runs only after the user confirms it.
           </p>
           <ul className="tool-list">
             {tools.map((t) => {
               const changed = allowed.has(t.name) && hashes[t.name] !== undefined && hashes[t.name] !== t.schemaHash;
+              const write = t.effect !== "read";
+              const on = allowed.has(t.name) && !changed && (!write || confirm.has(t.name));
               return (
                 <li key={t.name} className={`tool ${t.effect}`}>
                   <label>
-                    <input
-                      type="checkbox"
-                      disabled={t.effect !== "read"}
-                      checked={allowed.has(t.name) && t.effect === "read" && !changed}
-                      onChange={(e) => toggle(t, e.target.checked)}
-                    />
+                    <input type="checkbox" checked={on} onChange={(e) => toggle(t, e.target.checked)} />
                     <code>{t.name}</code>
                     <span className={`effect ${t.effect}`}>{EFFECT_TEXT[t.effect]}</span>
+                    {write && on && <span className="badge">allowed with confirmation</span>}
                   </label>
                   {t.description && <p className="muted small">{t.description}</p>}
                   {changed && <p className="warn small">The schema changed since it was allowed: review it and allow it again.</p>}

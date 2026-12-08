@@ -133,7 +133,7 @@ def test_rag_answer_with_citations_and_acl(registry):
         assert not res.no_evidence and res.citations[0]["documentId"] == "refunds"
         assert res.citations[0]["filename"] == "refunds.pdf" and res.citations[0]["page"] == 1
         sent = provider.requests[-1]
-        assert sent.system == rag.SYSTEM_PROMPT and "Salary" not in sent.messages[-1].content  # ACL: alice never sees it
+        assert sent.system.startswith(rag.SYSTEM_PROMPT) and "Salary" not in sent.messages[-1].content  # ACL: alice never sees it
         assert [s.name for s in res.spans] == ["embed.query", "retrieve", "model.generate"]
 
         bob = FakeProvider()
@@ -197,7 +197,7 @@ def test_chat_path_and_deadline(registry):
     plan = compile_serving(runnable_stack("chat"), registry)
     provider = FakeProvider()
     res = asyncio.run(_go(plan, "hello", "alice", provider, None, None))
-    assert res.answer == "fake reply" and provider.requests[-1].system == rag.CHAT_SYSTEM_PROMPT and not res.citations
+    assert res.answer == "fake reply" and provider.requests[-1].system.startswith(rag.CHAT_SYSTEM_PROMPT) and not res.citations
 
     fast = dataclasses.replace(plan, agent=dataclasses.replace(plan.agent, config={**plan.agent.config, "deadlineMs": 100}))
     with pytest.raises(RuntimeFailure) as exc:

@@ -49,6 +49,11 @@
         "type": "boolean",
         "default": false,
         "description": "Redact personal data patterns in the answer and in returned citation text."
+      },
+      "allowClarifyingQuestions": {
+        "type": "boolean",
+        "default": false,
+        "description": "With requireCitations: let a short question with no number, amount, date, time or link through without a citation (for example 'Which service would you like?'). Factual claims still need a citation or a tool result."
       }
     }
   },

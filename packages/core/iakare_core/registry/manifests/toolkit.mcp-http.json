@@ -63,7 +63,8 @@
         "enum": [
           "deny_write"
         ],
-        "default": "deny_write"
+        "default": "deny_write",
+        "description": "Writes are denied unless listed in confirmTools."
       },
       "timeoutMs": {
         "type": "integer",
@@ -89,6 +90,27 @@
           "maxLength": 80
         },
         "description": "Schema hash approved per tool (set by Discover). A changed schema blocks the tool until it is allowed again."
+      },
+      "confirmTools": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "uniqueItems": true,
+        "description": "Write tools (also in allowedTools) the agent may propose. They never run when the model asks: only after the user confirms the exact call (ADR-0017)."
+      },
+      "boundArguments": {
+        "type": "object",
+        "maxProperties": 20,
+        "propertyNames": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "additionalProperties": {
+          "type": "string",
+          "pattern": "^(session\\.[A-Za-z0-9_]{1,40}|action\\.id|agent\\.timezone)$"
+        },
+        "description": "Arguments the platform fills instead of the model: session.<key> (a value the channel gives for the conversation, e.g. the customer's phone), action.id (the confirmed action's id, as an idempotency key) or agent.timezone. Hidden from the model."
       }
     }
   },

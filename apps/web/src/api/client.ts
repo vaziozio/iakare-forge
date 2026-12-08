@@ -281,6 +281,38 @@ export interface InvokeResult {
   toolCalls: ToolCallRecord[];
   stopReason: "answered" | "no_evidence" | "max_steps" | "blocked" | "withheld";
   guardrails: GuardrailRecord[];
+  /** The conversation this run belongs to (created by the server when none was sent). */
+  sessionId: string;
+  /** sha256 of the agent's instructions, when it has some. */
+  instructionsHash: string | null;
+  /** A write the agent proposed, waiting for the user's confirmation (ADR-0017). */
+  pendingAction: PendingAction | null;
+  /** The user's decision on a pending action in this run, and what happened. */
+  action: ActionOutcome | null;
+}
+
+export interface PendingAction {
+  id: string;
+  toolkit: string;
+  tool: string;
+  /** The model's arguments only; values the platform binds (e.g. a phone number) are not shown. */
+  arguments: Record<string, unknown>;
+  expiresAt: string;
+}
+
+export interface ActionOutcome {
+  id: string | null;
+  tool?: string;
+  decision: "confirmed" | "declined";
+  status: "executed" | "failed" | "rejected" | "refused";
+  reason: string | null;
+}
+
+export interface InvokeOptions {
+  sessionId?: string;
+  /** Values the channel knows for the conversation (bound to tool arguments, never sent to the model). */
+  sessionValues?: Record<string, string>;
+  decision?: { actionId: string; approve: boolean };
 }
 
 /** What a guardrail decided. Signal names and redaction counts only: the checked text is never returned twice. */
@@ -298,9 +330,12 @@ export interface ToolCallRecord {
   step: number;
   tool: string;
   toolkit: string | null;
-  status: "ok" | "blocked" | "error" | "timeout";
+  status: "ok" | "blocked" | "error" | "timeout" | "pending";
   reason: string | null;
   durationMs: number;
+  actionId?: string;
+  /** Run because the user confirmed it. */
+  confirmed?: boolean;
 }
 
 export interface DiscoveredTool {
@@ -450,13 +485,18 @@ export const api = {
     }),
   reindex: (stackId: string) =>
     request<{ jobId: string; status: string }>(`/api/v1/stacks/${encodeURIComponent(stackId)}/knowledge/reindex`, { method: "POST" }),
-  invoke: (stackId: string, question: string, principal: string, sessionId?: string) =>
+  invoke: (stackId: string, question: string, principal: string, options: InvokeOptions = {}) =>
     request<InvokeResult>(`/runtime/v1/apps/${encodeURIComponent(stackId)}/invoke`, {
       method: "POST",
-      body: json({ question, sessionId }),
+      body: json({ question, ...options }),
       headers: { "X-Iakare-Principal": principal },
     }),
   invokeStream,
+  deleteSession: (stackId: string, sessionId: string) =>
+    request<{ sessionId: string; deleted: Record<string, number> }>(
+      `/runtime/v1/apps/${encodeURIComponent(stackId)}/sessions/${encodeURIComponent(sessionId)}`,
+      { method: "DELETE" },
+    ),
 };
 
 /** Parse one server-sent event block ("event: x" and "data: {...}" lines). */
@@ -478,14 +518,14 @@ async function invokeStream(
   question: string,
   principal: string,
   onDelta: (text: string) => void,
-  sessionId?: string,
+  options: InvokeOptions = {},
   onTool?: (call: ToolCallRecord) => void,
 ): Promise<InvokeResult> {
   let res: Response;
   try {
     res = await fetch(`/runtime/v1/apps/${encodeURIComponent(stackId)}/invoke/stream`, {
       method: "POST",
-      body: json({ question, sessionId }),
+      body: json({ question, ...options }),
       headers: { "Content-Type": "application/json", "X-Iakare-Principal": principal },
     });
   } catch {

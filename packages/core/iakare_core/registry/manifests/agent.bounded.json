@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "category": "agent",
   "displayName": "Bounded agent",
-  "description": "Typed single agent with a bounded tool loop: retrieval, then model calls that may request tools from its toolkits, stopped by steps, tool calls and the deadline (maxTokens bounds each model call). maxCostUsd is not enforced yet.",
+  "description": "Typed single agent with a bounded tool loop: retrieval, then model calls that may request tools from its toolkits, stopped by steps, tool calls and the deadline (maxTokens bounds each model call). maxCostUsd is not enforced yet. The agent is told the current date and time in its time zone.",
   "documentationUrl": null,
   "capabilities": [
     "agent.tool_loop",
@@ -108,7 +108,38 @@
           "string",
           "null"
         ],
-        "maxLength": 200
+        "maxLength": 200,
+        "description": "Reference to a prompt in a prompt store. Not supported yet: a design that sets it does not run; write the instructions below."
+      },
+      "instructions": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 8000,
+        "description": "What the agent is for, its tone and its business rules (for example: always confirm before booking). Versioned with the revision; the platform's safety rules are always added after it and cannot be removed."
+      },
+      "timezone": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 64,
+        "pattern": "^[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}$|^UTC$",
+        "default": "UTC",
+        "description": "IANA time zone (for example America/Sao_Paulo). The agent is told the current date and time in it, and tools can receive it."
+      },
+      "confirmationTtlSeconds": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 86400,
+        "default": 600,
+        "description": "How long a proposed write action waits for the user's confirmation."
+      },
+      "confirmByReply": {
+        "type": "boolean",
+        "default": true,
+        "description": "A reply that is exactly a yes or a no (for example 'sim', 'yes', 'não') decides the only pending action. Off: only an explicit decision from the client (a Confirm button) does."
       }
     }
   },

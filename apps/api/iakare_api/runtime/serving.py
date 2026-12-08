@@ -13,13 +13,14 @@ from sqlalchemy.orm import Session
 
 from iakare_api.errors import ProblemError
 from iakare_api.models import Document, Run, Stack, StackRevision
-from iakare_api.runtime import knowledge
+from iakare_api.runtime import knowledge, sessions
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_api.runtime.secret_store import make_lookup, stored_refs
 from iakare_core.composition.flatten import flatten
 from iakare_core.ir.models import StackSpec
 from iakare_core.plugins.contracts import ErrorCode
 from iakare_core.registry.loader import Registry
+from iakare_runtime.actions import Decision
 from iakare_runtime.errors import RuntimeFailure
 from iakare_runtime.executor import (
     IngestionPlan,
@@ -169,8 +170,18 @@ async def run(
     principal: str,
     on_delta: OnDelta | None = None,
     on_tool: OnTool | None = None,
+    session_values: dict[str, str] | None = None,
+    decision: Decision | None = None,
 ) -> tuple[Run, InvokeResult]:
     row, plan = preflight(session, stack, registry, revision)
+    values: dict[str, str] = {}
+    if session_id:
+        values = (
+            sessions.save_values(session, stack, session_id, session_values)
+            if session_values
+            else sessions.load_values(session, stack, session_id)
+        )
+    actions = sessions.DbActions(session, stack, row.revision) if session_id and plan.toolkits else None
 
     tracer = Tracer()
     started = time.perf_counter()
@@ -201,6 +212,9 @@ async def run(
                 tracer=tracer,
                 on_delta=on_delta,
                 on_tool=on_tool,
+                actions=actions,
+                session_values=values,
+                decision=decision,
             )
     except RuntimeFailure as exc:
         run_row.status, run_row.error_code = "failed", exc.code.value

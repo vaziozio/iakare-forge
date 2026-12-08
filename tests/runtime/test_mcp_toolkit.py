@@ -81,7 +81,8 @@ def test_demo_read_tool_runs_and_write_is_refused_before_the_network():
     assert write.status == "blocked" and "write" in (write.reason or "")
     assert missing.status == "error" and "No order Z9999" in missing.content
     assert list(sel.offered) == ["get_order_status"]
-    assert sel.excluded == [{"tool": "cancel_order", "reason": "effect is write: writes need human approval, which is not supported yet"}]
+    why = "effect is write: a write runs only after the user confirms it; add it to confirmTools to allow that"
+    assert sel.excluded == [{"tool": "cancel_order", "reason": why}]
 
 
 def test_refusals_never_reach_the_server():

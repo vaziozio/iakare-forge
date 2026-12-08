@@ -170,11 +170,25 @@ def redact_pii(text: str) -> tuple[str, dict[str, int]]:
     return text, counts
 
 
+_CLAIM = re.compile(r"\d|[$€£¥]|R\$|https?://|www\.", re.IGNORECASE)
+MAX_CLARIFYING_CHARS = 300
+
+
+def is_clarifying_question(answer: str) -> bool:
+    """A short question that states nothing checkable: it ends with a question mark and has no number, amount,
+    date, time or link. "Which service would you like?" passes; "Gel nails cost R$ 120. Shall I book?" does not."""
+    text = answer.strip()
+    return 0 < len(text) <= MAX_CLARIFYING_CHARS and text.endswith("?") and not _CLAIM.search(text)
+
+
 def check_output(answer: str, config: dict[str, Any], *, grounded: bool, exempt: bool) -> OutputCheck:
     """grounded: the answer has a valid citation or rests on a successful tool call. exempt: a fixed platform message
-    (no evidence, step limit) that makes no claim to support."""
+    (no evidence, step limit) that makes no claim to support. With allowClarifyingQuestions, a short question with
+    no factual claim also passes (conversational agents ask before they act)."""
     if config.get("requireCitations", True) and not grounded and not exempt:
-        return OutputCheck("withheld", WITHHELD_ANSWER, reason="no valid citation and no successful tool call")
+        if not (config.get("allowClarifyingQuestions") and is_clarifying_question(answer)):
+            return OutputCheck("withheld", WITHHELD_ANSWER, reason="no valid citation and no successful tool call")
+        return OutputCheck("allowed", answer, reason="clarifying question with no factual claim")
     if config.get("redactPii"):
         redacted, counts = redact_pii(answer)
         if counts:

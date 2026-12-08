@@ -1281,3 +1281,60 @@ ul.plain {
 .notice-line {
   color: var(--muted);
 }
+
+/* Conversations and actions that wait for the user's confirmation (ADR-0017) */
+.ask .conversation {
+  margin-bottom: 0.5rem;
+}
+.ask .conversation .row,
+.pending-action .row {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+}
+.history {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0.5rem;
+  display: grid;
+  gap: 0.35rem;
+}
+.history li,
+.answer .q {
+  font-size: 0.9em;
+}
+.history .q,
+.answer .q {
+  margin: 0;
+  color: var(--muted, #9aa3b2);
+}
+.history .q::before,
+.answer .q::before {
+  content: "› ";
+}
+.history .a {
+  margin: 0.1rem 0 0;
+}
+.pending-action {
+  border: 1px solid var(--accent, #58a6ff);
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+  margin: 0.5rem 0;
+}
+.pending-action dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.15rem 0.75rem;
+  margin: 0.4rem 0;
+}
+.pending-action dl > div {
+  display: contents;
+}
+.pending-action dt {
+  color: var(--muted, #9aa3b2);
+  font-family: ui-monospace, monospace;
+  font-size: 0.85em;
+}
+.pending-action dd {
+  margin: 0;
+}

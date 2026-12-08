@@ -4,6 +4,7 @@ import {
   ApiError,
   type Citation,
   type GuardrailRecord,
+  type InvokeOptions,
   type InvokeResult,
   type KnowledgeDoc,
   type Reason,
@@ -11,6 +12,7 @@ import {
   type ToolCallRecord,
 } from "../api/client";
 import { editorStore } from "../store";
+import { parsePairs } from "./SchemaForm";
 
 const PRINCIPAL_KEY = "iakare.principal";
 
@@ -405,8 +407,14 @@ function Ask({
   const [open, setOpen] = useState<Citation | null>(null);
   const [partial, setPartial] = useState("");
   const [liveTools, setLiveTools] = useState<ToolCallRecord[]>([]);
+  // One conversation at a time: the server creates its id on the first question; memory and pending actions follow it.
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [history, setHistory] = useState<{ q: string; a: string }[]>([]);
+  const [valuesText, setValuesText] = useState("");
 
-  const ask = async () => {
+  const sessionValues = (): Record<string, string> | undefined => parsePairs(valuesText);
+
+  const ask = async (text: string = question, decision?: InvokeOptions["decision"]) => {
     setRunning(true);
     setError(null);
     setOpen(null);
@@ -415,16 +423,18 @@ function Ask({
     setLiveTools([]);
     try {
       // Streamed: tool calls and text appear as they happen; citations and the trace arrive with the final result.
-      setResult(
-        await api.invokeStream(
-          stackId,
-          question,
-          principal,
-          (t) => setPartial((p) => p + t),
-          undefined,
-          (call) => setLiveTools((calls) => [...calls, call]),
-        ),
+      const out = await api.invokeStream(
+        stackId,
+        text,
+        principal,
+        (t) => setPartial((p) => p + t),
+        { sessionId: sessionId ?? undefined, sessionValues: sessionValues(), decision },
+        (call) => setLiveTools((calls) => [...calls, call]),
       );
+      setResult(out);
+      setSessionId(out.sessionId);
+      setHistory((h) => [...h, { q: text, a: out.answer }]);
+      setQuestion("");
       setPartial("");
       setLiveTools([]);
       void onRun();
@@ -436,29 +446,59 @@ function Ask({
     }
   };
 
+  const newConversation = async (forget: boolean) => {
+    if (forget && sessionId) {
+      try {
+        await api.deleteSession(stackId, sessionId);
+      } catch (err) {
+        setError(errorText(err));
+        return;
+      }
+    }
+    setSessionId(null);
+    setHistory([]);
+    setResult(null);
+  };
+
+  const pending = result?.pendingAction ?? null;
+
   return (
     <div className="ask">
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (question.trim()) void ask();
-        }}
-      >
-        <textarea
-          rows={3}
-          maxLength={4000}
-          placeholder={enabled ? "Ask a question…" : "Complete the readiness steps above to ask a question."}
-          value={question}
-          disabled={!enabled}
-          onChange={(e) => setQuestion(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && question.trim()) void ask();
-          }}
-        />
-        <button type="submit" className="primary" disabled={!enabled || running || !question.trim()}>
-          {running ? "Running…" : "Ask"}
-        </button>
-      </form>
+      <details className="conversation">
+        <summary className="muted small">
+          Conversation {sessionId ? `· ${history.length} message${history.length === 1 ? "" : "s"}` : "· new"}
+        </summary>
+        <label className="field">
+          <span className="small">
+            Session values, one <code>key=value</code> per line (what a channel would know, e.g. <code>customer_phone=…</code>). Tools
+            receive them through the toolkit's boundArguments; the model never sees them.
+          </span>
+          <textarea rows={2} value={valuesText} onChange={(e) => setValuesText(e.target.value)} spellCheck={false} />
+        </label>
+        <div className="row">
+          <button type="button" disabled={running || !sessionId} onClick={() => void newConversation(false)}>
+            New conversation
+          </button>
+          <button
+            type="button"
+            disabled={running || !sessionId}
+            title="Delete its memory, session values and actions on the server"
+            onClick={() => void newConversation(true)}
+          >
+            Delete this conversation
+          </button>
+        </div>
+      </details>
+      {history.length > 1 && (
+        <ol className="history">
+          {history.slice(0, -1).map((m, i) => (
+            <li key={i}>
+              <p className="q">{m.q}</p>
+              <p className="a">{m.a}</p>
+            </li>
+          ))}
+        </ol>
+      )}
       {error && (
         <div className="error">
           {error.text}
@@ -473,6 +513,8 @@ function Ask({
       )}
       {result && (
         <div className="answer">
+          {history.length > 0 && <p className="q">{history.at(-1)?.q}</p>}
+          {result.action && <ActionLine outcome={result.action} />}
           {result.noEvidence && <p className="warn-line">No supporting passage was found in the documents this principal can read.</p>}
           <ToolCalls calls={result.toolCalls ?? []} />
           <GuardrailNotes records={result.guardrails ?? []} />
@@ -482,6 +524,37 @@ function Ask({
           <p className="answer-text">
             <AnswerText text={result.answer} citations={result.citations} onOpen={setOpen} />
           </p>
+          {pending && (
+            <div className="pending-action" role="group" aria-label="Action waiting for confirmation">
+              <p>
+                <strong>Waiting for your confirmation:</strong> <code>{pending.tool}</code>
+              </p>
+              <dl>
+                {Object.entries(pending.arguments).map(([k, v]) => (
+                  <div key={k}>
+                    <dt>{k}</dt>
+                    <dd>{typeof v === "string" ? v : JSON.stringify(v)}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="muted small">
+                Nothing has run yet. It runs once, exactly as shown, only if you confirm before{" "}
+                {new Date(pending.expiresAt).toLocaleTimeString()}. Replying "yes" or "no" works too.
+              </p>
+              <div className="row">
+                <button
+                  className="primary"
+                  disabled={running}
+                  onClick={() => void ask("Yes, confirm.", { actionId: pending.id, approve: true })}
+                >
+                  Confirm
+                </button>
+                <button disabled={running} onClick={() => void ask("No, cancel it.", { actionId: pending.id, approve: false })}>
+                  Decline
+                </button>
+              </div>
+            </div>
+          )}
           {open && (
             <blockquote className="source">
               <div className="muted small">
@@ -534,11 +607,61 @@ function Ask({
           )}
         </div>
       )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (question.trim()) void ask();
+        }}
+      >
+        <textarea
+          rows={3}
+          maxLength={4000}
+          placeholder={enabled ? "Ask a question…" : "Complete the readiness steps above to ask a question."}
+          value={question}
+          disabled={!enabled}
+          onChange={(e) => setQuestion(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && question.trim()) void ask();
+          }}
+        />
+        <button type="submit" className="primary" disabled={!enabled || running || !question.trim()}>
+          {running ? "Running…" : "Ask"}
+        </button>
+      </form>
     </div>
   );
 }
 
-const TOOL_STATUS: Record<ToolCallRecord["status"], string> = { ok: "✓", blocked: "⛔ refused", error: "✗ error", timeout: "⏱ timed out" };
+const TOOL_STATUS: Record<ToolCallRecord["status"], string> = {
+  ok: "✓",
+  blocked: "⛔ refused",
+  error: "✗ error",
+  timeout: "⏱ timed out",
+  pending: "⏸ proposed, waiting for confirmation",
+};
+
+const ACTION_TEXT: Record<NonNullable<InvokeResult["action"]>["status"], string> = {
+  executed: "Confirmed and executed",
+  failed: "Confirmed, but it did not run",
+  rejected: "Declined: nothing was done",
+  refused: "Nothing was done",
+};
+
+function ActionLine({ outcome }: { outcome: NonNullable<InvokeResult["action"]> }) {
+  const good = outcome.status === "executed" || outcome.status === "rejected";
+  return (
+    <p className={good ? "notice-line" : "warn-line"}>
+      {ACTION_TEXT[outcome.status]}
+      {outcome.tool && (
+        <>
+          {" "}
+          · <code>{outcome.tool}</code>
+        </>
+      )}
+      {outcome.reason && ` — ${outcome.reason}`}
+    </p>
+  );
+}
 
 const GUARD_TEXT: Record<GuardrailRecord["outcome"], string> = {
   allowed: "",
@@ -578,7 +701,7 @@ function ToolCalls({ calls }: { calls: ToolCallRecord[] }) {
     <ul className="tool-calls" aria-label="Tool calls">
       {calls.map((c, i) => (
         <li key={i} className={`tool-call ${c.status}`}>
-          <span className="tool-status">{TOOL_STATUS[c.status]}</span> <code>{c.tool}</code>
+          <span className="tool-status">{c.confirmed ? "✓ confirmed by the user" : TOOL_STATUS[c.status]}</span> <code>{c.tool}</code>
           {c.status === "ok" || c.status === "error" ? <span className="muted small"> {Math.round(c.durationMs)} ms</span> : null}
           {c.reason && c.status !== "ok" && <span className="muted small"> — {c.reason}</span>}
         </li>

@@ -233,3 +233,41 @@ class SessionTurn(Base):
     content: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     __table_args__ = (Index("ix_session_turns_session_created", "stack_id", "session_id", "created_at"),)
+
+
+class SessionValue(Base):
+    """Values the channel gives for one conversation (e.g. the customer's phone), bound to tool arguments without
+    going through the model (BACKLOG M3-18). Deleted with the session or by the retention job."""
+
+    __tablename__ = "session_values"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(64))
+    stack_id: Mapped[str] = mapped_column(ForeignKey("stacks.id", ondelete="CASCADE"))
+    session_id: Mapped[str] = mapped_column(String(64))
+    key: Mapped[str] = mapped_column(String(40))
+    value: Mapped[str] = mapped_column(String(200))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (UniqueConstraint("stack_id", "session_id", "key", name="uq_session_values_key"),)
+
+
+class PendingActionRow(Base):
+    """A write proposed by the agent, waiting for the user's decision (ADR-0017). `arguments` are the model's
+    arguments only; values bound by the platform are resolved again when the action runs."""
+
+    __tablename__ = "pending_actions"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64))
+    stack_id: Mapped[str] = mapped_column(ForeignKey("stacks.id", ondelete="CASCADE"))
+    revision: Mapped[int] = mapped_column(Integer)
+    session_id: Mapped[str] = mapped_column(String(64))
+    toolkit: Mapped[str] = mapped_column(String(200))
+    tool: Mapped[str] = mapped_column(String(200))
+    arguments: Mapped[dict[str, Any]] = mapped_column(JsonType)
+    arguments_hash: Mapped[str] = mapped_column(String(80))
+    schema_hash: Mapped[str] = mapped_column(String(80))
+    status: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (Index("ix_pending_actions_session", "stack_id", "session_id", "status"),)
