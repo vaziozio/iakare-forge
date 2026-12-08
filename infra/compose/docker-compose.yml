@@ -82,6 +82,24 @@ services:
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
 
+  # ---- profile "booking": example booking MCP server for a FICTIONAL salon (examples/booking-mcp, BACKLOG M3-14).
+  # Reachable only inside this network as http://booking:8080/mcp; bookings persist in the named volume.
+  booking:
+    profiles: ["booking"]
+    build:
+      context: ../..
+      dockerfile: examples/booking-mcp/Dockerfile
+    environment:
+      BOOKING_ALLOWED_HOSTS: "booking:*,127.0.0.1:*,localhost:*"
+      BOOKING_TOKEN: ${BOOKING_TOKEN:-}
+      BOOKING_DB: /data/booking.sqlite3
+    volumes:
+      - booking-data:/data
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+
   web:
     build:
       context: ../..
@@ -132,3 +150,4 @@ volumes:
   pgdata:
   qdrant_data:
   ollama_models:
+  booking-data:

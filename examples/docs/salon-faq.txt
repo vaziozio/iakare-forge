@@ -1,0 +1,26 @@
+Example Nail Studio - frequently asked questions
+FICTIONAL sample document for the booking example (examples/booking-mcp). No real business, person or price.
+
+Where are you and when are you open?
+We are a fictional salon. Opening hours: Tuesday to Friday from 9:00 to 18:00, Saturday from 9:00 to 14:00.
+We are closed on Sundays and Mondays.
+
+How do I book, change or cancel an appointment?
+You can book here in the chat. The assistant shows the free times, then asks you to confirm before anything
+is booked. To change an appointment, cancel it and book a new time.
+
+What is the cancellation policy?
+Cancel at least 12 hours before your appointment, free of charge. Late cancellations and no-shows are noted,
+and after two no-shows we ask for a deposit to book again.
+
+What if I am late?
+We wait up to 15 minutes. After that, the appointment may be shortened or moved to the next free time.
+
+Which payment methods do you accept?
+Pix, debit and credit cards. We do not accept cheques.
+
+Do you use acetone-free products?
+Yes. Tell us about allergies when you book and we will use acetone-free remover and hypoallergenic products.
+
+Can I bring my own nail polish?
+Yes, you can bring your own polish for manicure and pedicure. Gel nails use the salon's products only.

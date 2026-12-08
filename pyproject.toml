@@ -14,14 +14,14 @@ ignore = ["PLR0913", "PLR2004", "PLR0912", "PLR0915", "PLR0911", "PLR0917", "S10
 "apps/api/iakare_api/migrations/**" = ["I"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["iakare_core", "iakare_runtime", "iakare_api", "iakare_mcp_demo"]
+known-first-party = ["iakare_core", "iakare_runtime", "iakare_api", "iakare_mcp_demo", "iakare_booking_demo"]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
-packages = ["iakare_core", "iakare_runtime", "iakare_api", "iakare_mcp_demo"]
-mypy_path = ["packages/core", "packages/runtime", "apps/api", "apps/mcp-demo"]
+packages = ["iakare_core", "iakare_runtime", "iakare_api", "iakare_mcp_demo", "iakare_booking_demo"]
+mypy_path = ["packages/core", "packages/runtime", "apps/api", "apps/mcp-demo", "examples/booking-mcp"]
 exclude = ["migrations/"]
 
 [[tool.mypy.overrides]]
