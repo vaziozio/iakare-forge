@@ -108,6 +108,7 @@ Details in [docs/architecture/overview.md](docs/architecture/overview.md).
 | The planner model interprets, the rules compose | It fills typed answers as validated JSON (one repair, keyword fallback); it cannot add components or permissions | [0014](docs/adr/0014-llm-assisted-wizard.md) |
 | Planner answers are voted, cached and capped | 3 samples voted item by item (no majority: the user chooses); temperature 0 only where honoured; identical requests reuse one answer; calls and tokens capped | [0016](docs/adr/0016-planner-consensus-cache-limits.md) |
 | The planner tailors, never authors | Optional parts and allowlisted settings only, each schema-checked; protections only tighten; shown as a diff | [0015](docs/adr/0015-planner-adjustments.md) |
+| Writes wait for the user's yes | A write tool chosen by the model becomes a pending action bound to the exact arguments; only the user's confirmation runs it, once | [0017](docs/adr/0017-confirmed-writes-and-session-state.md) |
 | Product rename keeps legacy documents readable | Stored designs and exports must survive a rename | [0008](docs/adr/0008-rename-iakare-forge.md) |
 | Run only immutable revisions; explain what cannot run | A run must be reproducible, and the UI must never imply that a design-only box executed | [0009](docs/adr/0009-m2-runtime-slice.md) |
 | Write-only envelope-encrypted secrets | Keys never return to the browser, logs or exports | [0010](docs/adr/0010-secret-backend.md) |

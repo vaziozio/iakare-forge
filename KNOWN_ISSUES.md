@@ -37,9 +37,13 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
 - **Planner cache and limits are per API process, in memory**: lost on restart, not shared between replicas.
 - **Cost / capacity**: no estimates are shown. Pricing is "unknown" by design until a verified, dated price source exists.
 - **Validation is structural only**: it is not evidence of runtime behaviour, latency, quality or cost.
-- **MCP tools (ADR-0012).** Only tools that are allowlisted *and* declared read-only by the server run; there is no
-  human approval for writes yet, so write tools cannot be used at all. A server can still lie about being read-only:
-  allowlist only servers you trust. Resources, prompts, stdio servers and OAuth to MCP servers are not supported;
+- **MCP tools (ADR-0012, ADR-0017).** Read tools run when allowlisted and declared read-only by the server; write
+  tools run only when also listed in `confirmTools` and confirmed by the user, one pending action at a time. Until
+  login (M5) the approver is whoever holds the session id. Bound values (e.g. a phone) never reach the model, but
+  tool results do (the booking example echoes the customer's name). Confirmation by reply understands short
+  Portuguese and English yes/no words only; the button works in any language. A model call is retried once; the
+  session purge runs hourly in each worker process. The booking example server is SQLite, single process, fictional.
+  A server can still lie about being read-only: allowlist only servers you trust. Resources, prompts, stdio servers and OAuth to MCP servers are not supported;
   a static bearer token by reference is. One MCP session per request (no pooling). With tools on offer, the answer is
   shown when it is final instead of word by word. Tool-calling quality depends on the model: small local models
   sometimes add a `[n]` citation to a tool result (flagged as an invalid citation) or skip the tool.

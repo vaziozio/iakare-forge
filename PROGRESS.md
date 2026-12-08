@@ -1,5 +1,18 @@
 # Progress
 
+## 2026-12-08 — M3 part 4: an agent with actions (booking reference scenario)
+
+| Check | Evidence |
+|---|---|
+| Design | ADR-0017: write tools only through `confirmTools`; a model call becomes a pending action bound to session, exact arguments hash and schema hash, with an expiry; Confirm/Decline or an exact yes/no reply; atomic claim, re-check, one call with the action id as idempotency key. `boundArguments` (session values, action id, time zone) hidden from the model. Server-generated session ids, delete endpoint, hourly purge. Agent `instructions` (hash recorded) and `timezone`; `allowClarifyingQuestions`; one model retry on 503/429/timeout |
+| Example | `examples/booking-mcp`: fictional "Example Nail Studio" MCP server (SQLite, America/Sao_Paulo; `list_services`, `find_slots`, `my_bookings`, `book`, `cancel`), Compose profile `booking`, fictional FAQ `examples/docs/salon-faq.txt`. Nothing domain-specific in `packages/` or `apps/` |
+| Tests | `tests/runtime/test_agent_actions.py` (9): instructions first and platform rules last, local time from a fixed clock (12:00 UTC → "09:00 (America/Sao_Paulo, UTC-03:00)"), bound arguments hidden from the model's schemas and the phone never in a model request; a write proposed, not run, then run once after "sim" and a replayed confirmation refused; "não" and other replies run nothing; another session, an expired action and tampered stored arguments refused; missing session values, invalid arguments and writes outside `confirmTools` blocked before proposing; one action at a time; `systemPromptRef` and invalid time zones reported at compile time; exact reply matching; one retry after a 503. Clarifying question vs. uncited price in `test_guardrails.py`. `tests/integration/test_actions_api.py` (3): books only after yes and never twice, no phone in runs; Decline, session delete, input validation; retention purge. `tests/examples/test_booking_demo.py` (5): annotations, slots vs. opening hours/clock/bookings, idempotent booking without double booking, booking rules (past, closing time), cancel needs the same phone |
+| Live (Gemini `gemini-3.5-flash-lite`, owner's stored key, booking server on localhost, browser Run panel, conversation in Portuguese) | FAQ answered with a citation (1242 in / 61 out tokens, 1.8 s). Booking: `list_services` → `find_slots` → `book` **proposed, not executed** (7055 / 192, 13.7 s); "sim" executed it once (1559 / 74, 5.9 s), stored at 13:00 UTC = 10:00 in São Paulo. Cancel: `my_bookings` → `cancel` proposed (4313 / 99, 15.3 s), the Confirm button executed it (1715 / 37, 2.6 s). Gemini returned **503** twice before the retry existed (one run left a proposed action that was superseded) and once afterwards on both attempts (that question failed and was asked again). Runs JSON has no phone or name; the customer's name does reach the model inside the `book` result |
+| Gates | ruff, ruff format, mypy (78 files), pytest **439 passed, 2 opt-in skipped** (coverage 95%; `actions.py` 97%, `sessions.py` 97%, `executor.py` 95%), schemas exported with no drift, `iakare validate` (both examples), eslint, Prettier, tsc, vitest 20, vite build, gitleaks on the staged changes |
+
+Still open: live tool-calling runs for OpenAI and Anthropic (M3-7), OAuth to MCP servers for a real calendar (M3-20),
+and tying the approver to a logged-in user (M5).
+
 ## 2026-12-08 — M3 part 3c: planner consensus, cache and limits
 
 | Check | Evidence |
