@@ -176,13 +176,16 @@ def _gate(api: Api, stack: str, run_id: str, junit: str | None, out: Callable[[s
 def cmd_eval(args: argparse.Namespace, api: Api, out: Callable[[str], None], sleep: Callable[[float], None] = time.sleep) -> int:
     path = Path(args.dataset)
     name = args.name or path.stem
+    fmt = {".json": "json", ".csv": "csv", ".xlsx": "xlsx"}.get(path.suffix.lower(), "jsonl")  # ADR-0030
     ds = api.call(
         "POST",
-        f"/api/v1/stacks/{args.stack}/eval/datasets?{urllib.parse.urlencode({'name': name})}",
+        f"/api/v1/stacks/{args.stack}/eval/datasets?{urllib.parse.urlencode({'name': name, 'format': fmt})}",
         raw=path.read_bytes(),
-        content_type="application/x-ndjson",
+        content_type="application/octet-stream" if fmt == "xlsx" else "application/x-ndjson",
     )
     out(f"dataset {ds['name']} v{ds['version']} ({ds['cases']} cases, {ds['assertions']} assertions) {ds['hash']}")
+    if ds.get("unreviewedGenerated"):
+        out(f"  {ds['unreviewedGenerated']} AI-generated case(s) not reviewed by a person")
     body: dict[str, Any] = {
         "datasetId": ds["id"],
         "targets": [parse_target(t) for t in (args.target or ["latest"])],
@@ -217,7 +220,7 @@ def cmd_gate(args: argparse.Namespace, api: Api, out: Callable[[str], None]) -> 
 def add_commands(sub: Any) -> None:
     default_api = os.environ.get("IAKARE_API_URL", "http://127.0.0.1:8000")
     e = sub.add_parser("eval", help="Evaluate a saved revision on a JSONL dataset through the API")
-    e.add_argument("dataset", help="JSONL file, one case per line (ADR-0018)")
+    e.add_argument("dataset", help="JSONL file, one case per line (ADR-0018); .json, .csv or .xlsx also (ADR-0030)")
     e.add_argument("--stack", required=True)
     e.add_argument("--api", default=default_api, help="API base URL (env IAKARE_API_URL)")
     e.add_argument("--name", help="dataset name (default: the file name)")

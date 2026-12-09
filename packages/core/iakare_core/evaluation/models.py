@@ -55,6 +55,10 @@ class Expect(_Strict):
     rubric: Annotated[str, StringConstraints(min_length=1, max_length=1000)] | None = None
     # Labels for deterministic metrics, not assertions (ADR-0029): the documents (file name or id) a correct retrieval
     # finds, the depth k (default: every document retrieved), and the answer an exact match compares with.
+    # Deterministic check (ADR-0030): none of these documents (file name or id) was among the turn's verified passages.
+    documentsNotRetrieved: list[Annotated[str, StringConstraints(min_length=1, max_length=255)]] = Field(
+        default_factory=list, max_length=20
+    )
     relevantDocuments: list[Annotated[str, StringConstraints(min_length=1, max_length=255)]] = Field(default_factory=list, max_length=20)
     retrievalK: int | None = Field(default=None, ge=1, le=50)
     expectedAnswer: Annotated[str, StringConstraints(min_length=1, max_length=1000)] | None = None
@@ -85,6 +89,7 @@ class Expect(_Strict):
             + int(self.stopReason is not None)
             + int(self.maxToolCalls is not None)
             + int(self.maxSteps is not None)
+            + len(self.documentsNotRetrieved)
         )
 
 
@@ -103,6 +108,10 @@ class Case(_Strict):
         Annotated[str, StringConstraints(pattern=VALUE_KEY)], Annotated[str, StringConstraints(min_length=1, max_length=200)]
     ] = Field(default_factory=dict, max_length=20)
     turns: list[Turn] = Field(min_length=1, max_length=MAX_TURNS)
+    # Provenance (ADR-0030): a generated case names its generator and stays unreviewed until a person edits or
+    # approves it. Defaults are left out of the dataset hash, so existing datasets keep theirs.
+    generatedBy: Annotated[str, StringConstraints(min_length=1, max_length=200)] | None = None
+    reviewed: bool = False
 
     def assertion_count(self) -> int:
         return sum(t.expect.count() for t in self.turns)

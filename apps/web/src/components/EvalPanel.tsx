@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   api,
   ApiError,
+  type DatasetFormat,
   type EvalDataset,
   type EvalRun,
   type EvalRunIn,
@@ -10,6 +11,7 @@ import {
   type EvaluationStatus,
   type OnlineSummary,
 } from "../api/client";
+import { GoldenSetEditor } from "./GoldenSetEditor";
 import {
   SELF_JUDGED_NOTE,
   costSumText,
@@ -25,6 +27,8 @@ import {
 
 interface Props {
   stackId: string;
+  /** The Run panel's user: the golden set lists only the documents it may read. */
+  principal?: string;
   toolkits: string[];
   /** The design's evaluator, if any: its judge scores rubrics and judged metrics (ADR-0021). */
   evaluation?: EvaluationStatus | null;
@@ -43,7 +47,9 @@ function problemText(err: unknown): string[] {
   return [err instanceof Error ? err.message : String(err)];
 }
 
-export function EvalPanel({ stackId, toolkits, evaluation = null }: Props) {
+export function EvalPanel({ stackId, principal = "local-user", toolkits, evaluation = null }: Props) {
+  const [goldenOpen, setGoldenOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState<DatasetFormat>("csv");
   const [datasets, setDatasets] = useState<EvalDataset[]>([]);
   const [runs, setRuns] = useState<EvalRun[]>([]);
   const [datasetId, setDatasetId] = useState("");
@@ -153,6 +159,9 @@ export function EvalPanel({ stackId, toolkits, evaluation = null }: Props) {
             </option>
           ))}
         </select>
+        <button disabled={busy} onClick={() => setGoldenOpen(true)}>
+          Golden set…
+        </button>
         <label className="file-button">
           Upload JSONL…
           <input
@@ -166,7 +175,36 @@ export function EvalPanel({ stackId, toolkits, evaluation = null }: Props) {
             }}
           />
         </label>
+        {dataset && (
+          <span className="small dataset-export">
+            {dataset.unreviewedGenerated ? (
+              <span className="badge warning">{dataset.unreviewedGenerated} AI cases not reviewed</span>
+            ) : null}{" "}
+            <select value={exportFormat} onChange={(e) => setExportFormat(e.target.value as DatasetFormat)} aria-label="Export format">
+              <option value="csv">CSV</option>
+              <option value="xlsx">Excel</option>
+              <option value="json">JSON</option>
+              <option value="jsonl">JSONL</option>
+            </select>{" "}
+            <a href={api.evalDatasetUrl(stackId, dataset.id, exportFormat)} download>
+              Download
+            </a>
+          </span>
+        )}
       </div>
+
+      {goldenOpen && (
+        <GoldenSetEditor
+          stackId={stackId}
+          principal={principal}
+          onClose={() => setGoldenOpen(false)}
+          onSaved={(d) => {
+            setGoldenOpen(false);
+            setDatasetId(d.id);
+            void refresh();
+          }}
+        />
+      )}
 
       <div className="field">
         <label htmlFor="eval-targets">Versions to compare</label>

@@ -12,6 +12,10 @@ dependencies = [
   "pydantic==2.14.4",
   "pyyaml==6.0.4",
   "jsonschema==4.26.0",
+  # Excel import/export of datasets (ADR-0030). openpyxl 3.1.5, MIT, PyPI 2024-06-28; defusedxml 0.7.1, PSF,
+  # which openpyxl uses when installed to refuse XML entity expansion in untrusted files. Verified 2026-12-09.
+  "openpyxl==3.1.5",
+  "defusedxml==0.7.1",
 ]
 
 [project.scripts]

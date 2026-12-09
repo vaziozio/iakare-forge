@@ -1,5 +1,16 @@
 # Progress
 
+## 2026-12-09 — M4 part 8: golden set (ADR-0030) and the spec 18 acceptance sequence
+
+| Check | Evidence |
+|---|---|
+| Design | ADR-0030: the planner writes only questions and short answers per quoted passage (closed schema, one repair); the platform sets the labels (relevant document, principal, `documentsNotRetrieved` for access-denied, `no_evidence` or a rubric for negatives); consent before a hosted provider; cases carry `generatedBy` and `reviewed`. CSV/XLSX/JSON/JSONL import and export, one row per turn, formula cells escaped; openpyxl 3.1.5 (MIT) with defusedxml 0.7.1 (PSF) |
+| Tests | `test_golden_set.py` (9: labels by construction, reply refused, round trip with the same hash in 4 formats, formula escaping, errors by row); `test_golden_set_api.py` (consent refused, generation with a repair sends only the selected documents, nothing stored until save, xlsx export → preview, access-denied check passes in a run); `test_acceptance_spec18.py` (spec 18 steps 1–7 in one flow, model TEST-ONLY scripted; see `docs/acceptance.md`) |
+| Live (manicure stack, OpenAI `gpt-6-luna`) | Golden set from `salon-faq.txt` only (public; the private document was not listed for local-user): 3 cases (1 answerable, 2 negatives with a rubric because the design has tools), 0 repairs; the answer "Saturday from 9:00 to 14:00." matches the FAQ. Approved in the studio, saved as `golden-faq` v1, evaluated: 3/3 passed, recall@k 1.0, MRR 1.0, exact match 0.0 (the agent answers in a sentence), task success 2/2, estimated cost US$0.0028; gate `insufficient` (3 cases, the policy needs 5) |
+| Gates | ruff, ruff format, mypy (100 files), pytest 558 passed + 2 opt-in skipped, PostgreSQL 17 integration 109 passed + 2 skipped (migrations 0001–0009), schemas with no drift, `iakare validate` (both examples), eslint, Prettier, tsc, vitest 36, vite build |
+
+Not done (see `docs/acceptance.md`): spec 18 is not accepted as a whole: RLS and authenticated users (M5), Langfuse, a fresh-clone Compose run of the M4 stack, a measured benchmark and video, the wizard with files (M3-8), online evaluation inside the acceptance flow.
+
 ## 2026-12-08 — M4 part 7: agent deadline, cost budgets, Runs view, local release, label-based metrics
 
 | Check | Evidence |

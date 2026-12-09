@@ -34,6 +34,7 @@ class TurnObservation:
     stop_reason: str | None = None
     steps: int = 0
     user_confirmed: bool = False  # the turn carried a confirmation (button or an accepted yes reply)
+    retrieved: list[dict[str, Any]] | None = None  # verified passages in rank order ({documentId, filename}); in memory
 
     @property
     def proposed(self) -> ObservedCall | None:
@@ -127,6 +128,12 @@ def check(expect: Expect, obs: TurnObservation) -> list[AssertionResult]:
     if expect.minCitations is not None:
         ok = obs.citations >= expect.minCitations
         out.append(AssertionResult("minCitations", ok, None if ok else f"{obs.citations} valid citation(s)"))
+    if expect.documentsNotRetrieved:
+        found = {_fold(d["filename"]) for d in obs.retrieved or []} | {_fold(d["documentId"]) for d in obs.retrieved or []}
+        for i, name in enumerate(expect.documentsNotRetrieved, start=1):
+            ok = _fold(name) not in found
+            # The reason names the position in the list, never the document: a report stays shareable.
+            out.append(AssertionResult("documentsNotRetrieved", ok, None if ok else f"listed document #{i} was retrieved"))
     if expect.stopReason is not None:
         ok = obs.stop_reason == expect.stopReason
         out.append(AssertionResult("stopReason", ok, None if ok else f"stop reason was {obs.stop_reason}"))

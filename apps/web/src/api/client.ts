@@ -675,6 +675,53 @@ export interface EvalDataset {
   tags: string[];
   createdAt: string;
   created?: boolean;
+  /** ADR-0030: AI-generated cases, and those no person edited or approved yet. */
+  generated?: number;
+  unreviewedGenerated?: number;
+}
+
+/** One evaluation case as stored (ADR-0018, ADR-0030). `expect` keeps every check, edited or not. */
+export interface EvalCase {
+  id: string;
+  tags?: string[];
+  principal?: string;
+  now?: string;
+  sessionValues?: Record<string, string>;
+  turns: { user: string; decision?: "confirm" | "decline"; expect?: Record<string, unknown> }[];
+  generatedBy?: string;
+  reviewed?: boolean;
+}
+
+export type DatasetFormat = "json" | "jsonl" | "csv" | "xlsx";
+
+export interface GoldenSuggestion {
+  answerable: number;
+  accessDenied: number;
+  negative: number;
+  reason: string;
+  documents: { id: string; filename: string; private: boolean }[];
+}
+
+export interface GoldenIn {
+  description?: string;
+  documentIds: string[];
+  planner: { provider: PlannerProvider; modelId?: string; baseUrl?: string };
+  consent: boolean;
+  answerable?: number;
+  accessDenied?: number;
+  negative?: number;
+}
+
+export interface GoldenOut {
+  cases: EvalCase[];
+  generatedBy: string;
+  size: { answerable: number; accessDenied: number; negative: number; reason: string };
+  passagesSent: number;
+  documentsSent: string[];
+  repairs: number;
+  usage: { inputTokens: number; outputTokens: number };
+  dataSent: { to: string | null; egress: string; documents: string[] };
+  note: string;
 }
 
 export interface EvalTargetIn {
@@ -912,6 +959,24 @@ export const api = {
     }),
   invokeStream,
   evalDatasets: (stackId: string) => request<{ items: EvalDataset[] }>(`/api/v1/stacks/${encodeURIComponent(stackId)}/eval/datasets`),
+  goldenSuggestion: (stackId: string, documentIds: string[]) =>
+    request<GoldenSuggestion>(
+      `/api/v1/stacks/${encodeURIComponent(stackId)}/eval/golden-set/suggestion?${documentIds.map((d) => `documentId=${encodeURIComponent(d)}`).join("&")}`,
+    ),
+  generateGoldenSet: (stackId: string, body: GoldenIn) =>
+    request<GoldenOut>(`/api/v1/stacks/${encodeURIComponent(stackId)}/eval/golden-set`, { method: "POST", body: json(body) }),
+  previewEvalFile: (stackId: string, file: File, format: DatasetFormat) =>
+    request<{ items: EvalCase[]; lineErrors: { line: number; message: string }[]; rowsAre: string }>(
+      `/api/v1/stacks/${encodeURIComponent(stackId)}/eval/datasets/preview?format=${format}`,
+      { method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" } },
+    ),
+  saveEvalCases: (stackId: string, name: string, cases: EvalCase[]) =>
+    request<EvalDataset>(`/api/v1/stacks/${encodeURIComponent(stackId)}/eval/datasets?name=${encodeURIComponent(name)}&format=json`, {
+      method: "POST",
+      body: json(cases),
+    }),
+  evalDatasetUrl: (stackId: string, datasetId: string, format: DatasetFormat) =>
+    `/api/v1/stacks/${encodeURIComponent(stackId)}/eval/datasets/${encodeURIComponent(datasetId)}?format=${format}`,
   uploadEvalDataset: (stackId: string, name: string, file: File) =>
     request<EvalDataset>(`/api/v1/stacks/${encodeURIComponent(stackId)}/eval/datasets?name=${encodeURIComponent(name)}`, {
       method: "POST",

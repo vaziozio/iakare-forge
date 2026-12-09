@@ -6,6 +6,7 @@ import uuid
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -13,9 +14,13 @@ from iakare_api.config import Settings
 from iakare_api.deps import get_registry, get_session, get_settings_dep
 from iakare_api.errors import ProblemError
 from iakare_api.models import EvalDataset, EvalRun
+from iakare_api.routers.wizard import PlannerIn, planner_access
 from iakare_api.runtime import evaluation, knowledge, scoring
+from iakare_api.runtime import golden as golden_api
+from iakare_api.runtime.deps import RuntimeDeps, get_runtime
 from iakare_api.services import audit, get_stack
-from iakare_core.evaluation.models import DATASET_NAME, MAX_DATASET_BYTES, dump_jsonl
+from iakare_core.evaluation import files, golden
+from iakare_core.evaluation.models import DATASET_NAME, MAX_DATASET_BYTES
 from iakare_core.evaluation.report import RunConfig, junit
 from iakare_core.registry.loader import Registry
 
@@ -24,6 +29,24 @@ SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
 RegistryDep = Annotated[Registry, Depends(get_registry)]
 
 router = APIRouter(prefix="/api/v1/stacks/{stack_id}/eval", tags=["evaluation"])
+RuntimeDep = Annotated[RuntimeDeps, Depends(get_runtime)]
+MEDIA = {
+    "json": "application/json",
+    "jsonl": "application/x-ndjson",
+    "csv": "text/csv; charset=utf-8",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+
+
+async def _body_bytes(request: Request) -> bytes:
+    chunks: list[bytes] = []
+    size = 0
+    async for part in request.stream():
+        size += len(part)
+        if size > MAX_DATASET_BYTES:
+            raise ProblemError(413, "Dataset too large", f"The limit is {MAX_DATASET_BYTES} bytes.")
+        chunks.append(part)
+    return b"".join(chunks)
 
 
 async def _body_text(request: Request) -> str:
@@ -48,12 +71,17 @@ async def upload_dataset(
     settings: SettingsDep,
     response: Response,
     name: Annotated[str, Query(min_length=1, max_length=80)],
+    format: files.Format = "jsonl",
 ) -> dict[str, Any]:
-    """The body is the JSONL file itself. Validated as a whole: on any error nothing is stored."""
+    """The body is the file itself (JSONL by default; JSON, CSV or Excel with `format`, ADR-0030). Validated as a
+    whole: on any error nothing is stored."""
     stack = get_stack(session, settings.tenant_id, stack_id)
     if not DATASET_NAME.match(name):
         raise ProblemError(422, "Invalid dataset name", "Use letters, digits, space, '_', '.' or '-' (up to 80).")
-    row, created = evaluation.add_dataset(session, stack, name, await _body_text(request))
+    try:
+        row, created = evaluation.add_file(session, stack, name, await _body_bytes(request), format)
+    except RuntimeError as exc:  # Excel without its XML protection: refused, never parsed unsafely
+        raise ProblemError(503, "Excel import unavailable", str(exc)) from None
     if created:
         audit(
             session,
@@ -68,6 +96,80 @@ async def upload_dataset(
         response.status_code = status.HTTP_200_OK
     session.commit()
     return evaluation.dataset_out(row) | {"created": created}
+
+
+@router.post("/datasets/preview")
+async def preview_dataset(
+    stack_id: str, request: Request, session: SessionDep, settings: SettingsDep, format: files.Format = "jsonl"
+) -> dict[str, Any]:
+    """Parse a file for the review screen without storing it: the cases, or every error by row (ADR-0030)."""
+    get_stack(session, settings.tenant_id, stack_id)
+    try:
+        cases, errors = files.parse(await _body_bytes(request), format)
+    except RuntimeError as exc:
+        raise ProblemError(503, "Excel import unavailable", str(exc)) from None
+    return {
+        "items": [c.model_dump(mode="json", exclude_defaults=True) for c in cases],
+        "lineErrors": [e.model_dump() for e in errors[:200]],
+        "rowsAre": "spreadsheet rows (header = 1)" if format in ("csv", "xlsx") else ("items" if format == "json" else "lines"),
+    }
+
+
+@router.get("/golden-set/suggestion")
+def golden_suggestion(
+    stack_id: str, session: SessionDep, settings: SettingsDep, documentId: Annotated[list[str] | None, Query()] = None
+) -> dict[str, Any]:
+    """The suggested size for the selected documents, with its reason. No model call."""
+    stack = get_stack(session, settings.tenant_id, stack_id)
+    docs = golden_api.documents(session, stack, documentId or [])
+    return golden_api.suggestion(docs) | {"documents": [{"id": d.id, "filename": d.filename, "private": "*" not in d.acl} for d in docs]}
+
+
+class GoldenIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    description: str = Field(default="", max_length=4000)  # default: the stack's description
+    documentIds: list[str] = Field(default_factory=list, max_length=golden_api.MAX_DOCUMENTS)
+    planner: PlannerIn
+    consent: bool = False  # required when passages or the description would leave this installation
+    answerable: int | None = Field(default=None, ge=0, le=golden.MAX_ANSWERABLE)
+    accessDenied: int | None = Field(default=None, ge=0, le=golden.MAX_ACCESS_DENIED)
+    negative: int | None = Field(default=None, ge=0, le=golden.MAX_NEGATIVE)
+
+
+@router.post("/golden-set")
+async def golden_set(
+    stack_id: str, body: GoldenIn, session: SessionDep, settings: SettingsDep, registry: RegistryDep, deps: RuntimeDep
+) -> dict[str, Any]:
+    """Generate golden-set cases for review (ADR-0030). Nothing is stored; the response says what was sent where."""
+    stack = get_stack(session, settings.tenant_id, stack_id)
+    docs = golden_api.documents(session, stack, body.documentIds)
+    s = golden_api.suggestion(docs)
+    size = golden.Size(
+        body.answerable if body.answerable is not None else s["answerable"],
+        body.accessDenied if body.accessDenied is not None else s["accessDenied"],
+        body.negative if body.negative is not None else s["negative"],
+        s["reason"] if body.answerable is None and body.accessDenied is None and body.negative is None else "set by the user",
+    )
+    if size.answerable + size.access_denied + size.negative == 0:
+        raise ProblemError(422, "Nothing to generate", "Ask for at least one case.")
+    description = body.description.strip() or str((stack.draft.get("metadata") or {}).get("description") or "")
+    what = f"The description and passages of {len(docs)} selected document(s)" if docs else "The description"
+    provider, model, sent = planner_access(body.planner, body.consent, what, settings, registry, session, deps)
+    if provider is None or not model:
+        raise ProblemError(409, "Planner unavailable", str(sent.get("unavailable") or "choose a planner model"))
+    found = golden_api.passages(session, docs, golden_api.per_document(size, len(docs)))
+    out = await golden_api.generate(provider, str(sent["kind"]), model, deps, stack, description, docs, found, size)
+    audit(
+        session,
+        stack.tenant_id,
+        stack.project_id,
+        "eval.golden_set",
+        "stack",
+        stack.id,
+        {"cases": len(out["cases"]), "documents": len(out["documentsSent"]), "provider": sent["provider"], "egress": sent["egress"]},
+    )
+    session.commit()
+    return out | {"dataSent": {"to": sent["provider"], "egress": sent["egress"], "documents": out["documentsSent"]}}
 
 
 @router.get("/datasets")
@@ -85,15 +187,16 @@ def get_dataset(
     dataset_id: str,
     session: SessionDep,
     settings: SettingsDep,
-    format: Literal["json", "jsonl"] = "json",
+    format: Literal["view", "json", "jsonl", "csv", "xlsx"] = "view",
 ) -> dict[str, Any] | Response:
+    """`view` (default) for the studio; `json`, `jsonl`, `csv` or `xlsx` downloads the file (ADR-0030)."""
     stack = get_stack(session, settings.tenant_id, stack_id)
     row = evaluation.get_dataset(session, stack, dataset_id)
     cases = evaluation.dataset_cases(row)
-    if format == "jsonl":
-        filename = f"{row.name.replace(' ', '_')}-v{row.version}.jsonl"
+    if format != "view":
+        filename = f"{row.name.replace(' ', '_')}-v{row.version}.{format}"
         return Response(
-            dump_jsonl(cases), media_type="application/x-ndjson", headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+            files.export(cases, format), media_type=MEDIA[format], headers={"Content-Disposition": f'attachment; filename="{filename}"'}
         )
     return evaluation.dataset_out(row) | {"items": [c.model_dump(mode="json", exclude_defaults=True) for c in cases]}
 

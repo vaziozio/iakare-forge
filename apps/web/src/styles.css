@@ -1612,3 +1612,79 @@ span.self-judged.small {
 .badge.release {
   margin-left: 8px;
 }
+
+/* Golden set (ADR-0030) */
+.golden {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+  margin: 8px 0;
+}
+.golden-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.golden .check {
+  display: block;
+  margin: 2px 0;
+}
+.golden-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 6px 0;
+}
+.golden-counts input {
+  width: 52px;
+}
+.golden-planner {
+  display: flex;
+  gap: 6px;
+}
+.golden-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+.golden-cases {
+  padding-left: 18px;
+}
+.golden-case {
+  border-top: 1px solid var(--border);
+  padding: 6px 0;
+}
+.golden-case textarea {
+  width: 100%;
+}
+.golden-case-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.golden-case-head input {
+  width: 150px;
+}
+.golden-fields {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+}
+.golden-fields label {
+  display: flex;
+  flex-direction: column;
+}
+.golden-save {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.dataset-export {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}

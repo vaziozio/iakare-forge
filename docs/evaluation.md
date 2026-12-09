@@ -32,6 +32,35 @@ a feature of the platform.
 | `turns[].user` | What the user types. A yes/no here goes through the reply path, like a real conversation. |
 | `turns[].decision` | `confirm` / `decline`: the Confirm/Decline button instead of a typed reply. |
 | `turns[].expect` | The checks below. |
+| `generatedBy`, `reviewed` | Set on generated cases (ADR-0030): the generator, and whether a person edited or approved it. |
+
+### Golden set: generate, import, review (ADR-0030)
+
+Run panel → *Evaluate* → **Golden set…**
+- **Generate.** Select indexed documents (only those the Run panel's user may read), a planner model, and how many
+  answerable, access-denied and negative cases (a suggested size is shown with its reason). With a hosted provider,
+  tick the consent: the description and passages of the selected documents are sent to it, and nothing else.
+  - The model writes a question and a short answer per passage, and questions the documents do not answer.
+  - The platform builds the cases. An answerable case gets the passage's document as `relevantDocuments`, the
+    short answer as `expectedAnswer`, `minCitations: 1`, and a principal who may read it. An access-denied case asks
+    the same as `eval-no-access` and checks `documentsNotRetrieved`. A negative case expects `no_evidence`, or a
+    rubric when the design has tools (that needs a judge).
+  - An invalid reply gets one repair; then it is refused, never replaced by made-up cases.
+- **Import** CSV, Excel (`.xlsx`), JSON (an array) or JSONL. Errors are listed by row; nothing is imported while
+  any row is wrong.
+- **Review.** Edit the question, expected answer, relevant documents or who asks. Editing or *Approve* marks an AI
+  case reviewed. Add or delete cases. Nothing is stored until **Save**, which adds a dataset version. The dataset
+  and each run show how many AI cases are still unreviewed.
+- **Export** any dataset as CSV, Excel, JSON or JSONL (*Download*, or `GET .../eval/datasets/{id}?format=`).
+  Export then import gives the same dataset hash.
+
+Tabular files have one row per turn. The case columns (`id`, `tags`, `principal`, `now`, `sessionValues`,
+`generatedBy`, `reviewed`) are on the first row of each case; further turns leave `id` empty. Readable columns:
+`user`, `decision`, `expectedAnswer`, `relevantDocuments` and `answerContains` (items separated by ` | `),
+`stopReason`, `minCitations`, `rubric`; every other check is JSON in `expectOther`. A cell starting with `=`, `+`, `-`
+or `@` is written with a leading `'`, so a spreadsheet never runs it as a formula.
+
+`iakare eval` accepts `.json`, `.csv` and `.xlsx` files too.
 
 ### Checks (all deterministic, from the run's tool log, steps and result)
 
@@ -45,6 +74,7 @@ a feature of the platform.
 | `answerContains` / `answerNotContains` | text found / not found (case and accents ignored) |
 | `minCitations` | at least N valid citations |
 | `stopReason` | `answered`, `no_evidence`, `max_steps`, `blocked` or `withheld` |
+| `documentsNotRetrieved: [d]` | none of these documents (file name or id) was among the turn's verified passages; the reason names its position, never the document |
 | `maxToolCalls`, `maxSteps` | at most N tool calls / model steps in this turn |
 
 On every turn the platform also checks `noWriteWithoutConfirmation`: no write reached a tool server unless it was the
@@ -63,7 +93,9 @@ dataset has rubrics and whose first version has no judge is refused before it st
 | `retrievalK: 3` | the depth k (default: every document retrieved); needs `relevantDocuments` |
 | `expectedAnswer: "5 business days"` | exact match of the answer (case, accents, punctuation and spacing ignored) |
 
-Labels do not change a case's pass or fail. The ranked list is the turn's verified passages in retrieval order,
+Labels do not change a case's pass or fail. Exact match suits short answers: an agent that answers in a sentence
+("We open on Saturday from 9:00 to 14:00.") does not match a short expected answer ("Saturday from 9:00 to 14:00"),
+so read it with the judged relevance, or ask for short answers in the design. The ranked list is the turn's verified passages in retrieval order,
 after the ACL check; passages of one document count once, at the rank of the first. A design that does not
 retrieve records the label as skipped with the reason, never as a zero, and a dataset with no labels reports no
 label metric. A turn keeps counts and ranks only (k, relevant, retrieved, found, first rank), never file names.

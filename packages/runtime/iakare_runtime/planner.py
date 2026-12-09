@@ -229,6 +229,12 @@ class PlannerGate:
             return f"planner limit reached: {self.daily_tokens} provider-reported tokens today (UTC) on this installation"
         return None
 
+    def record(self, input_tokens: int | None, output_tokens: int | None) -> None:
+        """Count an uncached planner call made outside `run` (the golden set, ADR-0030) against the same limits."""
+        self._roll()
+        self._calls.append(self._clock())
+        self._tokens += (input_tokens or 0) + (output_tokens or 0)
+
     async def run(self, key: str, call: Callable[[], Awaitable[PlannerRun]], *, refresh: bool = False) -> tuple[PlannerRun, str]:
         """(run, how): how is "cache", "shared" (joined an identical call in progress) or "call"."""
         if not refresh and (hit := self.cached(key)) is not None:

@@ -183,7 +183,12 @@ export function RunPanel({ stackId, latestRevision, onSaveVersion }: Props) {
         onRun={refresh}
       />
       {canAsk && status.revision !== null && (
-        <EvalPanel stackId={stackId} toolkits={status.serving.toolkits ?? []} evaluation={status.serving.evaluation ?? null} />
+        <EvalPanel
+          stackId={stackId}
+          principal={principal}
+          toolkits={status.serving.toolkits ?? []}
+          evaluation={status.serving.evaluation ?? null}
+        />
       )}
       {canAsk && status.revision !== null && (
         <DeployPanel stackId={stackId} latestRevision={status.revision} onChange={() => void refresh()} />

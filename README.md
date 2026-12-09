@@ -90,6 +90,10 @@ requests with 503 or 400 or went past the 30 s deadline during the recording; th
   latency p95, estimated cost) with totals, judge coverage and quality per version and model, and the run table with
   filters, paging and each run's steps and trace id (a link to Jaeger or another UI with `IAKARE_TRACE_UI_URL`).
   Real requests and evaluation turns are never mixed; an empty day stays empty (ADR-0027).
+- **Golden set (M4)** — *Evaluate → Golden set…* drafts test questions from passages of the documents you select
+  (with your consent for a hosted model). The platform, not the model, sets the labels: which document answers,
+  who may read it, the access-denied and out-of-scope cases. You review, edit and save them as a dataset version,
+  and import or export CSV, Excel or JSON (ADR-0030).
 - **Plan, approve, release (M4)** — *Plan release* lists what a saved version needs (model, embeddings, vector
   store, MCP tools with pinned schemas, credentials), what changes, who receives data and the limits, with a hash.
   Typing that hash approves it; apply checks every dependency for real and only then makes the version the
@@ -160,6 +164,7 @@ Details in [docs/architecture/overview.md](docs/architecture/overview.md).
 | Cost from a dated, versioned price table, all-or-nothing | An estimate must say which prices it used and never fill a gap with a guess | [0022](docs/adr/0022-estimated-cost-from-dated-prices.md) |
 | A model judges its own answers only when no judge is set, and says so | Self-judging favours its own answers; refused when chosen, labelled when it is the fallback | [0023](docs/adr/0023-judge-fallback-to-the-answering-model.md) |
 | A release changes only which version answers; approval names the plan hash | Apply must be explicit and bound to what was shown; a plan that changed is invalidated, never applied | [0028](docs/adr/0028-deployment-plan-approval-and-local-release.md) |
+| Generated test cases get their labels from construction, and stay "not reviewed" until a person checks them | A model must not decide what is true about the documents or who may read them | [0030](docs/adr/0030-golden-set-generation-review-and-files.md) |
 | Retrieval metrics only where the dataset has labels | No ground truth is inferred; a design without retrieval is skipped, never scored zero | [0029](docs/adr/0029-label-based-retrieval-metrics.md) |
 
 All decisions: [docs/adr](docs/adr/README.md).

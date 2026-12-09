@@ -25,6 +25,10 @@ mypy_path = ["packages/core", "packages/runtime", "apps/api", "apps/mcp-demo", "
 exclude = ["migrations/"]
 
 [[tool.mypy.overrides]]
+module = ["openpyxl", "openpyxl.*"]  # ships no type information
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
 module = ["iakare_api.migrations.*"]
 ignore_errors = true
 

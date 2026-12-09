@@ -5,6 +5,13 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased] — M3: agents with tools
 
 ### Added
+- Golden set (ADR-0030, M4-2): Run panel → *Evaluate* → *Golden set…* generates answerable, access-denied and
+  negative cases from passages of selected documents with a planner model (consent for hosted providers; labels set
+  by the platform, not the model), imports CSV, Excel, JSON or JSONL with errors by row, and lets you edit, approve,
+  add or delete cases before saving a dataset version. Datasets export as CSV, Excel, JSON or JSONL without loss.
+  New check `documentsNotRetrieved`; cases carry `generatedBy` and `reviewed`; datasets and runs count unreviewed AI
+  cases. `iakare eval` accepts `.json`, `.csv` and `.xlsx`. Dependencies: openpyxl 3.1.5 (MIT) and defusedxml 0.7.1
+  (PSF).
 - Deployment plan and local release (ADR-0028). `POST /api/v1/stacks/{id}/plans` builds typed, ordered operations
   with their impact and a hash; `.../plans/{id}/approve` must name that hash (expires in an hour, invalidated with
   reasons when the recomputed plan differs); `.../plans/{id}/apply` probes the model, embedder, vector store and MCP

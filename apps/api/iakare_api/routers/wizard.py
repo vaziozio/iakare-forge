@@ -115,7 +115,14 @@ class InterpretIn(BaseModel):
 def _planner(
     body: InterpretIn, settings: Settings, registry: Registry, session: Session, deps: RuntimeDeps
 ) -> tuple[Provider | None, str | None, dict[str, Any]]:
-    p = body.planner
+    return planner_access(body.planner, body.consent, "The description", settings, registry, session, deps)
+
+
+def planner_access(
+    p: PlannerIn | None, consent: bool, what: str, settings: Settings, registry: Registry, session: Session, deps: RuntimeDeps
+) -> tuple[Provider | None, str | None, dict[str, Any]]:
+    """The planner model a request chose (ADR-0014): the local model server, or a hosted provider only with consent
+    for what would be sent. A missing key or blocked endpoint returns no provider, with the reason."""
     if p is None:
         return None, None, {"provider": None, "egress": "none", "kind": None}
     model: str | None
@@ -136,11 +143,11 @@ def _planner(
         if not model:
             raise ProblemError(422, "Choose a planner model", f"{kind} has no documented default model: set modelId.")
         egress = "external"
-        if not body.consent:
+        if not consent:
             raise ProblemError(
                 422,
                 "Consent required",
-                f"The description would be sent to {kind}. Confirm that this is allowed (consent: true) or use local or rules.",
+                f"{what} would be sent to {kind}. Confirm that this is allowed (consent: true) or use the local model.",
             )
     try:
         provider = deps.provider_factory(kind, config, refs, make_lookup(session, settings.tenant_id, deps.cipher))

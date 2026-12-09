@@ -19,10 +19,11 @@ from iakare_api.models import EvalDataset, EvalResult, EvalRun, EvalScore, Run, 
 from iakare_api.runtime import scoring, serving, sessions
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_api.runtime.secret_store import make_lookup
+from iakare_core.evaluation import files
 from iakare_core.evaluation import judge as judging
 from iakare_core.evaluation import retrieval as retrieval_metrics
 from iakare_core.evaluation.assertions import AssertionResult, ObservedCall, TurnObservation, check, invariant
-from iakare_core.evaluation.models import Case, dataset_hash, parse_jsonl
+from iakare_core.evaluation.models import Case, dataset_hash
 from iakare_core.evaluation.report import Environment, Policy, RunConfig, build_report
 from iakare_core.registry.loader import Registry
 from iakare_runtime.actions import Decision
@@ -42,7 +43,12 @@ FINISHED = ("succeeded", "failed", "cancelled")
 
 def add_dataset(session: Session, stack: Stack, name: str, text: str) -> tuple[EvalDataset, bool]:
     """A validated upload becomes version N+1 of `name`; the same content as the latest version returns it."""
-    cases, errors = parse_jsonl(text)
+    return add_file(session, stack, name, text.encode("utf-8"), "jsonl")
+
+
+def add_file(session: Session, stack: Stack, name: str, data: bytes, fmt: files.Format) -> tuple[EvalDataset, bool]:
+    """Any supported file format (ADR-0030), validated as a whole: on any error nothing is stored."""
+    cases, errors = files.parse(data, fmt)
     if errors:
         raise ProblemError(
             422,
@@ -92,6 +98,9 @@ def dataset_out(row: EvalDataset) -> dict[str, Any]:
         "turns": sum(len(c.turns) for c in cases),
         "assertions": sum(c.assertion_count() for c in cases),
         "rubrics": sum(c.rubric_count() for c in cases),
+        # ADR-0030: AI-generated cases, and those no person edited or approved yet.
+        "generated": sum(1 for c in cases if c.generatedBy),
+        "unreviewedGenerated": sum(1 for c in cases if c.generatedBy and not c.reviewed),
         "tags": sorted({t for c in cases for t in c.tags}),
         "createdAt": row.created_at.isoformat(),
     }
@@ -185,6 +194,7 @@ def start_run(session: Session, stack: Stack, registry: Registry, config: RunCon
         "datasetHash": dataset.content_hash,
         "judge": judge_ref,
         "dailyBudgetUsd": budget,
+        "unreviewedGenerated": sum(1 for c in cases if c.generatedBy and not c.reviewed),
     }
     stored["turns"] = sum(len(c.turns) for c in cases) * len(targets) * config.repetitions
     run = EvalRun(tenant_id=stack.tenant_id, stack_id=stack.id, dataset_id=dataset.id, config=stored, status="queued", total=total, done=0)
@@ -234,6 +244,7 @@ def run_out(run: EvalRun, dataset: EvalDataset | None = None) -> dict[str, Any]:
         "tags": c.get("tags", []),
         "judgedMetrics": c.get("judgedMetrics", []),
         "judge": c.get("judge"),
+        "unreviewedGenerated": c.get("unreviewedGenerated", 0),
         "createdAt": run.created_at.isoformat(),
         "startedAt": run.started_at.isoformat() if run.started_at else None,
         "finishedAt": run.finished_at.isoformat() if run.finished_at else None,
@@ -290,6 +301,7 @@ def _observation(result: Any, user_confirmed_input: bool) -> TurnObservation:
         stop_reason=result.stop_reason,
         steps=sum(1 for s in result.spans if s.name == "model.generate"),
         user_confirmed=confirmed,
+        retrieved=result.retrieved,
     )
 
 

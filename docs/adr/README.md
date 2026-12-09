@@ -30,3 +30,4 @@
 | [0027](0027-runs-view-and-dashboard.md) | A Runs view with a dashboard and a run table (M4) |
 | [0028](0028-deployment-plan-approval-and-local-release.md) | Deployment plan, approval bound to its hash, and a local release (M4) |
 | [0029](0029-label-based-retrieval-metrics.md) | Label-based retrieval metrics (recall@k, MRR, nDCG@k) and exact match (M4) |
+| [0030](0030-golden-set-generation-review-and-files.md) | Golden set: generated from passages, labels by construction, reviewed before trust (M4-2) |

@@ -69,6 +69,10 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
   before the operation is recorded, not a lock. The approving principal is the unauthenticated
   `X-Iakare-Principal` until login (M5). `verify` runs the probes only; there is no smoke request yet. A model the
   provider does not list is a warning, not a failure.
+- **Golden set (ADR-0030).** Generated cases are single-turn. Documents are sampled evenly, not by structure
+  (M3-13). Exact match rarely holds for sentence-length answers. The planner's questions are only as good as the
+  passages and the model: review them before trusting a gate. Private documents can be selected only by their owner
+  (the Run panel's user, not authenticated until M5).
 - **Label-based metrics (ADR-0029).** Binary relevance by document only (no graded labels, no precision@k, no
   passage labels), offline only, and measured through the agent: the retriever is not evaluated on its own.
 - **Cost budgets are estimates (ADR-0026).** `maxCostUsd` is checked after each model call, so a run can exceed it
