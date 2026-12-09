@@ -56,8 +56,11 @@ class RuntimeFailure(Exception):
         provider_status: int | None = None,
         provider_code: str | None = None,
         provider_message: str | None = None,
+        agent_deadline: bool = False,
     ) -> None:
         super().__init__(message)
+        # The agent's own deadline (`deadlineMs`) ended the run, not a provider or a tool (BACKLOG M4-11).
+        self.agent_deadline = agent_deadline
         self.code = code
         self.message = message
         self.retryable = code in RETRYABLE if retryable is None else retryable
@@ -69,6 +72,8 @@ class RuntimeFailure(Exception):
     def diagnostics(self) -> dict[str, Any]:
         """What a span and a log line may keep about this failure: no prompt, argument, result or credential."""
         out: dict[str, Any] = {"errorCode": self.code.value}
+        if self.agent_deadline:
+            out["agentDeadline"] = True
         for key, value in (
             ("providerStatus", self.provider_status),
             ("providerCode", self.provider_code),

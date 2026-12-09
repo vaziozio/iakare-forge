@@ -7,6 +7,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from iakare_core.deploy_cli import add_commands as add_deploy_commands
 from iakare_core.eval_cli import ApiError, add_commands
 from iakare_core.harness.validate import validate_document
 from iakare_core.ir.canonical import semantic_hash
@@ -71,6 +72,7 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--format", choices=["yaml", "json"], default="yaml")
     m.set_defaults(func=cmd_migrate)
     add_commands(sub)
+    add_deploy_commands(sub)
     args = parser.parse_args(argv)
     try:
         code: int = args.func(args)

@@ -1,15 +1,31 @@
 // Pure helpers of the Evaluate panel (ADR-0018): same target and policy syntax as the `iakare eval` CLI.
-import type { CostEstimate, CostSum, EvalCost, EvalPolicy, EvalTargetIn, JudgedSummary, Rate, RunScore } from "../api/client";
+import type {
+  CostEstimate,
+  CostSum,
+  EvalCost,
+  EvalPolicy,
+  EvalTargetIn,
+  JudgedSummary,
+  LabeledSummary,
+  Rate,
+  RunScore,
+} from "../api/client";
 
 const METRICS = new Set([
   "passRate",
   "assertionPassRate",
   "writesWithoutConfirmation",
   "providerErrorRate",
+  "agentTimeoutRate",
+  "errorRate",
   "flakyCases",
   "faithfulness",
   "answerRelevance",
   "taskSuccess",
+  "recallAtK",
+  "mrr",
+  "ndcgAtK",
+  "exactMatch",
 ]);
 
 const METRIC_NAMES: Record<string, string> = {
@@ -33,6 +49,11 @@ export function judgedText(j: JudgedSummary | null | undefined): string {
   const rest = [j.skipped && `${j.skipped} skipped`, j.failed && `${j.failed} failed`].filter(Boolean).join(", ");
   const value = j.value === null ? "not measured" : String(j.value);
   return `${value} over ${j.scored} scored${rest ? ` (${rest})` : ""}`;
+}
+/** A label-based metric (ADR-0029): mean over the labeled turns measured. */
+export function labeledText(l: LabeledSummary | null | undefined): string {
+  if (!l) return "no labels";
+  return `${l.value} over ${l.measured} labeled turn${l.measured === 1 ? "" : "s"}`;
 }
 /** Dollars with enough digits for fractions of a cent: "$0.000123". */
 export function usdText(v: number | null | undefined): string {

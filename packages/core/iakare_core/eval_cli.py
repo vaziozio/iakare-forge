@@ -119,9 +119,11 @@ def _print_report(run: dict[str, Any], out: Callable[[str], None]) -> None:
     out(f"run {run['id']}: {run['status']} ({run['done']}/{run['total']} case executions)")
     for label, s in (rep.get("targets") or {}).items():
         pr, ar, er = s["passRate"], s["assertionPassRate"], s["providerErrorRate"]
+        at = s.get("agentTimeoutRate") or {"numerator": 0, "denominator": er["denominator"]}
         out(
             f"  {label}: cases passed {pr['numerator']}/{pr['denominator']}, assertions {ar['numerator']}/{ar['denominator']}, "
-            f"provider errors {er['numerator']}/{er['denominator']}, flaky {len(s['flakyCases'])}, "
+            f"provider errors {er['numerator']}/{er['denominator']}, "
+            f"agent timeouts {at['numerator']}/{at['denominator']}, flaky {len(s['flakyCases'])}, "
             f"writes without confirmation {s['writesWithoutConfirmation']}, latency p50 {s['latencyMs']['p50']} ms"
         )
         for metric in ("faithfulness", "answerRelevance", "taskSuccess"):

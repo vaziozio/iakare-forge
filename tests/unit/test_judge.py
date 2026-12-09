@@ -49,7 +49,7 @@ def test_labels_map_to_a_versioned_scale() -> None:
     ]
     assert judge.parse("task_success", '{"label": "pass"}').score == 1.0
     assert judge.parse("task_success", '{"label": "fail"}').score == 0.0
-    assert judge.METRIC_VERSIONS["faithfulness"] == "faithfulness@1" and judge.PROMPT_VERSION == "judge-v1"
+    assert judge.METRIC_VERSIONS["faithfulness"] == "faithfulness@1" and judge.PROMPT_VERSION == "judge-v2"
 
 
 def test_skips_are_decided_before_calling_the_judge() -> None:
@@ -131,3 +131,32 @@ def test_judged_metrics_in_the_report_and_the_gate() -> None:
     assert failing["status"] == "fail"
     never = gate({"r1": s}, [Policy(metric="answerRelevance", op=">=", value=0.5)], complete=True)
     assert never["status"] == "insufficient"  # missing evidence never passes
+
+
+def test_a_failed_rubric_keeps_a_reason_from_the_closed_list_only() -> None:
+    """ADR-0025: why a rubric failed, never free text."""
+    out = judge.parse("task_success", '{"label": "fail", "reason": "missing_information"}')
+    assert (out.status, out.score, out.label, out.reason) == ("evaluated", 0.0, "fail", "missing_information")
+    free = judge.parse("task_success", '{"label": "fail", "reason": "the agent forgot the price of the manicure"}')
+    assert free.status == "evaluated" and free.reason == "unspecified"
+    assert judge.parse("task_success", '{"label": "pass", "reason": "off_topic"}').reason is None
+    assert "missing_information" in judge.SYSTEM["task_success"]
+
+
+def test_the_judge_sees_the_previous_turn_and_what_the_agent_did() -> None:
+    data = judge.JudgeInput(
+        "não",
+        "Tudo bem, não marquei.",
+        ("platform note: declined",),
+        ("action book: declined -> rejected",),
+        before=("amanhã 10h?", "Confirma?"),
+    )
+    _, user = judge.request("faithfulness", data)
+    assert user.index("<<<BEGIN CONVERSATION BEFORE>>>") < user.index("<<<BEGIN QUESTION>>>")
+    assert "Agent: Confirma?" in user and "<<<BEGIN DID>>>\naction book: declined -> rejected" in user
+    _, relevance = judge.request("answer_relevance", data)
+    assert "CONVERSATION BEFORE" in relevance and "DID" not in relevance
+    _, alone = judge.request("answer_relevance", judge.JudgeInput("q", "a"))
+    assert "CONVERSATION BEFORE" not in alone
+    assert all("CONVERSATION BEFORE, when present" in s for s in judge.SYSTEM.values())
+    assert judge.precheck("faithfulness", judge.JudgeInput("não", "ok", actions=("action book: declined -> rejected",))) is None

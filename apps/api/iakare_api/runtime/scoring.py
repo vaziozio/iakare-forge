@@ -31,7 +31,14 @@ from iakare_runtime.factory import model_kind
 
 log = logging.getLogger("iakare.scoring")
 
-FIXED_ANSWERS = {"blocked", "withheld", "no_evidence", "max_steps"}  # platform texts, not the model's answer
+FIXED_ANSWERS = {
+    "blocked",
+    "withheld",
+    "no_evidence",
+    "max_steps",
+    "action_refused",
+    "cost_limit",
+}  # platform texts, not the model's answer
 
 
 def judge_input(result: InvokeResult, rubric: str | None = None) -> judge.JudgeInput:
@@ -46,6 +53,7 @@ def judge_input(result: InvokeResult, rubric: str | None = None) -> judge.JudgeI
         evidence=tuple(result.evidence),
         actions=actions,
         rubric=rubric,
+        before=result.previous,
     )
 
 
@@ -118,6 +126,44 @@ def apply(row: EvalScore, judged: judging.Judged) -> None:
 def scores_of(session: Session, run_id: str) -> list[dict[str, Any]]:
     rows = session.scalars(select(EvalScore).where(EvalScore.run_id == run_id).order_by(EvalScore.source, EvalScore.metric)).all()
     return [score_out(r) for r in rows]
+
+
+def _kind_model(node: PlanNode) -> tuple[str | None, str | None]:
+    try:
+        kind: str | None = model_kind(node.component)
+    except RuntimeFailure:
+        kind = None
+    return kind, (str(node.config.get("modelId") or "") or None)
+
+
+def evaluation_spend_today(session: Session, project_id: str) -> tuple[float, int]:
+    """Estimated evaluation spend today (UTC) in a project (ADR-0026): offline evaluation turns (`source = eval`) and
+    judge calls of every score, online and offline. Returns (usd, parts without an estimate)."""
+    day = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    turns = (
+        select(Run.cost_usd)
+        .join(Stack, Stack.id == Run.stack_id)
+        .where(Stack.project_id == project_id, Run.source == "eval", Run.created_at >= day)
+    )
+    scores = select(EvalScore.cost_usd).where(EvalScore.project_id == project_id, EvalScore.created_at >= day, EvalScore.judge_calls > 0)
+    costs = [*session.scalars(turns), *session.scalars(scores)]
+    return sum(c for c in costs if c is not None), sum(1 for c in costs if c is None)
+
+
+def budget_problem(session: Session, project_id: str, budget: float | None, models: list[tuple[str | None, str | None]]) -> str | None:
+    """Why the design's daily evaluation budget does not allow more spend now, or None (ADR-0026): every model that
+    would be called must be priced, and today's spend must be under the budget."""
+    if budget is None:
+        return None
+    for kind, model in models:
+        if not pricing.has_price(kind, model):
+            return f"budget_unverifiable: {kind}/{model} has no price, so maxDailyEvaluationCostUsd cannot be checked"
+    spent, missing = evaluation_spend_today(session, project_id)
+    if missing:
+        return f"budget_unverifiable: {missing} evaluation calls today have no cost estimate"
+    if spent >= budget:
+        return f"daily_cost_budget: {spent:.4f} USD spent today of {budget:.4f} USD (runtime.maxDailyEvaluationCostUsd)"
+    return None
 
 
 def judge_calls_today(session: Session, project_id: str) -> int:
@@ -203,7 +249,10 @@ class OnlineScorer:
             reason = f"answer_{result.stop_reason}"
         else:
             cap = self.deps.settings.eval_daily_judge_calls
-            if cap > 0 and judge_calls_today(session, stack.project_id) + len(metrics) > cap:
+            money = budget_problem(session, stack.project_id, evaluation.daily_budget_usd, [_kind_model(evaluation.judge)])
+            if money is not None:
+                reason = money.split(":", 1)[0]  # daily_cost_budget | budget_unverifiable
+            elif cap > 0 and judge_calls_today(session, stack.project_id) + len(metrics) > cap:
                 reason = "budget"
             elif self.queue.full():
                 reason = "queue_full"

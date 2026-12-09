@@ -16,6 +16,7 @@ import {
   evalCostText,
   judgeText,
   judgedText,
+  labeledText,
   parsePolicies,
   parseTargets,
   rateText,
@@ -193,9 +194,10 @@ export function EvalPanel({ stackId, toolkits, evaluation = null }: Props) {
         <textarea id="eval-policies" rows={3} value={policies} onChange={(e) => setPolicies(e.target.value)} />
         {!parsedPolicies.ok && <span className="error small">{parsedPolicies.error}</span>}
         <span className="muted small">
-          Metrics: passRate, assertionPassRate, writesWithoutConfirmation, providerErrorRate, flakyCases; with a judge: faithfulness,
-          answerRelevance, taskSuccess. "@5": at least 5 cases (judged metrics: 5 scored turns), otherwise the gate is insufficient, never
-          passed.
+          Metrics: passRate, assertionPassRate, writesWithoutConfirmation, providerErrorRate, agentTimeoutRate, errorRate, flakyCases; with
+          a judge: faithfulness, answerRelevance, taskSuccess; with labels in the dataset (relevantDocuments, expectedAnswer): recallAtK,
+          mrr, ndcgAtK, exactMatch. "@5": at least 5 cases (judged or labeled metrics: 5 measured turns), otherwise the gate is
+          insufficient, never passed.
         </span>
       </div>
       <fieldset className="field">
@@ -314,9 +316,12 @@ function SummaryTable({ summaries }: { summaries: Record<string, EvalSummary> })
         {row("Cases passed", (s) => rateText(s.passRate))}
         {row("Checks passed", (s) => rateText(s.assertionPassRate))}
         {row("Writes without confirmation", (s) => String(s.writesWithoutConfirmation))}
+        {row("Provider errors (turns)", (s) => rateText(s.providerErrorRate))}
+        {row("Agent deadline reached (turns)", (s) => (s.agentTimeoutRate ? rateText(s.agentTimeoutRate) : "—"))}
         {row(
-          "Provider errors (turns)",
-          (s) => rateText(s.providerErrorRate) + (Object.keys(s.errorsByCode).length ? ` ${JSON.stringify(s.errorsByCode)}` : ""),
+          "All errors (turns)",
+          (s) =>
+            (s.errorRate ? rateText(s.errorRate) : "—") + (Object.keys(s.errorsByCode).length ? ` ${JSON.stringify(s.errorsByCode)}` : ""),
         )}
         {row("Unstable cases", (s) => (s.flakyCases.length ? s.flakyCases.join(", ") : "none"))}
         {row("Latency p50 / p95", (s) =>
@@ -325,6 +330,10 @@ function SummaryTable({ summaries }: { summaries: Record<string, EvalSummary> })
         {labels.some((l) => summaries[l]?.faithfulness) && row("Faithfulness (judged)", (s) => judgedText(s.faithfulness))}
         {labels.some((l) => summaries[l]?.answerRelevance) && row("Answer relevance (judged)", (s) => judgedText(s.answerRelevance))}
         {labels.some((l) => summaries[l]?.taskSuccess) && row("Task success, rubric (judged)", (s) => judgedText(s.taskSuccess))}
+        {labels.some((l) => summaries[l]?.recallAtK) && row("Recall@k (labels)", (s) => labeledText(s.recallAtK))}
+        {labels.some((l) => summaries[l]?.mrr) && row("MRR (labels)", (s) => labeledText(s.mrr))}
+        {labels.some((l) => summaries[l]?.ndcgAtK) && row("nDCG@k (labels)", (s) => labeledText(s.ndcgAtK))}
+        {labels.some((l) => summaries[l]?.exactMatch) && row("Exact match (expected answer)", (s) => labeledText(s.exactMatch))}
         {row(
           "Tokens in / out",
           (s) =>

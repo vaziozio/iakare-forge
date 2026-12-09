@@ -25,6 +25,7 @@ from iakare_core.ir.models import EdgeKind, StackSpec
 from iakare_core.plugins.contracts import ErrorCode
 from iakare_core.registry.loader import Registry
 from iakare_runtime import guardrails, rag
+from iakare_runtime import messages as replies
 from iakare_runtime.actions import (
     DEFAULT_TTL_SECONDS,
     ActionStore,
@@ -78,6 +79,8 @@ class ServingPlan:
     input_guard: PlanNode | None = None
     output_guard: PlanNode | None = None
     evaluation: EvaluationPlan | None = None
+    # runtime.maxDailyEvaluationCostUsd of the design (ADR-0026): None means no money budget for evaluations.
+    eval_budget_usd: float | None = None
 
 
 @dataclass(frozen=True)
@@ -95,6 +98,7 @@ class EvaluationPlan:
     # ADR-0023: no judge on the port, so the answering model judges its own answers (a known bias, labelled).
     self_judged: bool = False
     judge_problem: str | None = None  # why the connected judge cannot be used (online off, offline refused)
+    daily_budget_usd: float | None = None  # runtime.maxDailyEvaluationCostUsd (ADR-0026)
 
 
 @dataclass(frozen=True)
@@ -292,7 +296,10 @@ def compile_serving(stack: StackSpec, registry: Registry) -> ServingPlan:
         raise NotRunnable(g.reasons or [{"node": "", "reason": "incomplete serving path"}])
 
     used = {p.qid for p in (entry, agent, response, model, retrieval, vector, embedder, memory, input_guard, output_guard, *toolkits) if p}
+    budget = _eval_budget(stack)
     evaluation = _evaluation(g, model)
+    if evaluation is not None:
+        evaluation = replace(evaluation, daily_budget_usd=budget)
     not_executed = []
     for qid, fn in sorted(g.flat.nodes.items()):
         if qid in used:
@@ -319,7 +326,18 @@ def compile_serving(stack: StackSpec, registry: Registry) -> ServingPlan:
         input_guard,
         output_guard,
         evaluation,
+        budget,
     )
+
+
+def _eval_budget(stack: StackSpec) -> float | None:
+    """runtime.maxDailyEvaluationCostUsd: a number >= 0, or unset/null for no budget (ADR-0026)."""
+    raw = stack.runtime.get("maxDailyEvaluationCostUsd")
+    if raw is None:
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, int | float) or raw < 0:
+        raise NotRunnable([{"node": "", "reason": "runtime.maxDailyEvaluationCostUsd must be a number >= 0 or null"}])
+    return float(raw)
 
 
 def _evaluation(g: _Graph, model: PlanNode | None = None) -> EvaluationPlan | None:
@@ -502,7 +520,7 @@ class InvokeResult:
     output_tokens: int | None
     spans: list[Span]
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
-    stop_reason: str = "answered"  # answered | no_evidence | max_steps | blocked | withheld
+    stop_reason: str = "answered"  # answered | no_evidence | max_steps | blocked | withheld | action_refused | cost_limit
     guardrails: list[dict[str, Any]] = field(default_factory=list)
     instructions_hash: str | None = None
     pending_action: dict[str, Any] | None = None  # waiting for the user's confirmation (ADR-0017)
@@ -513,6 +531,10 @@ class InvokeResult:
     # What the model received, as sent (after the design's redaction): for a judge (ADR-0021). In memory only.
     sent_question: str = ""
     evidence: list[str] = field(default_factory=list)
+    # The previous exchange of the session (question, answer) as remembered: context for a judge (ADR-0025). In memory.
+    previous: tuple[str, str] | None = None
+    # Verified passages in rank order ({documentId, filename}), None when the design does not retrieve. In memory only.
+    retrieved: list[dict[str, Any]] | None = None
 
 
 Clock = Callable[[], datetime]
@@ -536,16 +558,25 @@ class Tracer:
             span.duration_ms = round((time.perf_counter() - self.t0) * 1000 - span.start_ms, 1)
 
 
+_DEADLINE_SLACK_S = 0.05
+
+
+def _spent(tracer: Tracer, kind: str | None) -> float | None:
+    """Estimated cost of the run's model calls so far (ADR-0026); None when a call cannot be priced."""
+    spans = [{"name": s.name, "attributes": s.attributes} for s in tracer.spans]
+    return pricing.run_cost(kind, spans).usd
+
+
 def _timeout_s(node: PlanNode, deadline: float) -> float:
     remaining = deadline - time.monotonic()
     if remaining <= 0:
-        raise RuntimeFailure(ErrorCode.timeout, "deadline exceeded")
+        raise RuntimeFailure(ErrorCode.timeout, "deadline exceeded", agent_deadline=True)
     return min(remaining, int(node.config.get("timeoutMs") or 30000) / 1000)
 
 
 OnDelta = Callable[[str], Awaitable[None]]
 OnTool = Callable[[dict[str, Any]], Awaitable[None]]
-STEP_LIMIT_ANSWER = "I could not finish this request within the agent's step limit."
+STEP_LIMIT_ANSWER = replies.text("step_limit")  # English; the agent's language comes from messages (ADR-0024)
 
 
 MODEL_RETRY_DELAY_S = 1.5
@@ -654,7 +685,12 @@ async def invoke(
         async with asyncio.timeout(deadline_ms / 1000):
             return await _run(ctx, question, toolkits or [], tracer, deadline, on_delta, on_tool, decision)
     except TimeoutError:
-        raise RuntimeFailure(ErrorCode.timeout, f"deadline of {deadline_ms} ms exceeded") from None
+        raise RuntimeFailure(ErrorCode.timeout, f"deadline of {deadline_ms} ms exceeded", agent_deadline=True) from None
+    except RuntimeFailure as exc:
+        # A call cut short because the run's deadline was spent (its timeout is the time left) is the agent's deadline.
+        if exc.code == ErrorCode.timeout and time.monotonic() >= deadline - _DEADLINE_SLACK_S:
+            exc.agent_deadline = True
+        raise
 
 
 @dataclass(frozen=True)
@@ -672,6 +708,8 @@ class _Context:
     session_values: dict[str, str] = field(default_factory=dict)  # given by the channel, bound to tool arguments
     execute_writes: bool = True
     observed: list[dict[str, Any]] = field(default_factory=list)  # see InvokeResult.observed_calls
+    # The verified passages in rank order (document id, file name): for label-based retrieval metrics. In memory only.
+    retrieved: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _values(ctx: _Context, action_id: str | None = None) -> dict[str, str | None]:
@@ -836,6 +874,7 @@ async def _retrieve(ctx: _Context, question: str, tracer: Tracer, deadline: floa
         for h in hits
         if h.id in records
     ]
+    ctx.retrieved[:] = [{"documentId": c.document_id, "filename": c.filename} for c in candidates]
     sources = rag.assemble(candidates, plan.retrieval.config.get("tokenBudget"))
     tracer.spans[-1].attributes.update(hits=len(hits), verified=len(candidates), used=len(sources))
     return sources
@@ -890,6 +929,7 @@ async def _run(
     plan = ctx.plan
     raw_question = question
     model_id = str(plan.model.config.get("modelId"))
+    language = replies.language_of(plan.agent.config)
     guard_log: list[dict[str, Any]] = []
     if plan.input_guard:
         check = guardrails.check_input(question, plan.input_guard.config)
@@ -906,9 +946,9 @@ async def _run(
             # Nothing runs and nothing is remembered: no retrieval, no model call, no memory write.
             tracer.spans[-1].status = "blocked"
             if on_delta:
-                await on_delta(guardrails.INPUT_BLOCKED_ANSWER)
+                await on_delta(replies.text("input_blocked", language))
             return InvokeResult(
-                guardrails.INPUT_BLOCKED_ANSWER,
+                replies.text("input_blocked", language),
                 [],
                 [],
                 False,
@@ -944,6 +984,8 @@ async def _run(
             ctx.session_id, max_messages=int(cfg.get("maxMessages") or 20), ttl_seconds=int(cfg.get("ttlSeconds") or 3600)
         )
 
+    previous = _previous(history)
+
     def remember(answer: str) -> None:
         # Only the question and the final answer are kept; tool calls and their results are never stored.
         if plan.memory and ctx.memory and ctx.session_id:
@@ -953,15 +995,27 @@ async def _run(
     sources = found or []
     if plan.retrieval and not sources and not toolkits:
         # No evidence and no tools: answer honestly without calling the model.
-        answer = rag.NO_EVIDENCE
+        answer = replies.text("no_evidence", language)
         if plan.output_guard:
-            out = guardrails.check_output(answer, plan.output_guard.config, grounded=False, exempt=True)
+            out = guardrails.check_output(answer, plan.output_guard.config, grounded=False, exempt=True, language=language)
             await tracer.span("guardrail.output", plan.output_guard.qid, lambda: _now(out), outcome=out.outcome, redactions={})
             guard_log.append(out.record(plan.output_guard.qid))
         if on_delta:
             await on_delta(answer)
         remember(answer)
-        return InvokeResult(answer, [], [], True, model_id, None, None, tracer.spans, stop_reason="no_evidence", guardrails=guard_log)
+        return InvokeResult(
+            answer,
+            [],
+            [],
+            True,
+            model_id,
+            None,
+            None,
+            tracer.spans,
+            stop_reason="no_evidence",
+            guardrails=guard_log,
+            retrieved=list(ctx.retrieved),
+        )
 
     tool_defs, owner = await _offer_tools(toolkits, tracer) if toolkits else ([], {})
     tool_log: list[dict[str, Any]] = []
@@ -977,9 +1031,44 @@ async def _run(
             tool_log.append(entry)
             if on_tool:
                 await on_tool(entry)
+        if action_result["status"] == "refused":
+            # Nothing was applied (no such action, expired, already handled): a fixed reply in the agent's language,
+            # without a model call that could answer "not in the documents" or claim the action happened (ADR-0024).
+            answer = replies.text(replies.refusal_key(str(action_result["reason"] or "")), language)
+            if plan.output_guard:
+                out = guardrails.check_output(answer, plan.output_guard.config, grounded=False, exempt=True, language=language)
+                await tracer.span("guardrail.output", plan.output_guard.qid, lambda: _now(out), outcome=out.outcome, redactions={})
+                guard_log.append(out.record(plan.output_guard.qid))
+            if on_delta:
+                await on_delta(answer)
+            remember(answer)
+            return InvokeResult(
+                answer,
+                [],
+                [],
+                False,
+                model_id,
+                None,
+                None,
+                tracer.spans,
+                tool_log,
+                "action_refused",
+                guard_log,
+                action=action_result,
+                retrieved=list(ctx.retrieved) if plan.retrieval else None,
+            )
+    # With afterDecline "ask" (the default), a "no" never ends in a new proposal in the same turn: write tools are not
+    # offered, and a call to one is refused. "allowNewProposal" lets the agent offer another write, still confirmed.
+    declined = (
+        action_result is not None
+        and action_result["status"] == "rejected"
+        and plan.agent.config.get("afterDecline", "ask") != "allowNewProposal"
+    )
+    if declined:
+        tool_defs = [d for d in tool_defs if not owner[d.name].needs_confirmation(d.name)]
     instructions = plan.agent.config.get("instructions")
     system = rag.agent_system(
-        rag.system_prompt(retrieval=plan.retrieval is not None, tools=bool(tool_defs), sources=bool(sources)),
+        rag.system_prompt(retrieval=plan.retrieval is not None, tools=bool(tool_defs), sources=bool(sources), language=language),
         instructions=instructions,
         now=ctx.now,
     )
@@ -996,6 +1085,16 @@ async def _run(
     configured_calls = plan.agent.config.get("maxToolCalls")
     max_calls = 3 if configured_calls is None else int(configured_calls)
     usage = _Usage()
+    # ADR-0026: the run's budget is checked after each model call from the dated price table; unpriced fails closed.
+    max_cost = plan.agent.config.get("maxCostUsd")
+    kind = MODEL_KINDS.get(component_id(plan.model.component))
+    if max_cost is not None and not pricing.has_price(kind, str(plan.model.config["modelId"])):
+        raise RuntimeFailure(
+            ErrorCode.unsupported,
+            f"maxCostUsd is set but {kind}/{plan.model.config['modelId']} has no price in table "
+            f"{pricing.table().version}: remove the limit or use a priced model",
+            retryable=False,
+        )
     calls_made = 0
     proposed: PendingAction | None = None
     final: Completion | None = None
@@ -1035,6 +1134,12 @@ async def _run(
             toolCalls=len(completion.tool_calls) if offer else 0,
         )
         usage.add(completion)
+        if max_cost is not None and completion.tool_calls and offer:
+            spent = _spent(tracer, kind)
+            tracer.spans[-1].attributes.update(spentUsd=spent)
+            if spent is None or spent >= float(max_cost):
+                stop_reason = "cost_limit"  # the call that crossed it is paid; no further call is made
+                break
         if not completion.tool_calls or not offer:
             final, streamed = completion, stream_now is not None
             if completion.tool_calls and not completion.text.strip():
@@ -1052,6 +1157,8 @@ async def _run(
                     status, reason = "blocked", "tool call budget of the agent is exhausted"
                 elif proposed is not None:
                     status, reason = "blocked", "one action at a time: the user has to answer the pending one first"
+                elif declined:
+                    status, reason = "blocked", "the user just declined an action: ask what they want before proposing another"
                 else:
                     proposed, reason = await _propose(ctx, writer, call, tracer)
                     status = "pending" if proposed is not None else "blocked"
@@ -1083,16 +1190,21 @@ async def _run(
     else:
         stop_reason = "max_steps"
 
-    answer = final.text if final is not None and final.text.strip() else STEP_LIMIT_ANSWER
-    if final is None or not final.text.strip():
-        stop_reason = "max_steps"
+    if stop_reason == "cost_limit":
+        answer = replies.text("cost_limit", language)
+    else:
+        answer = final.text if final is not None and final.text.strip() else replies.text("step_limit", language)
+        if final is None or not final.text.strip():
+            stop_reason = "max_steps"
     used, invalid = rag.cited(answer, sources)
     redact_sources = False
     if plan.output_guard:
         cfg = plan.output_guard.config
-        exempt = stop_reason == "max_steps" or answer.strip().startswith(rag.NO_EVIDENCE)
-        grounded = bool(used) or any(t["status"] in ("ok", "pending") for t in tool_log)
-        out = guardrails.check_output(answer, cfg, grounded=grounded, exempt=exempt)
+        exempt = stop_reason in ("max_steps", "cost_limit") or replies.is_no_evidence(answer)
+        # A decision the platform applied (declined, executed, simulated, failed) is a fact the answer can report.
+        decided = action_result is not None and action_result["status"] in ("rejected", "executed", "simulated", "failed")
+        grounded = bool(used) or decided or any(t["status"] in ("ok", "pending") for t in tool_log)
+        out = guardrails.check_output(answer, cfg, grounded=grounded, exempt=exempt, language=language)
         record = out.record(plan.output_guard.qid)
         if out.outcome == "withheld":
             stop_reason, used, invalid = "withheld", [], []
@@ -1130,7 +1242,7 @@ async def _run(
         }
         for s in used
     ]
-    no_evidence = bool(plan.retrieval) and answer.strip().startswith(rag.NO_EVIDENCE)
+    no_evidence = bool(plan.retrieval) and replies.is_no_evidence(answer)
     if no_evidence and stop_reason == "answered":
         stop_reason = "no_evidence"
     return InvokeResult(
@@ -1151,7 +1263,17 @@ async def _run(
         list(ctx.observed),
         question,
         evidence,
+        previous,
+        list(ctx.retrieved) if plan.retrieval else None,
     )
+
+
+def _previous(history: list[ChatMessage]) -> tuple[str, str] | None:
+    """The last remembered exchange (question, answer), for a judge's context (ADR-0025)."""
+    for i in range(len(history) - 1, 0, -1):
+        if history[i].role == "assistant" and history[i - 1].role == "user":
+            return history[i - 1].content, history[i].content
+    return None
 
 
 def _observed(tool: str, status: str, arguments: dict[str, Any] | None, *, write: bool, confirmed: bool = False) -> dict[str, Any]:

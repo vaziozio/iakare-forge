@@ -5,6 +5,7 @@ import {
   evalCostText,
   judgeText,
   judgedText,
+  labeledText,
   parsePolicies,
   parseTargets,
   rateText,
@@ -49,6 +50,9 @@ describe("evaluation panel helpers", () => {
       "Answer relevance: not scored (timeout)",
     );
     expect(judgedText(null)).toBe("not asked");
+    expect(labeledText(null)).toBe("no labels");
+    expect(labeledText({ value: 0.5, measured: 2 })).toBe("0.5 over 2 labeled turns");
+    expect(parsePolicies("recallAtK>=0.8@5").ok).toBe(true);
     expect(judgedText({ value: 0.75, scored: 2, asked: 4, skipped: 1, failed: 1, reasons: {} })).toBe(
       "0.75 over 2 scored (1 skipped, 1 failed)",
     );

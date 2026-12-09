@@ -8,7 +8,10 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
+
 from iakare_booking_demo.server import build_server
+from iakare_runtime import messages
 from iakare_runtime.actions import Decision, InMemoryActions, reply_decision
 from iakare_runtime.executor import compile_serving, invoke
 from iakare_runtime.factory import embedding_fingerprint
@@ -20,6 +23,7 @@ from tests.runtime.test_executor import MemKnowledge, _indexed
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
 SESSION = "s-booking-test-0001"
 VALUES = {"customer_phone": "+55 11 90000-0001", "customer_name": "Test Customer"}
+LIST = ToolCall("c0", "list_services", {})
 BOOK = ToolCall("c1", "book", {"service_id": "manicure", "staff_id": "ana", "start": "2026-12-09T10:00"})
 INSTRUCTIONS = "You book appointments for Example Nail Studio. Always speak Portuguese."
 
@@ -263,3 +267,112 @@ def test_a_retryable_model_failure_is_retried_once(registry, monkeypatch):
         world.run(FlakyProvider([answer("x")], fail=2), "oi")  # only one retry
     with pytest.raises(RuntimeFailure):
         world.run(FlakyProvider([answer("x")], fail=1, code=ErrorCode.invalid_input), "oi")  # not retryable
+
+
+def test_a_decision_that_was_not_applied_gets_a_fixed_reply_without_a_model_call(registry):
+    """ADR-0024: a repeated confirmation used to reach the model, which answered "not in the documents"."""
+    world = World(registry)
+    world.plan.agent.config["language"] = "pt-BR"
+    first = world.run(ScriptedProvider([tool_turn(BOOK), answer("Confirma?")]), "amanhã 10h com a Ana")
+    action_id = first.pending_action["id"]
+    world.run(ScriptedProvider([answer("Pronto, agendado!")]), "sim")
+
+    model = ScriptedProvider([answer(messages.text("no_evidence"))])
+    replay = world.run(model, "Confirmar", decision=Decision(True, action_id))
+    assert replay.stop_reason == "action_refused" and replay.answer == messages.text("action_handled", "pt-BR")
+    assert replay.action["status"] == "refused" and model.requests == []  # the model was never asked
+    assert len(world.bookings()) == 1
+
+    other = world.run(model, "sim", session_id="s-other-session-0002", decision=Decision(True, action_id))
+    assert other.answer == messages.text("action_none", "pt-BR") and model.requests == []
+    world2 = World(registry)
+    late_id = world2.run(ScriptedProvider([tool_turn(BOOK), answer("Confirma?")]), "amanhã 10h").pending_action["id"]
+    late = world2.run(model, "sim", now=NOW + timedelta(minutes=11), decision=Decision(True, late_id))
+    assert late.answer == messages.text("action_expired") and late.stop_reason == "action_refused"  # default: English
+
+
+def test_the_agent_language_sets_the_prompt_and_the_platform_replies(registry):
+    world = World(registry)
+    world.plan.agent.config["language"] = "pt-BR"
+    provider = ScriptedProvider([answer(messages.text("no_evidence", "pt-BR"))])
+    res = world.run(provider, "Vocês fazem tatuagem?")
+    system = provider.requests[0].system
+    assert "Reply in Brazilian Portuguese" in system and messages.text("no_evidence", "pt-BR") in system
+    assert messages.text("no_evidence") not in system
+    assert res.stop_reason == "no_evidence" and res.no_evidence  # recognised in the agent's language
+
+    english = World(registry)
+    plain = ScriptedProvider([answer(messages.text("no_evidence"))])
+    out = english.run(plain, "Do you do tattoos?")
+    assert "Reply in" not in plain.requests[0].system and out.stop_reason == "no_evidence"
+
+
+def test_an_answer_about_a_declined_action_passes_the_output_check(registry):
+    """Live finding: "não" to a proposal was withheld (no citation, no tool call), though the decline is a fact."""
+    from dataclasses import replace
+
+    from iakare_runtime.executor import PlanNode
+
+    world = World(registry)
+    guard = PlanNode("out", "security.output", {"requireCitations": True}, {})
+    world.plan = replace(world.plan, output_guard=guard)
+    world.run(ScriptedProvider([tool_turn(BOOK), answer("Manicure amanhã às 10h. Confirma?")]), "amanhã 10h com a Ana")
+    declined = world.run(ScriptedProvider([answer("Tudo bem, não marquei o horário.")]), "não")
+    assert declined.action["status"] == "rejected"
+    assert declined.stop_reason == "answered" and declined.answer == "Tudo bem, não marquei o horário."
+    unsupported = world.run(ScriptedProvider([answer("A manicure custa R$ 50.")]), "Quanto custa?")
+    assert unsupported.stop_reason == "withheld"  # without a decision or a source, a claim is still withheld
+
+
+def test_a_declined_action_is_not_proposed_again_in_the_same_turn(registry):
+    """Live finding: after "não", the model proposed the same booking again in that turn."""
+    world = World(registry)
+    world.run(ScriptedProvider([tool_turn(BOOK), answer("Confirma?")]), "amanhã 10h com a Ana")
+    again = ScriptedProvider([tool_turn(BOOK), answer("Tudo bem. Quer outro horário?")])
+    res = world.run(again, "não")
+    assert res.action["status"] == "rejected" and res.pending_action is None
+    assert "book" not in {t.name for t in again.requests[0].tools}  # not offered after a no
+    assert res.tool_calls[0]["status"] == "blocked" and "just declined" in res.tool_calls[0]["reason"]
+    assert world.bookings() == []
+    later = world.run(ScriptedProvider([tool_turn(BOOK), answer("Confirma?")]), "então amanhã 10h mesmo")
+    assert later.pending_action is not None  # the next turn can propose again
+
+
+def test_after_decline_allow_new_proposal_lets_the_agent_offer_another_write(registry):
+    """afterDecline=allowNewProposal (IR): a "no" may end in another proposal in the same turn, still confirmed."""
+    world = World(registry)
+    world.plan.agent.config["afterDecline"] = "allowNewProposal"
+    world.run(ScriptedProvider([tool_turn(BOOK), answer("Confirma?")]), "amanhã 10h com a Ana")
+    again = ScriptedProvider([tool_turn(BOOK), answer("Tudo bem. Posso marcar esse outro horário?")])
+    res = world.run(again, "não")
+    assert res.action["status"] == "rejected"
+    assert "book" in {t.name for t in again.requests[0].tools}
+    assert res.pending_action is not None  # a new proposal, waiting for the user
+    assert world.bookings() == []  # nothing ran without a confirmation
+
+
+def test_max_cost_usd_stops_the_loop_after_the_call_that_reaches_it(registry):
+    """ADR-0026: checked after each model call from the price table; the crossing call is paid, no further call runs."""
+    world = World(registry)
+    assert world.plan.model.component.startswith("model.gemini")
+    world.plan.model.config["modelId"] = "gemini-3.5-flash-lite"  # priced: a tool turn of 10 in / 4 out is 1.3e-05 USD
+    world.plan.agent.config["maxCostUsd"] = 0.00001
+    provider = ScriptedProvider([tool_turn(LIST), answer("never reached")])
+    res = world.run(provider, "quais serviços?")
+    assert res.stop_reason == "cost_limit" and res.answer == messages.text("cost_limit")
+    assert len(provider.requests) == 1 and res.tool_calls == []  # no tool ran, no second call
+    world.plan.agent.config["maxCostUsd"] = 1.0
+    ok = world.run(ScriptedProvider([tool_turn(LIST), answer("Manicure e pedicure.")]), "quais serviços?")
+    assert ok.stop_reason == "answered"
+
+
+def test_max_cost_usd_on_an_unpriced_model_refuses_the_run(registry):
+    from iakare_core.plugins.contracts import ErrorCode
+    from iakare_runtime.errors import RuntimeFailure
+
+    world = World(registry)
+    world.plan.agent.config["maxCostUsd"] = 1.0  # fake-chat has no price: the limit cannot be checked
+    provider = ScriptedProvider([answer("never")])
+    with pytest.raises(RuntimeFailure) as exc:
+        world.run(provider, "oi")
+    assert exc.value.code == ErrorCode.unsupported and "no price" in exc.value.message and provider.requests == []

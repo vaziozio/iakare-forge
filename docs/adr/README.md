@@ -24,3 +24,9 @@
 | [0021](0021-judged-and-online-evaluation.md) | Judged metrics and online evaluation (M4-1) |
 | [0022](0022-estimated-cost-from-dated-prices.md) | Estimated cost from a dated price table (M4-1) |
 | [0023](0023-judge-fallback-to-the-answering-model.md) | The answering model judges only when no judge is set (M4-1) |
+| [0024](0024-agent-reply-language.md) | The agent's reply language, and fixed replies in it |
+| [0025](0025-judge-sees-the-previous-turn-and-why-a-rubric-failed.md) | The judge sees the previous turn and what the agent did; a failed rubric says why |
+| [0026](0026-cost-budgets-enforced.md) | Cost budgets are enforced from the dated price table (M4) |
+| [0027](0027-runs-view-and-dashboard.md) | A Runs view with a dashboard and a run table (M4) |
+| [0028](0028-deployment-plan-approval-and-local-release.md) | Deployment plan, approval bound to its hash, and a local release (M4) |
+| [0029](0029-label-based-retrieval-metrics.md) | Label-based retrieval metrics (recall@k, MRR, nDCG@k) and exact match (M4) |

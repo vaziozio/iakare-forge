@@ -8,6 +8,7 @@ import logging
 import re
 import uuid
 from collections.abc import AsyncIterator
+from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
@@ -19,8 +20,8 @@ from sqlalchemy.orm import Session
 from iakare_api.config import Settings
 from iakare_api.deps import get_registry, get_session, get_settings_dep
 from iakare_api.errors import ProblemError
-from iakare_api.models import Document, Job, Run
-from iakare_api.runtime import knowledge, scoring, serving, sessions
+from iakare_api.models import Document, EvalScore, Job, Run
+from iakare_api.runtime import dashboard, knowledge, scoring, serving, sessions
 from iakare_api.runtime.deps import RuntimeDeps, get_runtime
 from iakare_api.runtime.local_models import local_info
 from iakare_api.runtime.secret_store import delete_secret, list_refs, make_lookup, put_secret
@@ -549,14 +550,60 @@ def run_detail(stack_id: str, run_id: str, session: SessionDep, settings: Settin
     }
 
 
-@api.get("/stacks/{stack_id}/runs")
-def runs_list(stack_id: str, session: SessionDep, settings: SettingsDep, limit: Annotated[int, Query(ge=1, le=100)] = 20) -> dict[str, Any]:
+@api.get("/stacks/{stack_id}/dashboard")
+def runs_dashboard(
+    stack_id: str,
+    session: SessionDep,
+    settings: SettingsDep,
+    days: Annotated[int, Query(ge=1, le=dashboard.MAX_DAYS)] = 7,
+    source: Literal["request", "eval"] = "request",
+) -> dict[str, Any]:
+    """Runs view aggregates (ADR-0027): per UTC day and per version and model; stored numbers only, no content."""
     stack = get_stack(session, settings.tenant_id, stack_id)
-    rows = session.scalars(select(Run).where(Run.stack_id == stack.id).order_by(Run.created_at.desc()).limit(limit)).all()
+    return dashboard.build(session, stack, days, source) | {"traceUiUrl": settings.trace_ui_url}
+
+
+@api.get("/stacks/{stack_id}/runs")
+def runs_list(
+    stack_id: str,
+    session: SessionDep,
+    settings: SettingsDep,
+    limit: Annotated[int, Query(ge=1, le=200)] = 20,
+    source: Literal["request", "eval"] | None = None,
+    status_: Annotated[Literal["succeeded", "failed"] | None, Query(alias="status")] = None,
+    revision: Annotated[int | None, Query(ge=1)] = None,
+    error_code: Annotated[str | None, Query(alias="errorCode", max_length=40)] = None,
+    before: datetime | None = None,
+) -> dict[str, Any]:
+    """Newest first; filters and a `before` cursor (the createdAt of the last row) for paging (ADR-0027)."""
+    stack = get_stack(session, settings.tenant_id, stack_id)
+    q = select(Run).where(Run.stack_id == stack.id)
+    if source is not None:
+        q = q.where(Run.source == source)
+    if status_ is not None:
+        q = q.where(Run.status == status_)
+    if revision is not None:
+        q = q.where(Run.revision == revision)
+    if error_code is not None:
+        q = q.where(Run.error_code == error_code)
+    if before is not None:
+        q = q.where(Run.created_at < before)
+    rows = session.scalars(q.order_by(Run.created_at.desc()).limit(limit)).all()
+    scores: dict[str, list[dict[str, Any]]] = {}
+    if rows:
+        for s in session.scalars(select(EvalScore).where(EvalScore.run_id.in_([r.id for r in rows])).order_by(EvalScore.metric)):
+            scores.setdefault(s.run_id, []).append(
+                {"metric": s.metric, "source": s.source, "status": s.status, "score": s.score, "reason": s.reason}
+            )
     return {
+        "nextBefore": rows[-1].created_at.isoformat() if len(rows) == limit else None,
+        "traceUiUrl": settings.trace_ui_url,
         "items": [
             {
                 "id": r.id,
+                "traceId": trace_id_of(r.id),
+                "source": r.source,
+                "scores": scores.get(r.id, []),
                 "revision": r.revision,
                 "principal": r.principal,
                 "status": r.status,
@@ -572,5 +619,5 @@ def runs_list(stack_id: str, session: SessionDep, settings: SettingsDep, limit: 
                 "createdAt": r.created_at.isoformat(),
             }
             for r in rows
-        ]
+        ],
     }

@@ -1,3 +1,4 @@
+import { DeployPanel } from "./DeployPanel";
 import { EvalPanel } from "./EvalPanel";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -106,6 +107,7 @@ export function RunPanel({ stackId, latestRevision, onSaveVersion }: Props) {
     <div className="inspector run">
       <h3>
         Run <span className="muted small">{status.revision ? `version v${status.revision}` : "no saved version"}</span>
+        {status.release && <span className="badge release">released: v{status.release.revision}</span>}
       </h3>
       <p className="muted small">
         Runs a saved, immutable version of this design with real providers. Drafts never execute. Component status is{" "}
@@ -176,11 +178,15 @@ export function RunPanel({ stackId, latestRevision, onSaveVersion }: Props) {
         principal={principal}
         enabled={canAsk}
         notExecuted={status.serving.notExecuted}
+        revision={status.revision}
         evaluation={status.serving.evaluation ?? null}
         onRun={refresh}
       />
       {canAsk && status.revision !== null && (
         <EvalPanel stackId={stackId} toolkits={status.serving.toolkits ?? []} evaluation={status.serving.evaluation ?? null} />
+      )}
+      {canAsk && status.revision !== null && (
+        <DeployPanel stackId={stackId} latestRevision={status.revision} onChange={() => void refresh()} />
       )}
     </div>
   );
@@ -414,8 +420,10 @@ function Ask({
   enabled,
   notExecuted,
   evaluation,
+  revision,
   onRun,
 }: {
+  revision: number | null;
   stackId: string;
   principal: string;
   enabled: boolean;
@@ -453,7 +461,8 @@ function Ask({
         text,
         principal,
         (t) => setPartial((p) => p + t),
-        { sessionId: sessionId ?? undefined, sessionValues: sessionValues(), decision },
+        // The test bench names the latest saved version: requests without one go to the release (ADR-0028).
+        { revision: revision ?? undefined, sessionId: sessionId ?? undefined, sessionValues: sessionValues(), decision },
         (call) => setLiveTools((calls) => [...calls, call]),
       );
       setResult(out);

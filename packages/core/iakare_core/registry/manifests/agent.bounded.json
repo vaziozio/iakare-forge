@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "category": "agent",
   "displayName": "Bounded agent",
-  "description": "Typed single agent with a bounded tool loop: retrieval, then model calls that may request tools from its toolkits, stopped by steps, tool calls and the deadline (maxTokens bounds each model call). maxCostUsd is not enforced yet. The agent is told the current date and time in its time zone.",
+  "description": "Typed single agent with a bounded tool loop: retrieval, then model calls that may request tools from its toolkits, stopped by steps, tool calls and the deadline (maxTokens bounds each model call). The agent is told the current date and time in its time zone.",
   "documentationUrl": null,
   "capabilities": [
     "agent.tool_loop",
@@ -101,7 +101,8 @@
       },
       "maxCostUsd": {
         "type": "number",
-        "minimum": 0
+        "minimum": 0,
+        "description": "Estimated cost limit of one run in USD, from the dated price table (ADR-0026). Checked after each model call: the call that reaches it is paid, no further call is made, and the run ends with a fixed reply (cost_limit). A model with no price cannot be checked, so the run is refused. Embedding calls are not counted."
       },
       "systemPromptRef": {
         "type": [
@@ -129,12 +130,28 @@
         "default": "UTC",
         "description": "IANA time zone (for example America/Sao_Paulo). The agent is told the current date and time in it, and tools can receive it."
       },
+      "language": {
+        "enum": [
+          "en",
+          "pt-BR"
+        ],
+        "default": "en",
+        "description": "Language of the agent's replies: the model is asked to reply in it, and the platform's own replies (no evidence, blocked, withheld, step limit, a decision on an action already handled) use it."
+      },
       "confirmationTtlSeconds": {
         "type": "integer",
         "minimum": 30,
         "maximum": 86400,
         "default": 600,
         "description": "How long a proposed write action waits for the user's confirmation."
+      },
+      "afterDecline": {
+        "enum": [
+          "ask",
+          "allowNewProposal"
+        ],
+        "default": "ask",
+        "description": "In the turn where the user declines a proposed write: ask (write tools are not offered and a new proposal is refused, so the agent asks what they want; it may propose again next turn) or allowNewProposal (the agent may propose another write, for example a different time, in the same turn; it still runs only after the user confirms it)."
       },
       "confirmByReply": {
         "type": "boolean",

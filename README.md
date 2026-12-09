@@ -39,7 +39,8 @@ requests with 503 or 400 or went past the 30 s deadline during the recording; th
 > documents and respect per-document access lists — and **M3 adds agents with MCP tools**: the agent calls tools on a real MCP
 > server; read tools run when allowlisted, and a write runs only after the user confirms that exact action. The Gemini adapter is verified against
 > the live API (*implemented*); the other 17 runnable components are *experimental*, including deterministic
-> input/output guardrails; agents can be evaluated offline on scripted conversations, the evaluation and CI design nodes are still design-only, and no infrastructure is provisioned. **Local use only**: there is no login yet, so
+> input/output guardrails; agents can be evaluated offline on scripted conversations and online on a sample of real
+> requests (the evaluator node runs, *experimental*), runs carry an estimated cost, and no infrastructure is provisioned. **Local use only**: there is no login yet, so
 > do not expose it on a network. See [roadmap](#roadmap-and-next-steps).
 
 ## What works today
@@ -67,7 +68,9 @@ requests with 503 or 400 or went past the 30 s deadline during the recording; th
   arguments and spent budgets are refused before the network; step, tool-call and time limits stop loops; tool calls
   show live in the Run panel. **Writes wait for the user**: a write the model chooses becomes a pending action bound to
   its exact arguments, and runs once only after Confirm or a “yes” (ADR-0017). Values such as the customer's phone
-  are bound to tool arguments without passing through the model. Two example MCP servers with fictional data ship in
+  are bound to tool arguments without passing through the model. After a "no" the agent asks before proposing again
+  (or, if the design says so, may offer another write in that turn), and a repeated confirmation gets a fixed reply instead of a model call. The agent's reply language (`en` or
+  `pt-BR`) also sets the platform's own replies (ADR-0024). Two example MCP servers with fictional data ship in
   Compose: orders (read-only) and a nail-salon booking service (`examples/booking-mcp`).
 - **Evaluate an agent before trusting a change (M4, offline)** — upload a JSONL dataset of scripted conversations and
   check what the agent *did* on each turn: which tools it called and with which arguments, which write it proposed,
@@ -76,7 +79,22 @@ requests with 503 or 400 or went past the 30 s deadline during the recording; th
   (exit codes, JUnit). Writes go only to a toolkit you declare as a sandbox; otherwise they are simulated
   ([guide](docs/evaluation.md), ADR-0018). A judge model from your design adds faithfulness, relevance and rubric
   scores, offline and on a sample of real requests after the answer is sent, each with its judge and prompt version
-  (ADR-0021).
+  (ADR-0021). The judge sees the previous turn as context, and a failed rubric says why from a closed list
+  (ADR-0025). A judge set to the answering model is refused; with no judge set, the answering model judges and every
+  score says *self-judged* (ADR-0023).
+- **Estimated cost (M4)** — every run, judge score and evaluation shows its cost from provider-reported tokens and a
+  dated price table read from the official OpenAI, Gemini and Anthropic pages (long-context tiers, validity windows).
+  It is stored with the table version and labelled as an estimate. Unpriced models (local, custom endpoints) say why
+  instead of guessing, and a total is shown only when every part has an estimate (ADR-0022).
+- **Runs view (M4)** — beside *Run*, a dashboard of the stack's stored run numbers per UTC day (volume, failures,
+  latency p95, estimated cost) with totals, judge coverage and quality per version and model, and the run table with
+  filters, paging and each run's steps and trace id (a link to Jaeger or another UI with `IAKARE_TRACE_UI_URL`).
+  Real requests and evaluation turns are never mixed; an empty day stays empty (ADR-0027).
+- **Plan, approve, release (M4)** — *Plan release* lists what a saved version needs (model, embeddings, vector
+  store, MCP tools with pinned schemas, credentials), what changes, who receives data and the limits, with a hash.
+  Typing that hash approves it; apply checks every dependency for real and only then makes the version the
+  release that answers requests naming no version. Nothing is created or deleted; going back is a new plan
+  (ADR-0028). CLI: `iakare plan`, `iakare apply --plan ID --hash H`, `iakare verify`.
 - **Run traces in your observability stack (M4)** — set `IAKARE_OTEL_ENDPOINT` and every run is exported over OTLP
   with the same steps as the Run panel (GenAI semantic conventions, trace id = run id), to Jaeger (Compose profile
   `tracing`), Langfuse or any collector. Counts, names and codes only: no question, answer or tool data
@@ -137,12 +155,18 @@ Details in [docs/architecture/overview.md](docs/architecture/overview.md).
 | Write-only envelope-encrypted secrets | Keys never return to the browser, logs or exports | [0010](docs/adr/0010-secret-backend.md) |
 | Job queue in the database, no Redis yet | Upload and job commit atomically; one less service for a local studio | [0011](docs/adr/0011-job-queue-without-redis.md) |
 | MCP tools run only if allowlisted *and* declared read-only; checks happen before the network | Server annotations can restrict, never grant; a model cannot talk its way into a write | [0012](docs/adr/0012-mcp-toolkit-and-agent-loop.md) |
+| Agents are evaluated on what they *did*, writes only in a declared sandbox | Behaviour (tools, arguments, confirmations) is checked deterministically; missing evidence never passes a gate | [0018](docs/adr/0018-offline-agent-evaluation.md) |
+| A judge is a model of the design, scoring after the answer, content never stored | Quality signals without slowing or changing a run, with judge and prompt version on every score | [0021](docs/adr/0021-judged-and-online-evaluation.md) |
+| Cost from a dated, versioned price table, all-or-nothing | An estimate must say which prices it used and never fill a gap with a guess | [0022](docs/adr/0022-estimated-cost-from-dated-prices.md) |
+| A model judges its own answers only when no judge is set, and says so | Self-judging favours its own answers; refused when chosen, labelled when it is the fallback | [0023](docs/adr/0023-judge-fallback-to-the-answering-model.md) |
+| A release changes only which version answers; approval names the plan hash | Apply must be explicit and bound to what was shown; a plan that changed is invalidated, never applied | [0028](docs/adr/0028-deployment-plan-approval-and-local-release.md) |
+| Retrieval metrics only where the dataset has labels | No ground truth is inferred; a design without retrieval is skipped, never scored zero | [0029](docs/adr/0029-label-based-retrieval-metrics.md) |
 
 All decisions: [docs/adr](docs/adr/README.md).
 
 ## Quality
 
-Lint (ruff, eslint, Prettier), strict typing (mypy, tsc), 250+ Python tests (unit, provider contract fixtures including
+Lint (ruff, eslint, Prettier), strict typing (mypy, tsc), 520+ Python tests (unit, provider contract fixtures including
 streaming, ACL against an in-memory and a real Qdrant, API end-to-end with test-only fake providers, migrations on
 SQLite and PostgreSQL), frontend tests, schema drift check, secret scanning (gitleaks) and dependency audits — see
 [.github/workflows/ci.yml](.github/workflows/ci.yml). A **Playwright browser test of the whole flow on the local model
@@ -159,8 +183,8 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 - **Data goes only where the design says.** Documents stay in your database and your Qdrant. A design that uses a
   hosted model sends the question and the retrieved passages to that provider, under your own account; the wizard and
   the canvas mark it as *Data sent to provider*. With a self-hosted (OpenAI-compatible) model, nothing leaves your machine.
-- **Runs keep metadata only** (latency, token counts, number of citations), never the question, the answer or document
-  text. Conversation memory is stored only when the design includes a memory component.
+- **Runs keep metadata only** (latency, token counts, estimated cost, number of citations, judge scores), never the
+  question, the answer or document text. Conversation memory is stored only when the design includes a memory component.
 - **Access is per document**, but the principal ("Ask as") is not authenticated yet: it is a local tool until login (M5).
 
 ## Roadmap and next steps
@@ -173,12 +197,13 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 | M2 | Model adapters, ingestion, vector search with ACL, answers with citations | done (experimental) |
 | M2.5 | Fully local mode, browser tests, streaming, release hardening | in progress |
 | M3 | MCP tools, agent with tools, guardrails, LLM-assisted wizard | done (experimental) |
-| M4 | Traces, evaluation, CI quality gate, plan/apply | in progress (offline agent evaluation and gate done) |
+| M4 | Traces, evaluation, CI quality gate, plan/apply | in progress (traces, offline and online evaluation, judge, cost and gate done) |
 | M5 | Login, roles, multi-tenant isolation | planned |
 
 **Next (M2.5 — make it easy and private to try)**
 - [x] Record a run against the live Gemini API and promote the verified adapter (`model.gemini`) to *implemented*.
-- [ ] Live runs for OpenAI, Anthropic and OpenAI-compatible endpoints before promoting them.
+- [ ] Live runs for OpenAI, Anthropic and OpenAI-compatible endpoints before promoting them (OpenAI exercised live on
+      the booking scenario on 2026-12-08; promotion pending).
 - [x] Fully local profile: Ollama 0.40.21 in Compose (`--profile local`), OpenAI-compatible chat and embeddings, so the
       demo runs with **no API key and no data leaving the machine**.
 - [x] Browser end-to-end test (Playwright): wizard → run panel → upload → ask, against the local profile (run on demand).
@@ -190,7 +215,7 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 
 **M3 — agents that act, safely**
 - [x] MCP toolkit over Streamable HTTP (official SDK), tool allowlist, writes denied by default, a demo read-only server.
-- [x] Write tools with the user's confirmation, bound arguments, session state, agent instructions and time zone;
+- [x] Write tools with the user's confirmation, bound arguments, session state, agent instructions, time zone and reply language;
       a booking reference scenario run live (ADR-0017).
 - [x] Bounded agent loop with tools (step, tool-call and time limits) — unblocks the *support agent* designs.
 - [x] Input/output guardrails, including PII redaction before data is sent to a hosted model — unblocks *Balanced* and *Robust*.
@@ -205,8 +230,17 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
       confirmation".
 - [x] Judged metrics (faithfulness, answer relevance, rubric task success) and sampled online evaluation, with scores
       on the run and the trace (ADR-0021).
-- [ ] Label-based retrieval metrics (recall@k, MRR, NDCG, exact match) on labelled datasets; judge calibration.
-- [ ] Compiler: deployment plan with a hash, approval bound to that hash, apply and verify.
+- [x] Estimated cost from a dated price table on runs, judge scores and evaluations (ADR-0022).
+- [x] Independent judge by default: the answering model judges only when no judge is set, labelled self-judged
+      (ADR-0023); the judge sees the previous turn and a failed rubric gives its reason (ADR-0025).
+- [x] Cost budgets enforced: `maxCostUsd` per run and a daily evaluation budget, failing closed on unpriced models
+      (ADR-0026).
+- [x] Runs view: dashboard per day and per version and model, run table with filters and steps (ADR-0027).
+- [x] Evaluation reports separate the agent's own deadline from provider errors (M4-11).
+- [ ] Embedding cost in the estimates.
+- [x] Label-based recall@k, MRR, nDCG@k and exact match on labelled evaluation cases (ADR-0029).
+- [x] Deployment plan with a hash, approval bound to that hash, local apply and verify of a release (ADR-0028).
+- [ ] Judge calibration and human review sampling.
 
 **M5 and later**
 - [ ] OIDC login and roles replacing the trusted principal header; database-level tenant isolation; external KMS.

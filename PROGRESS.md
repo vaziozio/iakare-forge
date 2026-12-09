@@ -1,5 +1,29 @@
 # Progress
 
+## 2026-12-08 — M4 part 7: agent deadline, cost budgets, Runs view, local release, label-based metrics
+
+| Check | Evidence |
+|---|---|
+| Design | M4-11: a turn ended by the agent's own `deadlineMs` is `agentTimeoutRate`, apart from `providerErrorRate`; `errorRate` counts every failed turn. ADR-0026: `maxCostUsd` stops the tool loop after the crossing call (`cost_limit`), unpriced models refused; `maxDailyEvaluationCostUsd` per project and UTC day, online skipped, offline refused or stopped. ADR-0027: Runs view (dashboard per day and per version and model, run table). ADR-0028: deployment plan with hash, approval bound to it, local apply and verify of a release. ADR-0029: recall@k, MRR, nDCG@k and exact match from dataset labels |
+| Migration | 0009 (`deployment_plans`, `deployment_operations`, `releases`): upgrade, downgrade and upgrade again on the local database after a consistent backup (`iakare.db.bak-0008-pre-deploy`, SQLite backup API because of WAL) |
+| Tests | `test_deploy_plan.py` (3: deterministic and ordered, unset credential blocks, a change says why); `test_deploy_api.py` (3: plan → wrong hash refused → approve → apply → idempotent → the release serves requests naming no version while the Run panel's explicit version still works → second release; a deleted credential invalidates an approval and blocks the next plan; an unreachable MCP server fails the apply and keeps the release; the CLI with the exact hash); `test_retrieval_metrics.py` (3); `test_runtime_api.py` (+1: labels through an evaluation with two uploaded documents, no file names stored, gate on `recallAtK`); `test_executor.py` (ranking in memory, ACL applied; agent deadline vs provider timeout); `test_agent_actions.py` (cost limit, unpriced refused); `test_online_eval.py` (budget online and offline, dashboard aggregates); `runsFormat.test.ts`, `evalFormat.test.ts` |
+| Live (manicure stack, OpenAI) | Runs view: 46 runs, 5 timeouts, 26/46 judged, partial cost shown as partial. Release: plan for v2 in the studio (4 `connect_existing`, release, verify; data sent to OpenAI API; write tools `tools.book`, `tools.cancel` with confirmation; deletes nothing), full hash typed, apply: OpenAI listed 104 models (embeddings and chat), 5 allowed MCP tools offered as pinned, Qdrant answered; v2 released, `released: v2` beside the Run panel's version |
+| Gates | ruff, ruff format, mypy (97 files), pytest 547 passed + 2 opt-in skipped, schemas with no drift, `iakare validate` (both examples), eslint, Prettier, tsc, vitest 34, vite build. gitleaks over the tree: findings only in `.venv` third-party packages and the ignored local `.env`, none in the changed code |
+
+Not done: label metrics were not run live on a labelled dataset of real documents (the manicure stack has no labelled cases); no smoke request in `verify`; "one apply at a time" is a check, not a lock (KNOWN_ISSUES). Still open in M4: judge calibration and human review sampling, embedding cost, the wizard golden set (M4-2).
+
+## 2026-12-08 — M4 part 6: fixes from the OpenAI booking run (ADR-0024, ADR-0025)
+
+| Check | Evidence |
+|---|---|
+| Design | ADR-0024: agent `language` (`en`/`pt-BR`) sets the platform's fixed replies and a "reply in" line; a decision that was not applied gets a fixed reply (`action_refused`, no model call); an applied decision counts as grounding for the output check; no write is proposed in the turn the user declines unless the agent's `afterDecline` (IR) is `allowNewProposal`. ADR-0025: `judge-v2`, the judge sees the previous exchange (needs a memory node) and the actions taken for faithfulness, and a failed rubric gives a reason from a closed list or `unspecified` |
+| Deadlock | A second request in a session timed out at 30 s while online scoring was on. Reproduced by watching SQLite's write lock from another connection: held from the first request onward. Cause: `save_values` flushed without committing, so the request held the write lock during model calls; the scorer waited for it and the request's commit waited for the scorer. Fixed: values committed before the model runs (only when changed), WAL for SQLite on disk. The local database was backed up (`iakare.db.bak-0008-pre-wal`) and is now in WAL |
+| Tests | `test_messages.py` (5), `test_agent_actions.py` (+4: refused decision, language, declined action passes the output check, no new proposal after a no; +1 with `allowNewProposal`), `test_judge.py` (+2), `test_online_eval.py` (+2: previous turn as judge context; the write lock is free during model calls, failing before the fix with `[False, True, False]`) |
+| Live (OpenAI, manicure stack, judge `gpt-6.1-terra`, not self-judged) | Out-of-scope question: pt-BR no-evidence reply, judge skipped. Booking, confirm: answered in pt-BR, scored 1.0/1.0. Repeated confirmation: `action_refused`, "Essa ação já foi tratada, então nada novo foi feito.", judge skipped. Second booking in the same session: answered in 1–2 s (was a 504). Decline: proposal, then "não" → "Tudo bem, não farei o agendamento.", action `rejected`, no new proposal, relevance 1.0 and faithfulness 1.0 (was 0) |
+| Gates | ruff, ruff format, mypy (91 files), pytest 529 passed + 2 opt-in skipped, schemas with no drift, `iakare validate` (both examples), eslint, Prettier, tsc, vitest 32, vite build |
+
+Not done: the offline cases with failed rubrics were not rerun to see the new reasons live; the wizard does not set `language` yet.
+
 ## 2026-12-08 — M4 part 5: the answering model judges only when no judge is set (ADR-0023)
 
 | Check | Evidence |

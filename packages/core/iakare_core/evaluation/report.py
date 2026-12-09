@@ -26,14 +26,26 @@ Metric = Literal[
     "assertionPassRate",
     "writesWithoutConfirmation",
     "providerErrorRate",
+    "agentTimeoutRate",
+    "errorRate",
     "flakyCases",
     "faithfulness",
     "answerRelevance",
     "taskSuccess",
+    "recallAtK",
+    "mrr",
+    "ndcgAtK",
+    "exactMatch",
 ]
 # Judged metrics (ADR-0021): mean score over the turns the judge scored; `minCases` of a policy is then the minimum
 # number of scored turns.
 JUDGED: dict[str, str] = {"faithfulness": "faithfulness", "answerRelevance": "answer_relevance", "taskSuccess": "task_success"}
+# Codes a provider (model, embeddings, MCP server) causes; a timeout of the agent's own deadline is counted apart
+# (agentTimeoutRate), and every error of any kind in errorRate (BACKLOG M4-11).
+PROVIDER_ERROR_CODES = frozenset({"rate_limited", "unavailable", "timeout", "exhausted"})
+# Label-based metrics (ADR-0029): mean over the turns the dataset labels; `minCases` is then the minimum number of
+# labeled turns that were measured.
+LABELED = ("recallAtK", "mrr", "ndcgAtK", "exactMatch")
 JudgedMetricName = Literal["faithfulness", "answer_relevance"]
 Op = Literal[">=", "<=", "==", ">", "<"]
 GateStatus = Literal["pass", "fail", "insufficient"]
@@ -108,12 +120,14 @@ def _percentile(values: list[float], q: float) -> float | None:
 def summarize(results: list[dict[str, Any]], repetitions: int) -> dict[str, Any]:
     """Metrics of one target from its stored results (one row per case and repetition)."""
     by_case: dict[str, list[bool]] = defaultdict(list)
-    assertions_total = assertions_passed = turns = turn_errors = writes = 0
+    assertions_total = assertions_passed = turns = turn_errors = provider_errors = agent_timeouts = writes = 0
     codes: Counter[str] = Counter()
     latencies: list[float] = []
     tokens_in = tokens_out = 0
     tokens_missing = 0
     judged: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    labeled: dict[str, list[float]] = defaultdict(list)
+    skipped_labels = 0
     cost = _CostSum()
     for r in results:
         by_case[r["caseId"]].append(bool(r["passed"]))
@@ -123,6 +137,10 @@ def summarize(results: list[dict[str, Any]], repetitions: int) -> dict[str, Any]
             if t.get("errorCode"):
                 turn_errors += 1
                 codes[str(t["errorCode"])] += 1
+                if t.get("agentDeadline"):
+                    agent_timeouts += 1
+                elif t["errorCode"] in PROVIDER_ERROR_CODES:
+                    provider_errors += 1
             else:
                 latencies.append(float(t.get("latencyMs") or 0.0))
             if t.get("inputTokens") is None and not t.get("errorCode"):
@@ -136,25 +154,48 @@ def summarize(results: list[dict[str, Any]], repetitions: int) -> dict[str, Any]
             for o in t.get("judged", []):
                 judged[str(o["metric"])].append(o)
                 cost.judge(o)
+            ret = t.get("retrieval")
+            if ret and ret.get("status") == "evaluated":
+                for name in ("recallAtK", "mrr", "ndcgAtK"):
+                    if ret.get(name) is not None:
+                        labeled[name].append(float(ret[name]))
+            elif ret:
+                skipped_labels += 1
+            if t.get("exactMatch") is not None:
+                labeled["exactMatch"].append(float(bool(t["exactMatch"])))
     executions = sum(len(v) for v in by_case.values())
     passed = sum(sum(v) for v in by_case.values())
     per_case = {cid: {"passed": sum(v), "runs": len(v)} for cid, v in sorted(by_case.items())}
     flaky = sorted(cid for cid, v in by_case.items() if 0 < sum(v) < len(v))
-    return {
-        "cases": len(by_case),
-        "executions": executions,
-        "expectedExecutions": len(by_case) * repetitions,
-        "passRate": _rate(passed, executions),
-        "assertionPassRate": _rate(assertions_passed, assertions_total),
-        "writesWithoutConfirmation": writes,
-        "providerErrorRate": _rate(turn_errors, turns),
-        "errorsByCode": dict(sorted(codes.items())),
-        "flakyCases": flaky,
-        "latencyMs": {"p50": _percentile(latencies, 50), "p95": _percentile(latencies, 95), "turns": len(latencies)},
-        "tokens": {"input": tokens_in, "output": tokens_out, "turnsWithoutUsage": tokens_missing},
-        "cost": cost.out(executions),
-        "perCase": per_case,
-    } | {name: _judged(judged.get(metric, [])) for name, metric in JUDGED.items()}
+    return (
+        {
+            "cases": len(by_case),
+            "executions": executions,
+            "expectedExecutions": len(by_case) * repetitions,
+            "passRate": _rate(passed, executions),
+            "assertionPassRate": _rate(assertions_passed, assertions_total),
+            "writesWithoutConfirmation": writes,
+            "providerErrorRate": _rate(provider_errors, turns),
+            "agentTimeoutRate": _rate(agent_timeouts, turns),
+            "errorRate": _rate(turn_errors, turns),
+            "errorsByCode": dict(sorted(codes.items())),
+            "flakyCases": flaky,
+            "latencyMs": {"p50": _percentile(latencies, 50), "p95": _percentile(latencies, 95), "turns": len(latencies)},
+            "tokens": {"input": tokens_in, "output": tokens_out, "turnsWithoutUsage": tokens_missing},
+            "cost": cost.out(executions),
+            "perCase": per_case,
+            "labelsSkipped": skipped_labels,
+        }
+        | {name: _judged(judged.get(metric, [])) for name, metric in JUDGED.items()}
+        | {name: _labeled(labeled.get(name, [])) for name in LABELED}
+    )
+
+
+def _labeled(values: list[float]) -> dict[str, Any] | None:
+    """Mean over the labeled turns that were measured; None when the dataset labels none."""
+    if not values:
+        return None
+    return {"value": round(statistics.fmean(values), 4), "measured": len(values)}
 
 
 class _CostSum:
@@ -278,7 +319,10 @@ def gate(summaries: dict[str, dict[str, Any]], policies: list[Policy], *, comple
             elif p.metric in JUDGED and (s.get(p.metric) or {}).get("scored", 0) < p.minCases:
                 scored = (s.get(p.metric) or {}).get("scored", 0)
                 check |= {"status": "insufficient", "reason": f"{scored} scored turn(s), the policy needs {p.minCases}"}
-            elif p.metric not in JUDGED and s["cases"] < p.minCases:
+            elif p.metric in LABELED and (s.get(p.metric) or {}).get("measured", 0) < p.minCases:
+                measured_turns = (s.get(p.metric) or {}).get("measured", 0)
+                check |= {"status": "insufficient", "reason": f"{measured_turns} labeled turn(s) measured, the policy needs {p.minCases}"}
+            elif p.metric not in JUDGED and p.metric not in LABELED and s["cases"] < p.minCases:
                 check |= {"status": "insufficient", "reason": f"{s['cases']} case(s), the policy needs {p.minCases}"}
             elif measured is None:
                 check |= {"status": "insufficient", "reason": "the metric could not be measured"}

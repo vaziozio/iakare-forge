@@ -366,3 +366,58 @@ class EvalScore(Base):
         Index("ix_eval_scores_project_created", "project_id", "created_at"),
         Index("ix_eval_scores_stack_revision", "stack_id", "revision", "source"),
     )
+
+
+class DeploymentPlan(Base):
+    """A plan to make a saved version the release of an environment (ADR-0028); its hash binds the approval."""
+
+    __tablename__ = "deployment_plans"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(64))
+    stack_id: Mapped[str] = mapped_column(ForeignKey("stacks.id", ondelete="CASCADE"))
+    environment: Mapped[str] = mapped_column(String(20))
+    revision: Mapped[int] = mapped_column(Integer)
+    hash: Mapped[str] = mapped_column(String(80))
+    body: Mapped[dict[str, Any]] = mapped_column(JsonType)
+    # planned | approved | applied | failed | invalidated | expired
+    status: Mapped[str] = mapped_column(String(20), default="planned")
+    reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    approved_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (Index("ix_deployment_plans_stack_created", "stack_id", "created_at"),)
+
+
+class DeploymentOperation(Base):
+    """The apply of one approved plan: each step with its outcome (ADR-0028). One per plan (idempotent apply)."""
+
+    __tablename__ = "deployment_operations"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    plan_id: Mapped[str] = mapped_column(ForeignKey("deployment_plans.id", ondelete="CASCADE"), unique=True)
+    stack_id: Mapped[str] = mapped_column(ForeignKey("stacks.id", ondelete="CASCADE"))
+    environment: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(20))  # applying | verifying | applied | degraded | failed
+    steps: Mapped[list[dict[str, Any]]] = mapped_column(JsonType)
+    before_revision: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    after_revision: Mapped[int] = mapped_column(Integer)
+    started_by: Mapped[str] = mapped_column(String(120))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (Index("ix_deployment_operations_stack", "stack_id", "started_at"),)
+
+
+class Release(Base):
+    """The saved version that serves requests naming no version, per stack and environment (ADR-0028)."""
+
+    __tablename__ = "releases"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    stack_id: Mapped[str] = mapped_column(ForeignKey("stacks.id", ondelete="CASCADE"))
+    environment: Mapped[str] = mapped_column(String(20))
+    revision: Mapped[int] = mapped_column(Integer)
+    plan_id: Mapped[str] = mapped_column(String(36))
+    operation_id: Mapped[str] = mapped_column(String(36))
+    status: Mapped[str] = mapped_column(String(20))  # applied | degraded
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (UniqueConstraint("stack_id", "environment", name="uq_releases_stack_env"),)

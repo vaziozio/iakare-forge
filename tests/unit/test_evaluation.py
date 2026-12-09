@@ -122,6 +122,18 @@ def test_summary_shows_denominators_flaky_cases_and_errors() -> None:
     assert summarize([], 1)["passRate"]["value"] is None  # nothing measured is None, never 0
 
 
+def test_the_agent_deadline_is_not_a_provider_error() -> None:
+    """M4-11: a timeout of the design's deadlineMs counts in agentTimeoutRate, not providerErrorRate."""
+    deadline = row("r1", "c", 1, False, error="timeout")
+    deadline["turns"][0]["agentDeadline"] = True
+    rows = [row("r1", "a", 1, True), row("r1", "b", 1, False, error="timeout"), deadline, row("r1", "d", 1, False, error="internal")]
+    s = summarize(rows, repetitions=1)
+    assert s["providerErrorRate"]["numerator"] == 1  # the provider's timeout only
+    assert s["agentTimeoutRate"] == {"value": 0.25, "numerator": 1, "denominator": 4}
+    assert s["errorRate"]["numerator"] == 3  # every error, whatever its source
+    assert s["errorsByCode"] == {"internal": 1, "timeout": 2}
+
+
 def test_paired_difference_needs_enough_cases_and_is_reproducible() -> None:
     few = summarize([row("a", "c1", 1, True)], 1), summarize([row("b", "c1", 1, False)], 1)
     assert paired_difference(*few)["interval95"] is None

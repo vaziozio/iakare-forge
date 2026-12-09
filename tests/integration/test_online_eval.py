@@ -139,7 +139,7 @@ def test_a_sampled_run_is_scored_after_the_response_with_no_content_stored(onlin
     f, r = scores["faithfulness"], scores["answer_relevance"]
     assert (f["status"], f["score"], f["label"]) == ("evaluated", 0.6667, "2/3 supported")
     assert (r["status"], r["score"], r["label"]) == ("evaluated", 1.0, "relevant")
-    assert f["judgeModel"] == "fake-judge" and f["judgeComponent"] == "model.gemini" and f["promptVersion"] == "judge-v1"
+    assert f["judgeModel"] == "fake-judge" and f["judgeComponent"] == "model.gemini" and f["promptVersion"] == "judge-v2"
     assert f["inclusionProbability"] == 1.0 and f["metricVersion"] == "faithfulness@1" and f["source"] == "online"
 
     # The judge saw what the model received: the question and the tool step, inside delimiters.
@@ -229,7 +229,7 @@ def test_offline_rubric_and_judged_metrics_are_gated(online):
         json={"datasetId": ds["id"], "targets": [{}], "judgedMetrics": ["faithfulness"], "policies": policies},
     )
     assert run.status_code == 202, run.text
-    assert run.json()["judge"]["model"] == "fake-judge" and run.json()["judge"]["promptVersion"] == "judge-v1"
+    assert run.json()["judge"]["model"] == "fake-judge" and run.json()["judge"]["promptVersion"] == "judge-v2"
     asyncio.run(Worker(app.state.db, app.state.runtime, app.state.registry).run_until_idle())
     report = client.get(f"/api/v1/stacks/{sid}/eval/runs/{run.json()['id']}").json()["report"]
     turn = report["results"][0]["turns"][0]
@@ -448,3 +448,134 @@ def test_a_judge_left_on_its_default_model_falls_back_to_self_judged(online):
     assert status["online"] is True and status["judge"]["node"] == "judge" and status["judge"]["selfJudged"] is True
     scores = wait_scores(client, sid, ask(client, sid)["runId"])
     assert {(s["status"], s["selfJudged"]) for s in scores} == {("evaluated", True)}
+
+
+def test_the_judge_gets_the_previous_turn_of_the_session_as_context(online):
+    """ADR-0025: a short reply like "Não" is judged with the agent's proposal before it, which is never stored."""
+    doc = evaluated_design()
+    doc["nodes"].append({"id": "mem", "componentRef": "memory.session@0.1.0", "config": {}})
+    doc["edges"].append(
+        {"id": "e-mem", "kind": "dependency", "source": {"node": "mem", "port": "store"}, "target": {"node": "agent", "port": "memory"}}
+    )
+    client, state, sid, _, _ = online(doc)
+    first = ask(client, sid)
+    wait_scores(client, sid, first["runId"])
+    state["provider"] = ScriptedProvider([Completion("Tudo bem, não marquei.", "fake-chat", 5, 5, "r2")])
+    r = client.post(f"/runtime/v1/apps/{sid}/invoke", json={"question": "Não", "sessionId": first["sessionId"], "sessionValues": VALUES})
+    assert r.status_code == 200, r.text
+    second = r.json()
+    assert second["action"]["status"] == "rejected"
+    wait_scores(client, sid, second["runId"])
+    latest = [q for q in state["judge"].requests if "<<<BEGIN QUESTION>>>\nNão" in q.messages[0].content]
+    assert latest and all("<<<BEGIN CONVERSATION BEFORE>>>\nUser: " + QUESTION in q.messages[0].content for q in latest)
+    assert all("Agent: " in q.messages[0].content and "Confirma?" in q.messages[0].content for q in latest)
+    faith = next(q for q in latest if "factual claims" in q.system)
+    assert "<<<BEGIN DID>>>\naction book: declined -> rejected" in faith.messages[0].content
+
+
+class LockProbe:
+    """TEST-ONLY: before each model answer, checks that another connection can take the database's write lock."""
+
+    def __init__(self, answers: Any, path: str) -> None:
+        self.answers, self.path = answers, path
+        self.free: list[bool] = []
+
+    async def generate(self, request: ChatRequest) -> Completion:
+        import sqlite3
+
+        probe = sqlite3.connect(self.path, timeout=0.2)
+        try:
+            probe.execute("BEGIN IMMEDIATE")
+            probe.rollback()
+            self.free.append(True)
+        except sqlite3.OperationalError:
+            self.free.append(False)
+        finally:
+            probe.close()
+        return await self.answers.generate(request)  # type: ignore[no-any-return]
+
+
+def test_a_request_does_not_hold_the_write_lock_while_the_model_answers(online):
+    """The live deadlock: a request kept its session values write open during the model calls, so the online scorer
+    waited for it, and the request's next commit waited for the scorer, until a timeout."""
+    client, state, sid, _, app = online()
+    probe = LockProbe(state["provider"], _sqlite_path(app))
+    state["provider"] = probe
+    first = ask(client, sid)  # session values written for the first time
+    r = client.post(
+        f"/runtime/v1/apps/{sid}/invoke",
+        json={"question": QUESTION, "sessionId": first["sessionId"], "sessionValues": {**VALUES, "customer_name": "Outro Nome"}},
+    )
+    assert r.status_code == 200, r.text
+    assert probe.free and all(probe.free), probe.free
+    wait_scores(client, sid, r.json()["runId"])
+
+
+def budgeted_design(budget: float, judge_model: str = "fake-judge") -> dict[str, Any]:
+    doc = priced_design()
+    doc.setdefault("runtime", {})["maxDailyEvaluationCostUsd"] = budget
+    next(n for n in doc["nodes"] if n["id"] == "judge")["config"]["modelId"] = judge_model
+    return doc
+
+
+def test_the_daily_evaluation_budget_skips_online_scoring(online):
+    """ADR-0026: a priced judge over a spent budget is skipped with daily_cost_budget; an unpriced one cannot be
+    checked and is skipped with budget_unverifiable; the run itself is never affected."""
+    client, state, sid, _, app = online(budgeted_design(0.0, judge_model="gemini-3.1-flash-lite"))
+    judge = state["judge"]
+    app.state.runtime.provider_factory = lambda kind, config, refs, secrets: (
+        judge if config.get("modelId") == "gemini-3.1-flash-lite" else state["provider"]
+    )
+    body = ask(client, sid)
+    scores = wait_scores(client, sid, body["runId"])
+    assert {(s["status"], s["reason"]) for s in scores} == {("skipped", "daily_cost_budget")} and not judge.requests
+
+    client2, state2, sid2, _, _ = online(budgeted_design(5.0))  # fake-judge has no price
+    scores = wait_scores(client2, sid2, ask(client2, sid2)["runId"])
+    assert {(s["status"], s["reason"]) for s in scores} == {("skipped", "budget_unverifiable")} and not state2["judge"].requests
+
+
+def test_an_offline_run_over_the_daily_budget_is_refused(online):
+    client, _, sid, _, _ = online(budgeted_design(0.0))
+    ds = client.post(
+        f"/api/v1/stacks/{sid}/eval/datasets", params={"name": "b"}, content=_dataset(), headers={"Content-Type": "application/x-ndjson"}
+    ).json()
+    r = client.post(f"/api/v1/stacks/{sid}/eval/runs", json={"datasetId": ds["id"], "targets": [{}]})
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"].startswith(("daily_cost_budget", "budget_unverifiable"))
+    # with room left, an unpriced judge still cannot be checked (the dataset has a rubric that needs it)
+    client2, _, sid2, _, _ = online(budgeted_design(5.0))
+    ds2 = client2.post(
+        f"/api/v1/stacks/{sid2}/eval/datasets", params={"name": "b"}, content=_dataset(), headers={"Content-Type": "application/x-ndjson"}
+    ).json()
+    r2 = client2.post(f"/api/v1/stacks/{sid2}/eval/runs", json={"datasetId": ds2["id"], "targets": [{}]})
+    assert r2.status_code == 409 and r2.json()["detail"].startswith("budget_unverifiable") and "fake-judge" in r2.json()["detail"]
+
+
+def test_the_runs_dashboard_aggregates_stored_numbers_per_day_and_version(online):
+    """ADR-0027: every UTC day of the window is present, requests and evaluation turns are never mixed, and each run
+    row carries its judge scores."""
+    client, _, sid, _, _ = online(priced_design())
+    first = ask(client, sid)
+    wait_scores(client, sid, first["runId"])
+    second = ask(client, sid)
+    wait_scores(client, sid, second["runId"])
+
+    d = client.get(f"/api/v1/stacks/{sid}/dashboard", params={"days": 7}).json()
+    assert d["source"] == "request" and len(d["daily"]) == 7 and d["window"]["timezone"] == "UTC"
+    assert [day["runs"] for day in d["daily"]][:-1] == [0] * 6 and d["daily"][-1]["runs"] == 2
+    assert d["daily"][0]["latencyMs"]["p50"] is None  # an empty day is empty, not interpolated
+    totals = d["totals"]
+    assert totals["runs"] == 2 and totals["failed"] == 0 and totals["coverage"] == {"sampled": 2, "evaluated": 2}
+    assert totals["cost"]["usd"] == pytest.approx(first["cost"]["usd"] + second["cost"]["usd"])  # the stored estimates
+    assert set(totals["judged"]) == {"faithfulness", "answer_relevance"}
+    assert [(v["revision"], v["model"], v["runs"]) for v in d["byVersion"]] == [(1, "gemini-3.5-flash-lite", 2)]
+    assert client.get(f"/api/v1/stacks/{sid}/dashboard", params={"source": "eval"}).json()["totals"]["runs"] == 0
+
+    page = client.get(f"/api/v1/stacks/{sid}/runs", params={"limit": 1, "source": "request"}).json()
+    row = page["items"][0]
+    assert row["id"] == second["runId"] and row["traceId"] and {s["metric"] for s in row["scores"]} == {"faithfulness", "answer_relevance"}
+    older = client.get(f"/api/v1/stacks/{sid}/runs", params={"limit": 1, "before": page["nextBefore"]}).json()
+    assert [r["id"] for r in older["items"]] == [first["runId"]]
+    assert client.get(f"/api/v1/stacks/{sid}/runs", params={"status": "failed"}).json()["items"] == []
+    assert client.get(f"/api/v1/stacks/{sid}/runs", params={"revision": 2}).json()["items"] == []

@@ -7,6 +7,8 @@ interface Props {
   paletteOpen: boolean;
   runOpen: boolean;
   onToggleRun: () => void;
+  runsView: boolean;
+  onToggleRunsView: () => void;
   onHome: () => void;
   onTogglePalette: () => void;
   onSettings: () => void;
@@ -75,6 +77,13 @@ export function TopBar(p: Props) {
       </button>
       <button className={p.runOpen ? "on run-btn" : "run-btn"} onClick={p.onToggleRun} title="Run a saved version with real providers">
         ▶ Run
+      </button>
+      <button
+        className={p.runsView ? "on" : ""}
+        onClick={p.onToggleRunsView}
+        title="Runs of this stack: volume, errors, latency, cost and quality per day and per version"
+      >
+        {p.runsView ? "◧ Design" : "▤ Runs"}
       </button>
       <div className="menu" ref={menuRef}>
         <button onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu}>

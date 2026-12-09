@@ -7,9 +7,10 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 
+from iakare_runtime import messages
 from iakare_runtime.ingest.chunk import CHARS_PER_TOKEN
 
-NO_EVIDENCE = "I could not find this in the documents available to you."
+NO_EVIDENCE = messages.text("no_evidence")  # English; the agent's language comes from messages (ADR-0024)
 SYSTEM_PROMPT = (
     "You answer questions using only the numbered sources provided in the user message. "
     "Cite every claim inline with the source number in square brackets, for example [1] or [2][3]. "
@@ -33,12 +34,17 @@ TOOLS_ONLY_RULES = (
 NO_SOURCES_NOTE = "No document passage matched this question."
 
 
-def system_prompt(*, retrieval: bool, tools: bool, sources: bool = True) -> str:
+def system_prompt(*, retrieval: bool, tools: bool, sources: bool = True, language: str = messages.DEFAULT) -> str:
+    """The platform rules; the no-evidence sentence the model must reply with is in the agent's language."""
     if tools:
-        if not retrieval:
-            return TOOLS_PREAMBLE + "Answer concisely."
-        return TOOLS_PREAMBLE + (TOOLS_RAG_RULES if sources else TOOLS_ONLY_RULES)
-    return SYSTEM_PROMPT if retrieval else CHAT_SYSTEM_PROMPT
+        rules = (
+            TOOLS_PREAMBLE + "Answer concisely." if not retrieval else TOOLS_PREAMBLE + (TOOLS_RAG_RULES if sources else TOOLS_ONLY_RULES)
+        )
+    else:
+        rules = SYSTEM_PROMPT if retrieval else CHAT_SYSTEM_PROMPT
+    rules = rules.replace(NO_EVIDENCE, messages.text("no_evidence", language))
+    line = messages.reply_in(language)
+    return f"{rules} {line}" if line else rules
 
 
 def agent_system(platform_rules: str, *, instructions: str | None, now: datetime) -> str:

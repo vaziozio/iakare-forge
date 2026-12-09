@@ -20,12 +20,15 @@ from iakare_api.runtime import scoring, serving, sessions
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_api.runtime.secret_store import make_lookup
 from iakare_core.evaluation import judge as judging
+from iakare_core.evaluation import retrieval as retrieval_metrics
 from iakare_core.evaluation.assertions import AssertionResult, ObservedCall, TurnObservation, check, invariant
 from iakare_core.evaluation.models import Case, dataset_hash, parse_jsonl
 from iakare_core.evaluation.report import Environment, Policy, RunConfig, build_report
 from iakare_core.registry.loader import Registry
 from iakare_runtime.actions import Decision
+from iakare_runtime.errors import RuntimeFailure
 from iakare_runtime.executor import Clock, PlanNode
+from iakare_runtime.factory import model_kind
 
 log = logging.getLogger("iakare.eval")
 
@@ -101,6 +104,13 @@ def _selected(cases: list[Case], tags: list[str]) -> list[Case]:
     return [c for c in cases if not tags or set(c.tags) & set(tags)]
 
 
+def _kind(component: str | None) -> str | None:
+    try:
+        return model_kind(component or "")
+    except RuntimeFailure:
+        return None
+
+
 def start_run(session: Session, stack: Stack, registry: Registry, config: RunConfig) -> EvalRun:
     """Resolve and check every target before anything runs: saved revisions that compile, in the same project, and
     every toolkit named by the environment present in each of them."""
@@ -109,6 +119,7 @@ def start_run(session: Session, stack: Stack, registry: Registry, config: RunCon
     if not cases:
         raise ProblemError(422, "No cases to run", "No case of this dataset has one of the selected tags.")
     targets: list[dict[str, Any]] = []
+    budget: float | None = None
     for i, t in enumerate(config.targets):
         target_stack = stack
         if t.stackId and t.stackId != stack.id:
@@ -116,7 +127,9 @@ def start_run(session: Session, stack: Stack, registry: Registry, config: RunCon
             if other is None or other.tenant_id != stack.tenant_id or other.project_id != stack.project_id:
                 raise ProblemError(404, "Target stack not found", "A target must be a stack of the same project.")
             target_stack = other
-        row, plan = serving.preflight(session, target_stack, registry, t.revision)
+        row, plan = serving.preflight(session, target_stack, registry, t.revision, default="latest")
+        if i == 0:
+            budget = plan.eval_budget_usd  # the design of the first target sets the run's budget, like its judge
         qids = {k.qid for k in plan.toolkits}
         missing = sorted(set(config.environment.toolkits) - qids)
         if missing:
@@ -146,7 +159,7 @@ def start_run(session: Session, stack: Stack, registry: Registry, config: RunCon
     if config.judgedMetrics or any(c.rubric_count() for c in cases):
         # One judge for every target, frozen for the run: the evaluator's judge of the first target (ADR-0021).
         first_stack = session.get(Stack, targets[0]["stackId"]) or stack
-        _, plan = serving.preflight(session, first_stack, registry, targets[0]["revision"])
+        _, plan = serving.preflight(session, first_stack, registry, targets[0]["revision"], default="latest")
         node = plan.evaluation.judge if plan.evaluation else None
         if node is None:
             problem = plan.evaluation.judge_problem if plan.evaluation else None
@@ -161,7 +174,18 @@ def start_run(session: Session, stack: Stack, registry: Registry, config: RunCon
             "stackId": first_stack.id,
             "revision": targets[0]["revision"],
         }
-    stored = config.model_dump(mode="json") | {"targets": targets, "datasetHash": dataset.content_hash, "judge": judge_ref}
+    models = [(_kind(t["modelComponent"]), t["model"]) for t in targets]
+    if judge_ref is not None:
+        models.append((_kind(judge_ref["component"]), judge_ref["model"]))
+    money = scoring.budget_problem(session, stack.project_id, budget, models)
+    if money is not None:
+        raise ProblemError(409, "Daily evaluation budget", money)
+    stored = config.model_dump(mode="json") | {
+        "targets": targets,
+        "datasetHash": dataset.content_hash,
+        "judge": judge_ref,
+        "dailyBudgetUsd": budget,
+    }
     stored["turns"] = sum(len(c.turns) for c in cases) * len(targets) * config.repetitions
     run = EvalRun(tenant_id=stack.tenant_id, stack_id=stack.id, dataset_id=dataset.id, config=stored, status="queued", total=total, done=0)
     session.add(run)
@@ -235,7 +259,7 @@ async def _reset_sandboxes(
     session: Session, deps: RuntimeDeps, registry: Registry, stack: Stack, revision: int, env: Environment, case: Case
 ) -> str | None:
     """Call the reset tool of each sandbox toolkit; the reason of the first failure, or None."""
-    _, plan = serving.preflight(session, stack, registry, revision)
+    _, plan = serving.preflight(session, stack, registry, revision, default="latest")
     lookup = make_lookup(session, stack.tenant_id, deps.cipher)
     for t in plan.toolkits:
         tenv = env.toolkits.get(t.qid)
@@ -334,6 +358,8 @@ async def run_case(
                 error = str(exc.extra.get("code") or f"http_{exc.status}")
                 failed = session.get(Run, exc.extra["runId"]) if exc.extra.get("runId") else None
                 record |= {"runId": exc.extra.get("runId"), "errorCode": error, "assertions": []}
+                if exc.extra.get("agentDeadline"):
+                    record["agentDeadline"] = True  # the design's deadlineMs, not the provider (M4-11)
                 if failed is not None:  # a failed run may still have called the model (ADR-0022)
                     record |= {"costUsd": failed.cost_usd, "costNote": failed.cost_note}
                 turns.append(record)
@@ -370,7 +396,7 @@ async def run_case(
                 "tools": [{"tool": c.tool, "status": c.status} for c in obs.calls],
                 "assertions": [a.as_dict() for a in [*results, inv]],
                 "judged": judged,
-            }
+            } | _labeled(turn.expect, result)
             turns.append(record)
     finally:
         sessions.delete_session(session, stack, session_id)
@@ -378,12 +404,29 @@ async def run_case(
     return {"passed": passed, "errorCode": error, "tags": case.tags, "turns": turns, "writesWithoutConfirmation": writes}
 
 
+def _labeled(expect: Any, result: Any) -> dict[str, Any]:
+    """Label-based metrics of a turn (ADR-0029), only where the dataset has labels. A design without retrieval cannot
+    be scored on retrieval labels: recorded with the reason, never as a zero."""
+    out: dict[str, Any] = {}
+    if expect.relevantDocuments:
+        if result.retrieved is None:
+            out["retrieval"] = {"status": "skipped", "reason": "the design does not retrieve"}
+        else:
+            out["retrieval"] = {"status": "evaluated"} | retrieval_metrics.scores(
+                result.retrieved, expect.relevantDocuments, expect.retrievalK
+            )
+    if expect.expectedAnswer is not None:
+        out["exactMatch"] = retrieval_metrics.exact_match(result.answer, expect.expectedAnswer)
+    return out
+
+
 def _rubric_assertion(outcome: dict[str, Any]) -> AssertionResult:
     """A judged assertion: passes only when the judge said pass; not judged is not a pass."""
     if outcome["status"] != "evaluated":
         return AssertionResult("rubric", False, f"not judged ({outcome['status']}: {outcome['reason']})")
     ok = outcome["label"] == "pass"
-    return AssertionResult("rubric", ok, None if ok else "the judge found the rubric not met")
+    why = f" ({outcome['reason']})" if outcome.get("reason") else ""
+    return AssertionResult("rubric", ok, None if ok else f"the judge found the rubric not met{why}")
 
 
 async def _judge_turn(
@@ -463,7 +506,10 @@ async def run_eval(session: Session, deps: RuntimeDeps, registry: Registry, payl
     run.done = len(done)
     session.commit()  # before any refresh below reloads the row
     stacks: dict[str, Stack] = {}
+    owner = session.get(Stack, run.stack_id)
     try:
+        if owner is None:
+            raise ProblemError(404, "Stack not found", "the stack of this evaluation was deleted")
         judge_node = _judge_node(session, registry, config.get("judge"))
         # Interleaved (case, then target): drift in a provider's behaviour during the run affects every target alike.
         for rep in range(1, int(config["repetitions"]) + 1):
@@ -476,6 +522,10 @@ async def run_eval(session: Session, deps: RuntimeDeps, registry: Registry, payl
                         run.status, run.finished_at = "cancelled", utcnow()
                         session.commit()
                         return
+                    # ADR-0026: no new execution once today's evaluation spend reached the design's budget.
+                    money = scoring.budget_problem(session, owner.project_id, config.get("dailyBudgetUsd"), [])
+                    if money is not None:
+                        raise ProblemError(409, "Daily evaluation budget", money)
                     stack = stacks.get(target["stackId"]) or session.get(Stack, target["stackId"])
                     if stack is None:
                         raise ProblemError(404, "Target stack not found", f"stack {target['stackId']} was deleted")

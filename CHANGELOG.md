@@ -5,6 +5,27 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased] — M3: agents with tools
 
 ### Added
+- Deployment plan and local release (ADR-0028). `POST /api/v1/stacks/{id}/plans` builds typed, ordered operations
+  with their impact and a hash; `.../plans/{id}/approve` must name that hash (expires in an hour, invalidated with
+  reasons when the recomputed plan differs); `.../plans/{id}/apply` probes the model, embedder, vector store and MCP
+  tools, switches the release and verifies it; `.../operations/{id}/verify` repeats the checks. Requests that name
+  no version are served by the release (the latest saved version until there is one). Migration 0009. CLI
+  `iakare plan | apply | verify`. A Release section in the Run panel, which now names the latest version it tests.
+- Label-based metrics (ADR-0029): `relevantDocuments`, `retrievalK` and `expectedAnswer` in evaluation cases give
+  recall@k, MRR, nDCG@k and exact match per turn and in the summary, and policies can gate on them.
+- Runs view (ADR-0027): a dashboard of stored run numbers per UTC day and per version and model, and the run table
+  with filters, paging, judge scores and each run's steps. API: `GET /api/v1/stacks/{id}/dashboard`; `GET .../runs`
+  gains `source`, `status`, `revision`, `errorCode`, `before` and the scores of each run. `IAKARE_TRACE_UI_URL` links a
+  run to its trace.
+- Cost budgets are enforced (ADR-0026). `maxCostUsd` on the agent stops the tool loop after the model call that
+  reaches it (stop reason `cost_limit`, a fixed reply in the agent's language); a run with the limit on an unpriced
+  model is refused. `runtime.maxDailyEvaluationCostUsd` caps the project's estimated evaluation spend per UTC day:
+  online scores are skipped (`daily_cost_budget`, `budget_unverifiable`), offline runs refused or stopped.
+- Agent reply language (ADR-0024): `language` on the agent (`en` default, `pt-BR`). The model is asked to reply in
+  it, and the platform's own replies use it: no evidence, blocked, withheld, step limit. A no-evidence reply is
+  recognised in either language.
+- Judge `judge-v2` (ADR-0025): the previous exchange of the session as context, what the agent did given to the
+  faithfulness judge, and a failed rubric gives a reason from a closed list, shown in the report.
 - The answering model judges only when no judge is set (ADR-0023). A judge set to the answering model (its model
   filled in, or the answering node wired to the judge port) is refused: online scoring off with the reason, offline
   runs needing a judge refused. With no judge set, the answering model judges and every score says **self-judged**
@@ -105,6 +126,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   `gpt-6-luna`, call functions over Chat Completions only with `none` (read 2026-12-08).
 
 ### Changed
+- Evaluation reports separate the agent's own deadline from provider errors (BACKLOG M4-11): `providerErrorRate` now
+  counts only provider codes (rate limited, unavailable, provider timeout, exhausted), a timeout of the design's
+  `deadlineMs` goes to the new `agentTimeoutRate`, and `errorRate` counts every failed turn. Policies on
+  `providerErrorRate` no longer fail on an agent deadline or an internal error; use `errorRate` for the old meaning.
 - `systemPromptRef` on the agent now blocks compilation with a reason instead of being ignored.
 - A model call is retried once after a retryable failure (503, 429, timeout) when nothing was streamed yet.
 - The Run panel keeps a conversation (history, New/Delete conversation, session values) and the question box
@@ -125,6 +150,17 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   nothing.
 
 ### Fixed
+- A second request in the same session (with session values) timed out at 30 s while online scoring was on: the
+  request held SQLite's write lock from saving session values until its end, the scorer waited for it, and the
+  request's commit then waited for the scorer. Session values are now committed before the model runs (and only when
+  they change), and SQLite on disk uses WAL so a commit never waits for readers. The local database switches to WAL on
+  the first connection (a back-up is advised; nothing is migrated).
+- A short "não" to a proposal was withheld by the output check (no citation, no tool call), and when it was not, the
+  model could propose the same action again in that turn. An applied decision now counts as grounding, and no write
+  is proposed in the turn the user declines, unless the agent's `afterDecline` is `allowNewProposal` (ADR-0024).
+- A repeated confirmation (an action already handled, expired or unknown) answered "I could not find this in the
+  documents": the model was called and told to reply with the no-evidence sentence. It now gets a fixed reply in the
+  agent's language without a model call, with stop reason `action_refused` (ADR-0024).
 - Online scores stuck in `queued` with "database is locked" on SQLite: the scorer judged inside a write transaction
   while a request held the database. The judge now runs outside any write, the store is short and retried
   (`IAKARE_SQLITE_BUSY_TIMEOUT_S`, default 30 s), and a score that still cannot be stored, or an unexpected error, is

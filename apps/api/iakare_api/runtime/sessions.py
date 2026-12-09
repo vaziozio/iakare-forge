@@ -131,13 +131,18 @@ def save_values(session: Session, stack: Stack, session_id: str, values: dict[st
     """Merge new values into the session's (a value given again replaces the old one); at most MAX_VALUES keys."""
     rows = session.scalars(select(SessionValue).where(SessionValue.stack_id == stack.id, SessionValue.session_id == session_id))
     current = {r.key: r for r in rows}
+    changed = False
     for key, value in values.items():
         if key in current:
-            current[key].value, current[key].updated_at = value, utcnow()
+            if current[key].value != value:
+                current[key].value, current[key].updated_at, changed = value, utcnow(), True
         elif len(current) < MAX_VALUES:
             current[key] = SessionValue(tenant_id=stack.tenant_id, stack_id=stack.id, session_id=session_id, key=key, value=value)
             session.add(current[key])
-    session.flush()
+            changed = True
+    if changed:
+        # Committed now: a request must not hold the database's write lock while the model answers.
+        session.commit()
     return {k: r.value for k, r in current.items()}
 
 

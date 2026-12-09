@@ -367,3 +367,38 @@ def test_invoke_stream_errors(rt):
     r = client.post(f"/runtime/v1/apps/{sid}/invoke/stream", json={"question": "x"})  # key missing: error event
     kind, problem = _events(r.text)[-1]
     assert kind == "error" and problem["status"] in (424, 503) and SECRET_VALUE not in r.text
+
+
+def test_label_based_retrieval_metrics_through_an_evaluation(rt):
+    """ADR-0029: relevance labels and an expected answer in the dataset; the report carries recall@k, MRR, nDCG@k and
+    exact match per turn (counts and ranks only) and in the summary, and a policy can gate on them."""
+    client, _, _, drain = rt
+    client.put("/api/v1/secrets", json={"ref": KEY_REF, "value": SECRET_VALUE})
+    sid = _stack(client)
+    _upload(client, sid, "policy.pdf", make_pdf(["Refunds are processed within 5 business days."]))
+    _upload(client, sid, "shipping.txt", b"Shipping is free for orders over 50 euros.")
+    assert drain() == 2
+    cases = [
+        {"id": "refunds", "turns": [{"user": "How long do refunds take?", "expect": {"relevantDocuments": ["Policy.pdf"]}}]},
+        {
+            "id": "nothing",
+            "turns": [{"user": "Refund timing?", "expect": {"relevantDocuments": ["missing.pdf"], "expectedAnswer": "5 days"}}],
+        },
+    ]
+    text = "\n".join(json.dumps(c) for c in cases)
+    ds = client.post(f"/api/v1/stacks/{sid}/eval/datasets", params={"name": "labels"}, content=text.encode())
+    assert ds.status_code == 201, ds.text
+    body = {"datasetId": ds.json()["id"], "targets": [{}], "policies": [{"metric": "recallAtK", "op": ">=", "value": 0.5, "minCases": 2}]}
+    started = client.post(f"/api/v1/stacks/{sid}/eval/runs", json=body)
+    assert started.status_code == 202, started.text
+    drain()
+    run = client.get(f"/api/v1/stacks/{sid}/eval/runs/{started.json()['id']}").json()
+    assert run["status"] == "succeeded", run
+    turns = {r["caseId"]: r["turns"][0] for r in run["report"]["results"]}
+    hit, miss = turns["refunds"]["retrieval"], turns["nothing"]["retrieval"]
+    assert hit["status"] == "evaluated" and hit["firstRank"] == 1 and hit["recallAtK"] == 1.0
+    assert miss["recallAtK"] == 0.0 and miss["mrr"] == 0.0 and turns["nothing"]["exactMatch"] is False
+    assert "policy.pdf" not in json.dumps(run["report"]["results"]).lower()  # no file names in stored results
+    summary = next(iter(run["report"]["targets"].values()))
+    assert summary["recallAtK"] == {"value": 0.5, "measured": 2} and summary["exactMatch"] == {"value": 0.0, "measured": 1}
+    assert run["report"]["gate"]["status"] == "pass"

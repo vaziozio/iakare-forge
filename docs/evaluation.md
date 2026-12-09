@@ -55,6 +55,19 @@ the design's judge model, a **judged** check (`rubric` in the report) that passe
 A rubric that could not be judged (judge unavailable, invalid reply) fails the check, with the reason; a run whose
 dataset has rubrics and whose first version has no judge is refused before it starts.
 
+### Labels (metrics, not checks; ADR-0029)
+
+| Label | Measures |
+|---|---|
+| `relevantDocuments: ["policy.pdf"]` | recall@k, MRR and nDCG@k of the documents the turn retrieved (file name, case and accents ignored, or document id) |
+| `retrievalK: 3` | the depth k (default: every document retrieved); needs `relevantDocuments` |
+| `expectedAnswer: "5 business days"` | exact match of the answer (case, accents, punctuation and spacing ignored) |
+
+Labels do not change a case's pass or fail. The ranked list is the turn's verified passages in retrieval order,
+after the ACL check; passages of one document count once, at the rank of the first. A design that does not
+retrieve records the label as skipped with the reason, never as a zero, and a dataset with no labels reports no
+label metric. A turn keeps counts and ranks only (k, relevant, retrieved, found, first rank), never file names.
+
 Assertion results never contain argument values or answer text: a report can be shared without the conversation's
 data. Answers, arguments and tool results are not stored; each turn keeps its run id, whose steps the Run panel and
 `GET /api/v1/stacks/{id}/runs/{runId}` show.
@@ -106,9 +119,15 @@ With two versions, the paired difference of pass rate over the cases both ran, w
 ## 5. Gate
 
 Policies are `metric<op>value[@minCases]`, over `passRate`, `assertionPassRate`, `writesWithoutConfirmation`,
-`providerErrorRate` and `flakyCases`, and the judged `faithfulness`, `answerRelevance` and `taskSuccess` (mean score;
-`@N` is then N scored turns). The gate is **pass**, **fail** or **insufficient**: too few cases, a metric that
+`providerErrorRate`, `agentTimeoutRate`, `errorRate` and `flakyCases`, the judged `faithfulness`, `answerRelevance` and
+`taskSuccess` (mean score; `@N` is then N scored turns), and the labeled `recallAtK`, `mrr`, `ndcgAtK` and
+`exactMatch` (mean; `@N` is then N measured labeled turns). The gate is **pass**, **fail** or **insufficient**: too few cases, a metric that
 could not be measured or an unfinished run are insufficient, and missing evidence never passes.
+
+`providerErrorRate` counts turns a provider ended (rate limited, unavailable, its own timeout, quota exhausted).
+A turn ended by the design's own `deadlineMs` is counted in `agentTimeoutRate` instead: a slow model under a tight
+deadline is a design choice, not a provider failure. `errorRate` counts every failed turn, whatever the cause
+(including internal errors and a failed sandbox reset). Before M4-11 every error counted as a provider error.
 
 ## Judged metrics
 
@@ -125,13 +144,18 @@ answers tends to favour them, so the judge should be another model, preferably f
 
 | Metric | What the judge is asked | Score |
 |---|---|---|
-| `faithfulness@1` | list the answer's claims; is each one supported by what the model was given (passages and tool results, as sent)? | supported / claims; no evidence or no claim: skipped |
+| `faithfulness@1` | list the answer's claims; is each one supported by what the model was given (passages and tool results, as sent) or by what the agent did (tools called, a decision on an action)? | supported / claims; no evidence or no claim: skipped |
 | `answer_relevance@1` | does the answer address the question? | relevant 1, partial 0.5, irrelevant 0 |
-| `task_success@1` | does the exchange meet the turn's `rubric`? | pass 1, fail 0 |
+| `task_success@1` | does the exchange meet the turn's `rubric`? | pass 1, fail 0 with a reason from a closed list |
 
 The judge receives what the flow handled (after the design's redaction, if any), inside delimiters, with the
-instruction that it is data; it replies in JSON (prompt `judge-v1`). An off-shape reply is `failed`, never a guessed
-score. Only the score, the label, a status, a reason code and the provenance (judge component and model, prompt and
+instruction that it is data; it replies in JSON (prompt `judge-v2`, [ADR-0025](adr/0025-judge-sees-the-previous-turn-and-why-a-rubric-failed.md)).
+With a memory node, the previous exchange of the session is given as context (`CONVERSATION BEFORE`), so a short "no"
+to a proposal is judged against that proposal; it is never stored. A failed rubric gives one reason from
+`missing_information`, `incorrect_information`, `wrong_action`, `missing_action`, `off_topic`, `not_verifiable`
+(`unspecified` when the judge gives none), shown as "the judge found the rubric not met (missing_information)". Fixed
+platform replies (blocked, withheld, no evidence, step limit, a decision on an action already handled) are not judged
+online. An off-shape reply is `failed`, never a guessed score. Only the score, the label, a status, a reason code and the provenance (judge component and model, prompt and
 metric versions) are stored; the judge's claims and explanations are discarded. A judge's score is a signal, not
 truth; two judges are not comparable without calibration, so the judge is shown next to every figure.
 
@@ -150,6 +174,12 @@ that saved version, after the answer is sent: the run is never slowed, changed o
 - **Budget:** at most `IAKARE_EVAL_DAILY_JUDGE_CALLS` judge calls per project per UTC day (default 500), reserved
   before each call; past it, scores are skipped (`budget`). The queue holds `IAKARE_ONLINE_EVAL_QUEUE_SIZE` runs
   (default 100); a full queue skips (`queue_full`).
+- **Money budget (ADR-0026):** `runtime.maxDailyEvaluationCostUsd` in the design caps the estimated evaluation spend
+  of the project per UTC day: offline evaluation turns plus judge calls, online and offline, from the dated price
+  table. Once reached, sampled runs are skipped (`daily_cost_budget`), new offline runs are refused (409), and a
+  running one starts no further case execution and ends `failed` with the reason. A judge or target model with no
+  price cannot be checked: online scores are skipped (`budget_unverifiable`) and offline runs refused. Unset or
+  `null` means no money budget; the judge-call cap above still applies. Embedding calls are not counted.
 - **Nothing is persisted to score later:** the content waits in memory. Scores still waiting when the API stops are
   marked failed (`interrupted`) at the next start.
 - **Where to see them:** the Run panel shows the scores of the run you just made; *Evaluate → Real requests* shows,

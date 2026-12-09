@@ -213,6 +213,8 @@ export interface Reason {
 
 export interface RuntimeStatus {
   revision: number | null;
+  /** The release of the local environment (ADR-0028); null when none was applied. */
+  release?: { revision: number; status: "applied" | "degraded" } | null;
   draftAhead: boolean;
   secretBackend: { configured: boolean; error: string | null };
   serving: {
@@ -292,7 +294,7 @@ export interface InvokeResult {
   spans: Span[];
   principal: string;
   toolCalls: ToolCallRecord[];
-  stopReason: "answered" | "no_evidence" | "max_steps" | "blocked" | "withheld";
+  stopReason: "answered" | "no_evidence" | "max_steps" | "blocked" | "withheld" | "action_refused" | "cost_limit";
   guardrails: GuardrailRecord[];
   /** The conversation this run belongs to (created by the server when none was sent). */
   sessionId: string;
@@ -322,6 +324,8 @@ export interface ActionOutcome {
 }
 
 export interface InvokeOptions {
+  /** A saved version; without it the request is served by the release (ADR-0028), or the latest version. */
+  revision?: number;
   sessionId?: string;
   /** Values the channel knows for the conversation (bound to tool arguments, never sent to the model). */
   sessionValues?: Record<string, string>;
@@ -502,6 +506,132 @@ export interface RunDetail {
   cost?: CostEstimate;
 }
 
+/** Runs view (ADR-0027): stored numbers only, never content. */
+export interface DashboardFigures {
+  runs: number;
+  failed: number;
+  errorRate: Rate;
+  latencyMs: { p50: number | null; p95: number | null; runs: number };
+  tokens: { input: number; output: number };
+  cost: CostSum;
+  judged: Record<string, { mean: number; scored: number }>;
+  coverage: { sampled: number; evaluated: number };
+}
+
+export interface Dashboard {
+  window: { days: number; since: string; until: string; timezone: "UTC" };
+  source: "request" | "eval";
+  population: string;
+  totals: DashboardFigures & { errorsByCode: Record<string, number> };
+  daily: (DashboardFigures & { day: string })[];
+  byVersion: (DashboardFigures & { revision: number; model: string; errorsByCode: Record<string, number> })[];
+  traceUiUrl: string | null;
+}
+
+export interface RunRow {
+  id: string;
+  traceId: string;
+  source: "request" | "eval";
+  revision: number;
+  status: string;
+  errorCode: string | null;
+  model: string | null;
+  latencyMs: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  costUsd: number | null;
+  costNote: string | null;
+  citations: number;
+  noEvidence: boolean;
+  createdAt: string;
+  scores: { metric: string; source: string; status: string; score: number | null; reason: string | null }[];
+}
+
+export interface RunFilters {
+  source?: "request" | "eval";
+  status?: "succeeded" | "failed";
+  revision?: number;
+  before?: string;
+  limit?: number;
+}
+
+/** Deployment plan, approval and local release (ADR-0028). */
+export interface PlanOperation {
+  step: number;
+  type: "connect_existing" | "configure_local" | "verify";
+  target: string;
+  node?: string;
+  component?: string;
+  environment?: string;
+  before?: number | null;
+  after?: number;
+  changes?: string;
+  detail?: Record<string, unknown>;
+  preconditions?: { check: string; ref: string; met: boolean }[];
+  probes?: string[];
+  smoke?: string;
+}
+
+export interface DeployPlan {
+  id: string;
+  status: "planned" | "approved" | "applied" | "failed" | "invalidated" | "expired";
+  reason: string | null;
+  hash: string;
+  revision: number;
+  environment: string;
+  createdBy: string;
+  createdAt: string;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  expiresAt: string | null;
+  plan: {
+    revision: number;
+    currentRelease: number | null;
+    operations: PlanOperation[];
+    impact: {
+      requests: string;
+      dataSentTo: string[];
+      writeToolsWithConfirmation: string[];
+      limits: Record<string, number>;
+      traceExport: boolean;
+      cost: string;
+      deletes: string;
+    };
+    blockers: string[];
+  };
+  operation?: DeployOperation | null;
+}
+
+export interface LabeledSummary {
+  value: number;
+  measured: number;
+}
+
+export interface DeployCheck {
+  node: string;
+  target: string;
+  status: "ok" | "warning" | "failed";
+  detail: string;
+}
+
+export interface DeployOperation {
+  id: string;
+  planId: string;
+  status: "applying" | "verifying" | "applied" | "degraded" | "failed";
+  beforeRevision: number | null;
+  afterRevision: number;
+  steps: { step: number; type: string; node?: string; status: string; detail?: string; checks?: DeployCheck[] }[];
+  note: string;
+}
+
+export interface Release {
+  environment: string;
+  revision: number;
+  status: "applied" | "degraded";
+  operationId: string;
+  updatedAt: string;
+}
+
 export interface OnlineJudged {
   sampled: number;
   evaluated: number;
@@ -559,10 +689,16 @@ export interface EvalPolicy {
     | "assertionPassRate"
     | "writesWithoutConfirmation"
     | "providerErrorRate"
+    | "agentTimeoutRate"
+    | "errorRate"
     | "flakyCases"
     | "faithfulness"
     | "answerRelevance"
-    | "taskSuccess";
+    | "taskSuccess"
+    | "recallAtK"
+    | "mrr"
+    | "ndcgAtK"
+    | "exactMatch";
   op: ">=" | "<=" | "==" | ">" | "<";
   value: number;
   minCases?: number;
@@ -593,6 +729,10 @@ export interface EvalSummary {
   assertionPassRate: Rate;
   writesWithoutConfirmation: number;
   providerErrorRate: Rate;
+  /** Turns ended by the design's own deadline (deadlineMs), counted apart from provider errors (M4-11). */
+  agentTimeoutRate?: Rate;
+  /** Turns with any error. */
+  errorRate?: Rate;
   errorsByCode: Record<string, number>;
   flakyCases: string[];
   latencyMs: { p50: number | null; p95: number | null; turns: number };
@@ -602,6 +742,12 @@ export interface EvalSummary {
   faithfulness?: JudgedSummary | null;
   answerRelevance?: JudgedSummary | null;
   taskSuccess?: JudgedSummary | null;
+  /** Label-based metrics (ADR-0029); null when the dataset labels none. */
+  recallAtK?: LabeledSummary | null;
+  mrr?: LabeledSummary | null;
+  ndcgAtK?: LabeledSummary | null;
+  exactMatch?: LabeledSummary | null;
+  labelsSkipped?: number;
 }
 
 /** Mean of the judge's scores over the turns it scored; skipped and failed are counted apart. */
@@ -781,6 +927,35 @@ export const api = {
     request<EvalRun>(`/api/v1/stacks/${encodeURIComponent(stackId)}/eval/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" }),
   evalJunitUrl: (stackId: string, runId: string) =>
     `/api/v1/stacks/${encodeURIComponent(stackId)}/eval/runs/${encodeURIComponent(runId)}/gate?format=junit`,
+  dashboard: (stackId: string, days: number, source: "request" | "eval") =>
+    request<Dashboard>(`/api/v1/stacks/${encodeURIComponent(stackId)}/dashboard?days=${days}&source=${source}`),
+  runs: (stackId: string, f: RunFilters) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== "") q.set(k, String(v));
+    return request<{ items: RunRow[]; nextBefore: string | null; traceUiUrl: string | null }>(
+      `/api/v1/stacks/${encodeURIComponent(stackId)}/runs?${q.toString()}`,
+    );
+  },
+  release: (stackId: string) =>
+    request<{ release: Release | null; latestRevision: number | null }>(`/api/v1/stacks/${encodeURIComponent(stackId)}/release`),
+  createPlan: (stackId: string, revision?: number) =>
+    request<DeployPlan>(`/api/v1/stacks/${encodeURIComponent(stackId)}/plans`, {
+      method: "POST",
+      body: json(revision ? { revision } : {}),
+    }),
+  approvePlan: (stackId: string, planId: string, hash: string) =>
+    request<DeployPlan>(`/api/v1/stacks/${encodeURIComponent(stackId)}/plans/${encodeURIComponent(planId)}/approve`, {
+      method: "POST",
+      body: json({ hash }),
+    }),
+  getPlan: (stackId: string, planId: string) =>
+    request<DeployPlan>(`/api/v1/stacks/${encodeURIComponent(stackId)}/plans/${encodeURIComponent(planId)}`),
+  applyPlan: (stackId: string, planId: string) =>
+    request<DeployOperation>(`/api/v1/stacks/${encodeURIComponent(stackId)}/plans/${encodeURIComponent(planId)}/apply`, { method: "POST" }),
+  verifyOperation: (stackId: string, operationId: string) =>
+    request<DeployOperation>(`/api/v1/stacks/${encodeURIComponent(stackId)}/operations/${encodeURIComponent(operationId)}/verify`, {
+      method: "POST",
+    }),
   getRun: (stackId: string, runId: string) =>
     request<RunDetail>(`/api/v1/stacks/${encodeURIComponent(stackId)}/runs/${encodeURIComponent(runId)}`),
   onlineEval: (stackId: string, revision?: number, days = 7) =>

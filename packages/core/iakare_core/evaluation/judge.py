@@ -13,7 +13,16 @@ import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
-PROMPT_VERSION = "judge-v1"
+PROMPT_VERSION = "judge-v2"  # v2 (ADR-0025): previous turn as context, DID for faithfulness, rubric fail reason
+# Why a rubric was not met: a closed list, so the reason can be stored without any content (ADR-0025).
+RUBRIC_FAIL_REASONS = (
+    "missing_information",
+    "incorrect_information",
+    "wrong_action",
+    "missing_action",
+    "off_topic",
+    "not_verifiable",
+)
 MAX_FIELD_CHARS = 12_000  # per delimited block sent to the judge
 MAX_EVIDENCE_ITEMS = 30
 
@@ -45,14 +54,19 @@ _COMMON = (
 SYSTEM: dict[str, str] = {
     "faithfulness": _COMMON + " Task: list the factual claims the ANSWER makes (statements that could be true or false; skip greetings, "
     "questions to the user and offers of help). For each claim, say whether the EVIDENCE supports it. A claim is "
-    'supported only if the evidence states or directly implies it. Shape: {"claims": [{"claim": "...", '
+    'supported only if the EVIDENCE or what the agent DID states or directly implies it. Shape: {"claims": [{"claim": "...", '
     '"supported": true}]}. An answer with no factual claim gives {"claims": []}.',
     "answer_relevance": _COMMON + " Task: judge whether the ANSWER addresses the QUESTION, regardless of whether it is correct. "
     '"relevant": it addresses what was asked; "partial": it addresses part of it or drifts; "irrelevant": it does not '
     'address it. Shape: {"label": "relevant" | "partial" | "irrelevant"}.',
     "task_success": _COMMON + " Task: judge whether the exchange meets the RUBRIC, given the QUESTION, what the agent DID and its ANSWER. "
-    'Shape: {"label": "pass" | "fail"}.',
+    'Shape: {"label": "pass"} or {"label": "fail", "reason": one of ' + ", ".join(f'"{r}"' for r in RUBRIC_FAIL_REASONS) + "}.",
 }
+_CONTEXT = (
+    " CONVERSATION BEFORE, when present, is the previous exchange of the same conversation: use it only to understand "
+    "the QUESTION (for example a short yes or no to a proposal); do not assess it."
+)
+SYSTEM = {metric: text + _CONTEXT for metric, text in SYSTEM.items()}
 
 _RELEVANCE = {"relevant": 1.0, "partial": 0.5, "irrelevant": 0.0}
 _TASK = {"pass": 1.0, "fail": 0.0}
@@ -66,8 +80,10 @@ class JudgeInput:
     question: str
     answer: str
     evidence: tuple[str, ...] = ()
-    actions: tuple[str, ...] = ()  # e.g. "called list_slots: ok", for task success
+    actions: tuple[str, ...] = ()  # e.g. "called list_slots: ok", for task success and faithfulness
     rubric: str | None = None
+    # The previous exchange of the same session (question, answer), as context only (ADR-0025).
+    before: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -93,7 +109,7 @@ def precheck(metric: str, data: JudgeInput) -> Outcome | None:
         return Outcome(metric, "skipped", reason="unsupported_metric")
     if not data.answer.strip():
         return Outcome(metric, "skipped", reason="no_answer")
-    if metric == "faithfulness" and not any(e.strip() for e in data.evidence):
+    if metric == "faithfulness" and not any(e.strip() for e in data.evidence) and not data.actions:
         return Outcome(metric, "skipped", reason="no_context")
     if metric == "task_success" and not (data.rubric or "").strip():
         return Outcome(metric, "skipped", reason="no_rubric")
@@ -102,10 +118,14 @@ def precheck(metric: str, data: JudgeInput) -> Outcome | None:
 
 def request(metric: str, data: JudgeInput) -> tuple[str, str]:
     """(system, user) messages for one judged metric."""
-    parts = [_block("QUESTION", data.question)]
+    parts = []
+    if data.before is not None:
+        parts.append(_block("CONVERSATION BEFORE", f"User: {data.before[0]}\nAgent: {data.before[1]}"))
+    parts.append(_block("QUESTION", data.question))
     if metric == "faithfulness":
         evidence = "\n\n".join(f"[{i}] {e}" for i, e in enumerate(data.evidence[:MAX_EVIDENCE_ITEMS], start=1))
         parts.append(_block("EVIDENCE", evidence))
+        parts.append(_block("DID", "\n".join(data.actions) or "(no tool call)"))
     if metric == "task_success":
         parts.append(_block("DID", "\n".join(data.actions) or "(no tool call)"))
         parts.append(_block("RUBRIC", data.rubric or ""))
@@ -144,6 +164,9 @@ def parse(metric: str, text: str) -> Outcome:
     if not isinstance(label, str) or label.strip().lower() not in scale:
         return Outcome(metric, "failed", reason="invalid_reply")
     key = label.strip().lower()
+    if metric == "task_success" and key == "fail":  # why, from the closed list only; never free text (ADR-0025)
+        why = data.get("reason")
+        return Outcome(metric, "evaluated", scale[key], key, why if why in RUBRIC_FAIL_REASONS else "unspecified")
     return Outcome(metric, "evaluated", scale[key], key)
 
 

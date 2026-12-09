@@ -44,7 +44,8 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
   tools run only when also listed in `confirmTools` and confirmed by the user, one pending action at a time. Until
   login (M5) the approver is whoever holds the session id. Bound values (e.g. a phone) never reach the model, but
   tool results do (the booking example echoes the customer's name). Confirmation by reply understands short
-  Portuguese and English yes/no words only; the button works in any language. A model call is retried once; the
+  Portuguese and English yes/no words only; the button works in any language. The platform's own replies come in
+  English or Brazilian Portuguese (`language` on the agent, ADR-0024); the wizard does not set it yet. A model call is retried once; the
   session purge runs hourly in each worker process. The booking example server is SQLite, single process, fictional.
   A server can still lie about being read-only: allowlist only servers you trust. Resources, prompts, stdio servers
   and OAuth to MCP servers are not supported; a static bearer token by reference is. One MCP session per request (no
@@ -61,10 +62,19 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
   import and editing cases in the studio are not available yet (M4-1/M4-2), and the `dataset.*`, `evaluator.*` and
   `ci.gate` design nodes are still design-only. It runs in the single in-process worker, so a long evaluation delays
   document ingestion. Each turn is a real provider request (cost); an evaluation of a slow model can hit the agent's
-  run deadline, which counts as a provider error (`timeout`). Without a declared sandbox, confirmed writes are simulated
+  run deadline, reported as `agentTimeoutRate`, apart from provider errors (M4-11). Without a declared sandbox, confirmed writes are simulated
   and the model is told so, which can change what it says next.
-- **`maxCostUsd` on the agent and `maxDailyEvaluationCostUsd` are not enforced** yet (prices exist since ADR-0022;
-  enforcement is a follow-up); `maxTokens` bounds each model call, not the whole run.
+- **Local release (ADR-0028).** Only the `local` environment exists, and the only change applied is which saved
+  version answers requests that name none: nothing is started, created or deleted. "One apply at a time" is a check
+  before the operation is recorded, not a lock. The approving principal is the unauthenticated
+  `X-Iakare-Principal` until login (M5). `verify` runs the probes only; there is no smoke request yet. A model the
+  provider does not list is a warning, not a failure.
+- **Label-based metrics (ADR-0029).** Binary relevance by document only (no graded labels, no precision@k, no
+  passage labels), offline only, and measured through the agent: the retriever is not evaluated on its own.
+- **Cost budgets are estimates (ADR-0026).** `maxCostUsd` is checked after each model call, so a run can exceed it
+  by the one call that reached it; `maxDailyEvaluationCostUsd` does not count online scores still queued. Both rely
+  on the dated price table, refuse what cannot be priced, and ignore embedding calls. `maxTokens` bounds each model
+  call, not the whole run.
 
 - **Run traces (ADR-0019).** Built when a run ends: a run in progress is not visible in the trace backend, and a
   crash before the background flush loses those spans (the database row stays). The OTel GenAI conventions are

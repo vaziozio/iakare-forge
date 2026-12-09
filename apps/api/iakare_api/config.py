@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     otel_endpoint: str | None = None
     otel_headers: SecretStr | None = None  # "Authorization=Basic …,x-langfuse-ingestion-version=4"; never logged
     otel_service_name: str = "iakare-runtime"
+    # Link from a run to its trace in the studio (ADR-0027): a URL template with {traceId}, e.g. Jaeger's
+    # http://127.0.0.1:16686/trace/{traceId}. Unset: the trace id is shown as text.
+    trace_ui_url: str | None = None
     # Online evaluation (ADR-0021): judge calls per project and UTC day (reserved before each call), and the size of
     # the in-process queue of sampled runs waiting for the judge (a full queue drops and counts).
     eval_daily_judge_calls: int = 500

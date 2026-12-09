@@ -7,6 +7,7 @@ import { Home } from "./components/Home";
 import { Inspector } from "./components/Inspector";
 import { Palette } from "./components/Palette";
 import { RunPanel } from "./components/RunPanel";
+import { RunsView } from "./components/RunsView";
 import { TopBar } from "./components/TopBar";
 import { DEMO_INPUT, DEMO_LOCAL_INPUT, Wizard } from "./components/Wizard";
 import type { StackSpec } from "./ir/types";
@@ -57,6 +58,7 @@ function Studio() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [checksOpen, setChecksOpen] = useState(false);
   const [runOpen, setRunOpen] = useState(false);
+  const [runsView, setRunsView] = useState(false); // ADR-0027: the Runs view replaces the canvas
   const [wizardNoteHidden, setWizardNoteHidden] = useState(false);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [stacks, setStacks] = useState<StackSummary[]>([]);
@@ -89,6 +91,7 @@ function Studio() {
     setConflict(false);
     setSettingsOpen(false);
     setRunOpen(false);
+    setRunsView(false);
     setWizardNoteHidden(false);
     setPaletteOpen(editorStore.getState().doc.nodes.length === 0 && editorStore.getState().doc.subgraphs.length === 0);
     setView({ name: "editor" });
@@ -366,6 +369,8 @@ function Studio() {
         paletteOpen={paletteOpen}
         runOpen={runOpen}
         onToggleRun={() => setRunOpen(!runOpen)}
+        runsView={runsView}
+        onToggleRunsView={() => setRunsView(!runsView)}
         onHome={goHome}
         onTogglePalette={() => setPaletteOpen(!paletteOpen)}
         onSettings={() => {
@@ -398,7 +403,8 @@ function Studio() {
           </button>
         </div>
       )}
-      <main className="workspace" style={{ gridTemplateColumns: columns }}>
+      {runsView && stackId && <RunsView stackId={stackId} />}
+      <main className="workspace" style={{ gridTemplateColumns: columns, display: runsView && stackId ? "none" : undefined }}>
         {paletteOpen && <Palette />}
         <Canvas key={stackId ?? "none"} />
         {inspectorOpen && (

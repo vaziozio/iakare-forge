@@ -6,13 +6,13 @@ import logging
 import time
 from contextlib import AsyncExitStack
 from dataclasses import asdict, replace
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from iakare_api.errors import ProblemError
-from iakare_api.models import Document, Run, Stack, StackRevision
+from iakare_api.models import Document, Release, Run, Stack, StackRevision
 from iakare_api.runtime import knowledge, sessions, telemetry
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_api.runtime.secret_store import make_lookup, stored_refs
@@ -66,6 +66,7 @@ def failure_problem(exc: RuntimeFailure) -> ProblemError:
             "providerStatus": exc.provider_status,
             "providerCode": exc.provider_code,
             "providerMessage": exc.provider_message,
+            "agentDeadline": exc.agent_deadline,
         },
     )
 
@@ -83,8 +84,11 @@ def _credential_refs(spec: StackSpec, registry: Registry) -> set[str]:
 
 def status(session: Session, stack: Stack, registry: Registry, deps: RuntimeDeps) -> dict[str, Any]:
     row = knowledge.latest_revision(session, stack)
+    released = session.scalar(select(Release).where(Release.stack_id == stack.id, Release.environment == "local"))
     out: dict[str, Any] = {
         "revision": row.revision if row else None,
+        # ADR-0028: requests that name no version go to the release; the Run panel names the latest explicitly.
+        "release": {"revision": released.revision, "status": released.status} if released else None,
         "draftAhead": bool(row is None or row.semantic_hash != stack.draft_semantic_hash),
         "secretBackend": {"configured": deps.cipher is not None, "error": deps.cipher_error},
         "serving": {"runnable": False, "reasons": [{"node": "", "reason": "save a revision of the design first"}], "notExecuted": []},
@@ -179,9 +183,17 @@ def _evaluation_status(plan: ServingPlan, deps: RuntimeDeps) -> dict[str, Any] |
     }
 
 
-def preflight(session: Session, stack: Stack, registry: Registry, revision: int | None) -> tuple[StackRevision, ServingPlan]:
-    """Resolve the revision and compile it; raises a 409 problem before anything executes."""
-    number = revision or stack.latest_revision
+def preflight(
+    session: Session, stack: Stack, registry: Registry, revision: int | None, default: Literal["release", "latest"] = "release"
+) -> tuple[StackRevision, ServingPlan]:
+    """Resolve the revision and compile it; raises a 409 problem before anything executes. With no revision named, a
+    request is served by the environment's release (ADR-0028), or the latest saved version when there is none;
+    evaluations and plans ask for the latest."""
+    number = revision
+    if number is None and default == "release":
+        released = session.scalar(select(Release.revision).where(Release.stack_id == stack.id, Release.environment == "local"))
+        number = released
+    number = number or stack.latest_revision
     row = session.scalar(select(StackRevision).where(StackRevision.stack_id == stack.id, StackRevision.revision == number))
     if row is None:
         raise ProblemError(

@@ -135,6 +135,9 @@ def test_rag_answer_with_citations_and_acl(registry):
         sent = provider.requests[-1]
         assert sent.system.startswith(rag.SYSTEM_PROMPT) and "Salary" not in sent.messages[-1].content  # ACL: alice never sees it
         assert [s.name for s in res.spans] == ["embed.query", "retrieve", "model.generate"]
+        # The ranked documents, in memory for label-based metrics (ADR-0029); alice's ACL applies to them too.
+        assert res.retrieved and res.retrieved[0] == {"documentId": "refunds", "filename": "refunds.pdf"}
+        assert all(r["documentId"] != "salaries" for r in res.retrieved)
 
         bob = FakeProvider()
         res_bob = await _go(plan, "salary bands engineers", "bob", bob, knowledge, index)
@@ -203,6 +206,20 @@ def test_chat_path_and_deadline(registry):
     with pytest.raises(RuntimeFailure) as exc:
         asyncio.run(_go(fast, "hello", "alice", SlowProvider(), None, None))
     assert exc.value.code == ErrorCode.timeout
+    assert exc.value.agent_deadline and exc.value.diagnostics()["agentDeadline"]  # the design's deadline (M4-11)
+
+
+def test_a_provider_timeout_before_the_deadline_is_not_the_agent_deadline(registry):
+    plan = compile_serving(runnable_stack("chat"), registry)
+
+    class TimesOut(FakeProvider):
+        async def generate(self, request):  # type: ignore[no-untyped-def]
+            raise RuntimeFailure(ErrorCode.timeout, "fake: request timed out")
+
+    with pytest.raises(RuntimeFailure) as exc:
+        asyncio.run(_go(plan, "hello", "alice", TimesOut(), None, None))
+    assert exc.value.code == ErrorCode.timeout and not exc.value.agent_deadline
+    assert "agentDeadline" not in exc.value.diagnostics()
 
 
 def test_citation_parsing_and_budget():

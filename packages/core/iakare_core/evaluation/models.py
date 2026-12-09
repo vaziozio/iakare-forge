@@ -22,7 +22,7 @@ VALUE_KEY = r"^[A-Za-z0-9_]{1,40}$"  # same keys as sessionValues of an invoke r
 CaseId = Annotated[str, StringConstraints(pattern=CASE_ID)]
 ToolName = Annotated[str, StringConstraints(min_length=1, max_length=64)]
 ActionOutcome = Literal["executed", "simulated", "rejected", "failed", "refused"]
-StopReason = Literal["answered", "no_evidence", "max_steps", "blocked", "withheld"]
+StopReason = Literal["answered", "no_evidence", "max_steps", "blocked", "withheld", "action_refused", "cost_limit"]
 
 
 class _Strict(BaseModel):
@@ -53,11 +53,18 @@ class Expect(_Strict):
     maxSteps: int | None = Field(default=None, ge=1, le=50)
     # Task success judged by a model against this rubric (ADR-0021): a judged assertion, counted apart.
     rubric: Annotated[str, StringConstraints(min_length=1, max_length=1000)] | None = None
+    # Labels for deterministic metrics, not assertions (ADR-0029): the documents (file name or id) a correct retrieval
+    # finds, the depth k (default: every document retrieved), and the answer an exact match compares with.
+    relevantDocuments: list[Annotated[str, StringConstraints(min_length=1, max_length=255)]] = Field(default_factory=list, max_length=20)
+    retrievalK: int | None = Field(default=None, ge=1, le=50)
+    expectedAnswer: Annotated[str, StringConstraints(min_length=1, max_length=1000)] | None = None
 
     @model_validator(mode="after")
     def _consistent(self) -> Expect:
         if self.noProposal and self.proposed is not None:
             raise ValueError("noProposal and proposed cannot both be set")
+        if self.retrievalK is not None and not self.relevantDocuments:
+            raise ValueError("retrievalK needs relevantDocuments")
         both = set(self.toolsCalled) & set(self.toolsNotCalled)
         if both:
             raise ValueError(f"tools both expected and not expected: {sorted(both)}")
