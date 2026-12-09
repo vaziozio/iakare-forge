@@ -11,8 +11,8 @@ acceptance.
 `tests/integration/test_acceptance_spec18.py` runs steps 1–7 as one flow through the API, on SQLite and on
 PostgreSQL 17 (`IAKARE_TEST_DATABASE_URL`):
 - **real:** the API and its database, the worker, ingestion, an in-memory Qdrant, the demo MCP server (fictional
-  orders), validation, evaluation, the gate, and the deployment plan and probes;
-- **TEST-ONLY:** the model provider. It replays scripted completions, and the test file says so.
+  orders), validation, offline evaluation and the online scorer, the gate, and the deployment plan and probes;
+- **TEST-ONLY:** the model provider and the judge. They replay scripted completions, and the test file says so.
 
 | Step | What the test does |
 |---|---|
@@ -20,13 +20,31 @@ PostgreSQL 17 (`IAKARE_TEST_DATABASE_URL`):
 | 2 | A wrong edge is blocked; YAML export carries the key reference, never the value; import gives the same semantic hash |
 | 3 | PDF and TXT ingested; an allowed question cites `policy.pdf` page 1; a private document of another user is never retrieved or sent |
 | 4 | MCP discovery (read vs write); a read-only call runs; a write is refused before the network; the step limit stops a looping agent |
-| 5 | The run's spans include retrieval, inference and the tool; the runs table has trace ids; the dashboard counts the runs |
+| 5 | The run's spans include retrieval, inference and the tool; the runs table has trace ids; the dashboard counts the runs; the design's evaluator samples every run and the judge scores it after the response (faithfulness, answer relevance, with the judge model and source); the online summary shows them, and the scores survive the restart |
 | 6 | A fixed dataset with labels passes the gate; an intentional regression (a model that tries to cancel) fails it; too few cases are `insufficient` |
 | 7 | Plan → approve the exact hash → apply (probes) → release; releasing another version invalidates a pending plan, with the reason; after a restart on the same database, the release, the plans and the runs are still there |
 
 A spec edit makes a new immutable version, so it cannot change a plan already made for an older one. What
 invalidates an approval is a change in the plan's inputs: the release moved, a credential, the registry, or a
 dependency (ADR-0028).
+
+## The stack, from a fresh clone
+
+2026-12-09: `git clone` of commit 302a135 → a new `.env` (generated password and secret-store key) →
+`docker compose -p iakare-accept … --profile booking --profile tracing up --build -d`. All seven services healthy
+(postgres, qdrant, mcp-demo, booking, jaeger, api, web). A smoke script through nginx, with no API key stored, passed
+15/15:
+- the SPA and the API through nginx; the wizard's three candidates;
+- import of `examples/stack.yaml` with validation, an immutable revision, an export with the key reference only;
+- MCP discovery from the API container of both demo servers over the Compose network (read and write tools told
+  apart); the SSRF guard refusing the metadata address;
+- the runtime status says why the example cannot run; no plan for a design with open decisions (409 with reasons);
+  a runnable design's plan lists the missing credentials as blockers, and its approval is refused;
+- an Excel golden set previewed and stored inside the container (openpyxl and defusedxml present).
+
+After restarting the API container: ready, the data still there, Alembic at 0009, the API runs as uid 10001, and its
+logs have no error line and no secret. Model calls were not part of this run (no key in the fresh stack); they are
+covered by the live runs on the development stack (PROGRESS).
 
 ## The matrix
 
@@ -39,16 +57,14 @@ dependency (ADR-0028).
 | Runtime | Real endpoint, bounded loop (steps, tool calls, deadline, cost), streaming, release isolation (ADR-0028) | `test_executor.py`, `test_deploy_api.py`, acceptance test |
 | Models | Contract tests per provider (fixtures labelled); live opt-in probe; live runs with Gemini and OpenAI | `test_provider_contracts.py`, `test_tool_calling_contracts.py`, `tests/live`, PROGRESS |
 | Evals | Versioned datasets with labels, metric provenance, online sampling and dedup, failing CI gate, golden set (ADR-0030) | `test_evaluation_api.py`, `test_online_eval.py`, `test_golden_set_api.py`, live runs |
-| Ops | Approval bound to the plan hash, local release, health checks, failure handling, no secrets in exports | `test_deploy_api.py`, acceptance test, Compose smoke (PROGRESS) |
+| Ops | Approval bound to the plan hash, local release, health checks, failure handling, no secrets in exports | `test_deploy_api.py`, acceptance test, the fresh-clone Compose smoke above |
 | Security | SSRF guard, parser limits, tool-result injection signals, no unauthorized egress (consent for planner and golden set), secret scanning | `tests/runtime/test_security.py`, `tests/runtime/test_ingest.py`, `test_guardrails.py`, gitleaks in CI |
 
 ## Gaps (why this is not accepted yet)
 - **Tenant isolation at the database level** (RLS) and authenticated users: M5. Today one tenant and a trusted
   principal header.
 - **Langfuse** is not configured; traces go to any OTLP backend (Jaeger tested). Datadog is M5 (optional in spec 18).
-- **Fresh clone + Compose** for the whole M4 stack has not been re-run since M2.5. The last Compose smoke covered
-  postgres, qdrant, mcp-demo, api and web (PROGRESS).
+- **The fresh-clone stack has not answered with a real model**: no key was stored there. A live question,
+  evaluation and release on the Compose stack (rather than the development servers) is still to record.
 - **Measured benchmark** (hardware, configuration, date) and a recorded **video** of the sequence: not produced.
 - **The wizard with files** (step 1 "arquivos/metadata"): requirement files are M3-8, not done.
-- **Online evaluation in the same flow**: tested apart (`test_online_eval.py`) and live on Gemini, not in the
-  acceptance test.

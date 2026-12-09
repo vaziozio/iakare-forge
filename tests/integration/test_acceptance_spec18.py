@@ -4,10 +4,11 @@ Real here:
 - the API, migrations and SQLite database;
 - the worker, ingestion (PDF/TXT parser, chunker) and an in-memory Qdrant;
 - the demo MCP server (fictional orders), connected in-process;
-- the planner rules, validation, evaluation, gate, deployment plan and probes.
+- the planner rules, validation, evaluation (offline and the online scorer), gate, deployment plan and probes.
 
-TEST-ONLY: the model provider. It replays scripted completions (`ScriptedProvider`, `FakeProvider`): it decides
-nothing, and every answer below comes from that script. The live counterpart with real providers is in PROGRESS.md.
+TEST-ONLY: the model provider and the judge. They replay scripted completions (`ScriptedProvider`,
+`FakeProvider`, `FakeJudge`): they decide nothing, and every answer and score below comes from that script.
+The live counterpart with real providers is in PROGRESS.md.
 """
 
 from __future__ import annotations
@@ -23,10 +24,12 @@ from qdrant_client import AsyncQdrantClient
 from iakare_api.config import Settings
 from iakare_api.main import create_app
 from iakare_api.runtime.worker import Worker
+from iakare_core.planner.wizard import WizardInput, build_stack
 from iakare_mcp_demo.server import build_server
 from iakare_runtime.providers.base import Completion, ToolCall
 from iakare_runtime.tools.mcp_toolkit import McpToolkit
 from iakare_runtime.vector import QdrantIndex
+from tests.integration.test_online_eval import FakeJudge, wait_scores
 from tests.integration.test_runtime_api import KEY_REF, SECRET_VALUE, _upload
 from tests.runtime.fakes import FakeProvider, ScriptedProvider, support_stack
 from tests.runtime.pdfgen import make_pdf
@@ -38,16 +41,36 @@ POLICY = make_pdf(["Refunds are processed within 5 business days.", "Returns are
 
 def build(db_url: str, state: dict[str, Any], qdrant: AsyncQdrantClient, key: str) -> tuple[Any, TestClient, Worker]:
     app = create_app(Settings(database_url=db_url, secrets_master_key=key, worker_enabled=False))
-    app.state.runtime.provider_factory = lambda kind, config, refs, secrets: state["provider"]
+    app.state.runtime.provider_factory = lambda kind, config, refs, secrets: (
+        state["judge"] if config.get("modelId") == "fake-judge" else state["provider"]
+    )
     app.state.runtime.index_factory = lambda: QdrantIndex("", client=qdrant)
     app.state.runtime.toolkit_factory = lambda qid, config, refs, secrets: McpToolkit(qid, build_server(), config, bearer=None)
-    return app, TestClient(app), Worker(app.state.db, app.state.runtime, app.state.registry)
+    client = TestClient(app)
+    client.__enter__()  # runs the lifespan: the online scorer starts
+    return app, client, Worker(app.state.db, app.state.runtime, app.state.registry)
+
+
+def support_design() -> dict[str, Any]:
+    """The support agent plus the wizard's quality loop: telemetry → evaluator sampling every run, a judge model."""
+    spec = support_stack(maxSteps=3)
+    loop, _, _ = build_stack(WizardInput(useCase="docs_qa", modelProvider="gemini", priority="balanced"), "balanced")  # type: ignore[arg-type]
+    for node in loop.nodes:
+        if node.id in ("otel", "eval", "judge"):
+            if node.id == "eval":
+                node.config.update(sampleRate=1.0, metrics=["latency", "faithfulness", "answer_relevance"])
+            if node.id == "judge":
+                node.config["modelId"] = "fake-judge"
+            spec.nodes.append(node)
+    ids = {n.id for n in spec.nodes}
+    spec.edges += [e for e in loop.edges if e.target.node in ("otel", "eval") and e.source.node in ids]
+    return spec.model_dump(mode="json", exclude_none=True)
 
 
 def test_spec18_sequence(db_url):
     key = Fernet.generate_key().decode()
     qdrant = AsyncQdrantClient(location=":memory:")
-    state: dict[str, Any] = {"provider": FakeProvider()}
+    state: dict[str, Any] = {"provider": FakeProvider(), "judge": FakeJudge()}
     app, client, worker = build(db_url, state, qdrant, key)
 
     def drain() -> int:
@@ -65,7 +88,7 @@ def test_spec18_sequence(db_url):
 
     # 2. Canvas data: a wrong edge is blocked by validation; YAML export/import round-trips with no secret in it.
     project = client.post("/api/v1/projects", json={"name": "acceptance"}).json()
-    doc = support_stack(maxSteps=3).model_dump(mode="json", exclude_none=True)
+    doc = support_design()
     broken = json.loads(json.dumps(doc))
     next(e for e in broken["edges"] if e["id"] == "e13")["target"]["port"] = "toolkit"
     report = client.post("/api/v1/validations", json={"document": broken}).json()["report"]
@@ -113,6 +136,13 @@ def test_spec18_sequence(db_url):
     assert len(runs) >= 5 and all(r["traceId"] for r in runs)
     dash = client.get(f"/api/v1/stacks/{sid}/dashboard", params={"days": 7}).json()
     assert dash["totals"]["runs"] >= 5
+
+    # 5b. Online evaluation: every run is sampled and judged after the response; scores carry their provenance.
+    scores = {s["metric"]: s for s in wait_scores(client, sid, out["runId"])}
+    assert scores["faithfulness"]["status"] == "evaluated" and scores["faithfulness"]["source"] == "online"
+    assert scores["faithfulness"]["judgeModel"] == "fake-judge" and scores["answer_relevance"]["label"] == "relevant"
+    online = client.get(f"/api/v1/stacks/{sid}/eval/online").json()
+    assert online["judged"]["faithfulness"]["evaluated"] >= 1 and online["judged"]["answer_relevance"]["judges"]
 
     # 6. Offline evaluation on a fixed dataset; an intentional regression fails the gate; too few cases never pass.
     cases = [
@@ -169,12 +199,14 @@ def test_spec18_sequence(db_url):
     assert ask(sid, "How long do refunds take?")["revision"] == 3  # requests naming no version get the release
 
     # Restart: a new process on the same database keeps the stack, runs, datasets, plans and the release.
-    client.close()
+    client.__exit__(None, None, None)
     app.state.db.engine.dispose()
     app2, client2, _ = build(db_url, state, qdrant, key)
     assert client2.get(f"/api/v1/stacks/{sid}/release").json()["release"]["revision"] == 3
     assert client2.get(f"/api/v1/stacks/{sid}/plans/{stale['id']}").json()["status"] == "invalidated"
     assert len(client2.get(f"/api/v1/stacks/{sid}/eval/runs").json()["items"]) == 3
+    assert client2.get(f"/api/v1/stacks/{sid}/runs/{out['runId']}").json()["scores"]
+    client2.__exit__(None, None, None)
     app2.state.db.engine.dispose()
 
 
