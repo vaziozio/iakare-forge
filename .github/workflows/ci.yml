@@ -90,9 +90,12 @@ jobs:
       - name: Compose smoke test
         env:
           POSTGRES_PASSWORD: ci-only-not-a-secret
+          POSTGRES_APP_PASSWORD: ci-only-not-a-secret-either
         run: |
           docker compose -f infra/compose/docker-compose.yml up --build -d --wait --wait-timeout 180
           curl -fsS http://127.0.0.1:8000/health/ready
+          # The API connects as iakare_app and row-level security applies to it (ADR-0032).
+          docker compose -f infra/compose/docker-compose.yml exec -T api python -m iakare_api.dbadmin doctor
           curl -fsS http://127.0.0.1:8080/api/v1/registry
           # Real MCP discovery over the Compose network (demo server, fictional data).
           curl -fsS -X POST http://127.0.0.1:8000/api/v1/connections/tools -H "Content-Type: application/json" \
