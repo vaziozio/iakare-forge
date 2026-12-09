@@ -139,7 +139,7 @@ def add_document(
     )
     session.add(doc)
     session.flush()
-    session.add(DocumentBlob(document_id=doc.id, data=data))
+    session.add(DocumentBlob(document_id=doc.id, tenant_id=doc.tenant_id, data=data))
     enqueue(session, stack.tenant_id, "ingest", {"documentId": doc.id}, f"ingest:{doc.id}")
     return doc, True
 
@@ -298,7 +298,17 @@ async def run_ingest(session: Session, deps: RuntimeDeps, registry: Registry, pa
         raise RuntimeFailure(ErrorCode.unsupported, "no text could be extracted from this document", retryable=False)
     session.query(ChunkRow).filter(ChunkRow.document_id == doc.id).delete()
     rows = [
-        ChunkRow(id=c.id, document_id=doc.id, kb_id=kb.id, ordinal=c.ordinal, page=c.page, start=c.start, end=c.end, text=c.text)
+        ChunkRow(
+            id=c.id,
+            tenant_id=doc.tenant_id,
+            document_id=doc.id,
+            kb_id=kb.id,
+            ordinal=c.ordinal,
+            page=c.page,
+            start=c.start,
+            end=c.end,
+            text=c.text,
+        )
         for c in chunks
     ]
     session.add_all(rows)
@@ -319,6 +329,7 @@ async def run_ingest(session: Session, deps: RuntimeDeps, registry: Registry, pa
     if version is None:
         number = (session.scalar(select(func.max(IndexVersion.version)).where(IndexVersion.kb_id == kb.id)) or 0) + 1
         version = IndexVersion(
+            tenant_id=kb.tenant_id,
             kb_id=kb.id,
             version=number,
             collection=collection_name(kb.kb_key, number),
@@ -362,6 +373,7 @@ async def run_reindex(session: Session, deps: RuntimeDeps, registry: Registry, p
         raise RuntimeFailure(ErrorCode.invalid_input, "the vector index node changed; documents must be uploaded again", retryable=False)
     number = (session.scalar(select(func.max(IndexVersion.version)).where(IndexVersion.kb_id == kb.id)) or 0) + 1
     new = IndexVersion(
+        tenant_id=kb.tenant_id,
         kb_id=kb.id,
         version=number,
         collection=collection_name(kb.kb_key, number),

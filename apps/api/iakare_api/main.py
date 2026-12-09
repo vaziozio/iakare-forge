@@ -13,6 +13,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from iakare_api import dbadmin
 from iakare_api.config import Settings, get_settings
 from iakare_api.db import Database
 from iakare_api.errors import install_error_handlers
@@ -29,6 +30,20 @@ from iakare_core.registry.loader import Registry, load_builtin_registry
 log = logging.getLogger("iakare.api")
 
 
+def _warn_if_rls_bypassed(db: Database) -> None:
+    """ADR-0032: on PostgreSQL, say at startup when the API's role defeats row-level security (best effort)."""
+    if db.engine.dialect.name != "postgresql":
+        return
+    try:
+        with db.engine.connect() as conn:
+            report = dbadmin.check(conn)
+    except Exception:  # noqa: BLE001 - a check must not stop the API; the doctor command reports the details
+        log.warning("row-level security check failed at startup (run python -m iakare_api.dbadmin doctor)")
+        return
+    for problem in report.problems:
+        log.warning("row-level security: %s", problem)
+
+
 def create_app(settings: Settings | None = None, registry: Registry | None = None) -> FastAPI:
     settings = settings or get_settings()
     logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -36,7 +51,8 @@ def create_app(settings: Settings | None = None, registry: Registry | None = Non
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         task: asyncio.Task[None] | None = None
-        scorer = OnlineScorer(app.state.db.session_factory, app.state.runtime)
+        _warn_if_rls_bypassed(app.state.db)
+        scorer = OnlineScorer(app.state.db, app.state.runtime)
         scorer.start()  # scores still queued by a previous process are marked interrupted
         app.state.runtime.online = scorer
         if settings.worker_enabled:

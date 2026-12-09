@@ -5,6 +5,14 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased] — M3: agents with tools
 
 ### Added
+- Tenant isolation in the database (ADR-0032, phase A1, BACKLOG M5-A1). Migration 0010 adds `tenants` and a
+  `tenant_id` to the six tables that were reached through a parent (backfilled). On PostgreSQL every tenant table
+  has row-level security, enabled and forced, comparing `tenant_id` with the transaction's `iakare.tenant_id`. Every
+  database session now carries a tenant, set per transaction; a session without one fails closed. The worker claims
+  jobs in a narrow worker scope and runs each job in its tenant; retention and the online scorer go tenant by tenant.
+  `python -m iakare_api.dbadmin setup` migrates as the owner and creates the `iakare_app` role (no superuser, no
+  BYPASSRLS); `doctor` and a startup warning report a role that bypasses RLS. Compose now migrates as `iakare` and
+  runs the API as `iakare_app`: set `POSTGRES_APP_PASSWORD` in `.env`.
 - Wizard files (ADR-0031, M3-8 and M3-13): the wizard's first step takes PDF, text, Markdown, CSV and JSON files (10 MB
   each). The server profiles them locally and keeps nothing: units and their length, headings, tables, a language
   guess, personal-data patterns counted (never shown), prompt-injection signals. The data step suggests chunkSize and

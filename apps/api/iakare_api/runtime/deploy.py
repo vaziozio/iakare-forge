@@ -233,6 +233,7 @@ async def apply(
         raise ProblemError(409, "Another apply is running", f"operation {busy.id} is {busy.status}")
     current = release_of(session, stack, row.environment)
     op_row = DeploymentOperation(
+        tenant_id=stack.tenant_id,
         plan_id=row.id,
         stack_id=stack.id,
         environment=row.environment,
@@ -261,7 +262,13 @@ async def apply(
         return _finish(session, row, op_row, steps, "failed", "a connect_existing check failed")
     if current is None:
         current = Release(
-            stack_id=stack.id, environment=row.environment, revision=row.revision, plan_id=row.id, operation_id=op_row.id, status="applied"
+            tenant_id=stack.tenant_id,
+            stack_id=stack.id,
+            environment=row.environment,
+            revision=row.revision,
+            plan_id=row.id,
+            operation_id=op_row.id,
+            status="applied",
         )
         session.add(current)
     else:

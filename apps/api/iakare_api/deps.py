@@ -10,7 +10,7 @@ from iakare_core.registry.loader import Registry
 
 
 def get_session(request: Request) -> Iterator[Session]:
-    yield from request.app.state.db.session()
+    yield from request.app.state.db.session(request.app.state.settings.tenant_id)  # ADR-0032: per request in A2
 
 
 def get_registry(request: Request) -> Registry:

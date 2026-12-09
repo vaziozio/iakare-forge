@@ -12,7 +12,7 @@ from tests.runtime.test_file_profile import FAQ
 
 def test_profile_suggest_and_apply_as_an_adjustment(client):
     db = client.app.state.db
-    with db.session_factory() as s:
+    with db.tenant("local") as s:
         before = s.scalar(select(func.count()).select_from(AuditEvent))
     r = client.post("/api/v1/wizard/files", params={"filename": "faq.md"}, content=FAQ.encode())
     assert r.status_code == 200, r.text
@@ -39,7 +39,7 @@ def test_profile_suggest_and_apply_as_an_adjustment(client):
         assert (chunk["config"]["chunkSize"], chunk["config"]["overlap"]) == (256, 32)
         assert c["adjustments"]["by"] == "document profile (rules)"
         assert [(a["key"], a["before"], a["after"]) for a in c["adjustments"]["applied"]] == [("chunkSize", 512, 256), ("overlap", 64, 32)]
-    with db.session_factory() as s:
+    with db.tenant("local") as s:
         assert s.scalar(select(func.count()).select_from(AuditEvent)) == before  # nothing stored
 
 

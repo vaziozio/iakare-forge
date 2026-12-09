@@ -100,11 +100,11 @@ def test_button_decline_session_delete_and_validation(booking_rt):
     ).json()
     assert declined["action"]["status"] == "rejected" and bookings() == []
 
-    with app.state.db.session_factory() as s:
+    with app.state.db.tenant("local") as s:
         assert s.scalar(select(func.count()).select_from(SessionValue)) == 2
     gone = client.delete(f"/runtime/v1/apps/{sid}/sessions/{session_id}").json()
     assert gone["deleted"]["values"] == 2 and gone["deleted"]["actions"] == 1
-    with app.state.db.session_factory() as s:
+    with app.state.db.tenant("local") as s:
         assert s.scalar(select(func.count()).select_from(PendingActionRow)) == 0
 
     for bad in (
@@ -118,10 +118,10 @@ def test_button_decline_session_delete_and_validation(booking_rt):
 def test_retention_purge_deletes_old_conversations(booking_rt):
     client, _, sid, _, app = booking_rt
     client.post(f"/runtime/v1/apps/{sid}/invoke", json={"question": "amanhã 10h", "sessionValues": VALUES})
-    with app.state.db.session_factory() as s:
-        kept = sessions.purge(s, retention=timedelta(hours=1))
+    with app.state.db.tenant("local") as s:
+        kept = sessions.purge(s, "local", retention=timedelta(hours=1))
         assert kept == {"turns": 0, "values": 0, "actions": 0}
-        removed = sessions.purge(s, retention=timedelta(hours=1), now=utcnow() + timedelta(hours=2))
+        removed = sessions.purge(s, "local", retention=timedelta(hours=1), now=utcnow() + timedelta(hours=2))
         assert removed["values"] == 2 and removed["actions"] == 1
         assert s.scalar(select(func.count()).select_from(SessionTurn)) == 0
 

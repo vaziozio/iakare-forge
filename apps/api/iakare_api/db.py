@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
-from sqlalchemy import create_engine, event
-from sqlalchemy.engine import Engine
+from sqlalchemy import create_engine, event, text
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 
@@ -31,11 +32,49 @@ def make_engine(url: str, busy_timeout_s: float = 30.0) -> Engine:
     return create_engine(url, pool_pre_ping=True, pool_size=5, max_overflow=5)
 
 
+TENANT_KEY = "tenant_id"
+SCOPE_KEY = "scope"
+WORKER_SCOPE = "worker"
+
+
+class TenantContextMissing(RuntimeError):
+    """A transaction began without a tenant or a scope (ADR-0032): fail closed instead of reading everything."""
+
+
+def _set_context(session: Session, _transaction: object, connection: Connection) -> None:
+    """Every transaction carries its tenant. On PostgreSQL the row-level security policies read it; `is_local` limits
+    it to this transaction, so a pooled connection never carries one request's tenant into the next one."""
+    tenant, scope = session.info.get(TENANT_KEY), session.info.get(SCOPE_KEY)
+    if not tenant and not scope:
+        raise TenantContextMissing("a database session needs a tenant (Database.tenant) or a scope (Database.worker)")
+    if connection.dialect.name == "postgresql":
+        connection.execute(
+            text("SELECT set_config('iakare.tenant_id', :tenant, true), set_config('iakare.scope', :scope, true)"),
+            {"tenant": tenant or "", "scope": scope or ""},
+        )
+
+
 class Database:
     def __init__(self, url: str, busy_timeout_s: float = 30.0) -> None:
         self.engine = make_engine(url, busy_timeout_s)
         self.session_factory = sessionmaker(bind=self.engine, expire_on_commit=False)
+        event.listen(self.session_factory, "after_begin", _set_context)
 
-    def session(self) -> Iterator[Session]:
-        with self.session_factory() as s:
+    @contextmanager
+    def tenant(self, tenant_id: str) -> Iterator[Session]:
+        """A session whose transactions see only this tenant's rows (PostgreSQL) and are tagged with it."""
+        if not tenant_id:
+            raise TenantContextMissing("empty tenant id")
+        with self.session_factory(info={TENANT_KEY: tenant_id}) as s:
+            yield s
+
+    @contextmanager
+    def worker(self) -> Iterator[Session]:
+        """The worker's scope: claim jobs and list tenants, nothing else (policies on `jobs` and `tenants` only)."""
+        with self.session_factory(info={SCOPE_KEY: WORKER_SCOPE}) as s:
+            yield s
+
+    def session(self, tenant_id: str) -> Iterator[Session]:
+        """FastAPI dependency form of `tenant`."""
+        with self.tenant(tenant_id) as s:
             yield s

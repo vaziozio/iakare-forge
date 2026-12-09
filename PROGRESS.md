@@ -1,5 +1,26 @@
 # Progress
 
+## 2026-12-09 — ADR-0032 phase A1: tenants in every table, PostgreSQL row-level security
+
+| Check | Evidence |
+|---|---|
+| Design | ADR-0032 accepted. Migration 0010 (reversible): `tenants`, `tenant_id` on `index_versions`, `document_blobs`, `chunks`, `eval_results`, `deployment_operations`, `releases` (backfilled from the parent); on PostgreSQL RLS enabled and forced on 23 tables plus `tenants`, a worker scope on `jobs` (read, update) and `tenants` (read). `Database.tenant()` / `Database.worker()` set `iakare.tenant_id` / `iakare.scope` with `set_config(..., true)` per transaction; no context → `TenantContextMissing`. `iakare_api.dbadmin setup` and `doctor` |
+| Tests | `tests/integration/test_tenancy.py`: another tenant gets 404 on 8 routes and an empty list on 2 (both databases); a session without a tenant fails; the migration covers every tenant table and every unique constraint is scoped; the backfill on existing data (both databases); PostgreSQL: the whole flow (upload, worker ingestion, answer, evaluation) as a non-owner role, direct SQL confined on all 23 tables, the worker scope sees `jobs` and `tenants` only, a cross-tenant insert refused by `WITH CHECK`, updates and deletes of other tenants touch nothing, `TRUNCATE` denied |
+| Gates | ruff, mypy (103 files), pytest 577 passed + 4 skipped on SQLite (the RLS tests skip there), PostgreSQL 17 integration 118 passed + 2 skipped, schema export unchanged; no web change |
+| Compose (working tree, project `iakare-a1`, fresh volume) | `dbadmin setup`: "application role iakare_app created"; doctor `ok: true` as `iakare_app`; no startup warning; smoke 15/15 through nginx; 24/24 tables with RLS enabled and forced; as `iakare_app`, 0 stacks visible without a tenant, 5 with `local` (evidence/m5-a1, not committed). Project taken down afterwards |
+
+Not done: the tenant still comes from `IAKARE_TENANT_ID` (A2 brings it from the user); SQLite has no RLS.
+
+## 2026-12-09 — ADR-0032 proposed: authentication, roles, application keys, row-level security
+
+| Check | Evidence |
+|---|---|
+| Design | ADR-0032 (proposed): `local` mode (loopback only, checked by the API) and `oidc` mode (bearer JWT, PyJWT 2.15.1, fixed asymmetric algorithms, roles from the platform's memberships); viewer/editor/operator/admin with approval separate from editing; every route declares a permission; PostgreSQL RLS with `FORCE`, tenant per transaction via `set_config(..., true)`, a non-owner application role; application keys and asserted principals for `/runtime/v1`; five phases (BACKLOG M5-A1–A5) |
+| Sources read 2026-12-09 | PyPI PyJWT JSON (2.15.1, MIT, Python ≥ 3.9) and its usage and API docs (`PyJWKClient`, `jwt.decode` options); PostgreSQL 17 docs: row security, `CREATE POLICY`, `set_config`/`current_setting` |
+| Code mapped | 23 tables (17 with `tenant_id`, 6 reached through a parent); `tenant_id` from settings; `X-Iakare-Principal` on the Run panel and invoke routes; Compose ports bound to 127.0.0.1 |
+
+Not done: no code yet. The ADR is proposed until the owner accepts it.
+
 ## 2026-12-09 — M3-8 and M3-13: wizard files, local profile, chunking by rules (ADR-0031)
 
 | Check | Evidence |

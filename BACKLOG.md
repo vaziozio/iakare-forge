@@ -40,7 +40,7 @@ cost is unsupported (no verified prices), cancellation = deadline · M2-8: 15 co
 
 | ID | Follow-up found in M2 | Priority | Note |
 |---|---|---|---|
-| M2-F1 | Authentication: replace the trusted `X-Iakare-Principal` header with OIDC subject | P0 before network exposure | M5 scope |
+| M2-F1 | Authentication: replace the trusted `X-Iakare-Principal` header with OIDC subject (→ M5-A2/A3, ADR-0032) | P0 before network exposure | M5 scope |
 | M2-F2 | Re-chunk on reindex when chunker config changes (today reindex re-embeds stored chunks) | P1 | |
 | M2-F3 | Pin resolved IP for OpenAI-compatible calls (close DNS-rebinding window) | P1 | custom transport |
 | M2-F4 | Streaming answers (SSE) | P2 | |
@@ -115,10 +115,15 @@ policy engine + CI gate CLI (exit 0/1/2, JUnit), compiler → DeploymentPlan wit
 local apply/verify. Demo of `docs/spec/18-acceptance-demo.md` end to end.
 
 ## M5+
-Auth (OIDC) + RBAC + PostgreSQL RLS, tenant isolation tests at DB level, load tests, Datadog export, OpenTofu (M6), marketplace (M7).
+Auth (OIDC) + RBAC + PostgreSQL RLS (ADR-0032, proposed), load tests, Datadog export, OpenTofu (M6), marketplace (M7).
 
 | ID | Item | Priority | Acceptance |
 |---|---|---|---|
+| M5-A1 ✅ | Tenancy at the database: `tenants`, `tenant_id` on the six tables reached through a parent (backfill), `iakare_app` role, RLS policies with `FORCE`, tenant per transaction in the API, worker and scorer, worker scope for the job claim, `iakare doctor` (ADR-0032) | P0 before network exposure | Cross-tenant API tests on SQLite and PostgreSQL; direct SQL as `iakare_app` with another tenant reads and writes nothing; every unique constraint includes `tenant_id` |
+| M5-A2 | OIDC bearer tokens (PyJWT 2.15.1 pinned), `users`, `memberships`, roles viewer/editor/operator/admin, `require()` on every route, `iakare admin grant`, audit actor and `via`; local mode refuses non-loopback clients (replaces M2-F1) | P0 before network exposure | Route-table test (no route without a permission), role × route matrix, token negative cases (none, HS256 confusion, issuer, audience, expiry, unknown kid) |
+| M5-A3 | Application keys for `/runtime/v1` (hashed, scoped, revocable), `assertPrincipal`, *Ask as* recorded as impersonation, confirmations bound to principal and credential (closes M3-6) | P0 before network exposure | Replay and escalation tests: other key, other principal, revoked or expired key, viewer *Ask as* |
+| M5-A4 | Browser login (authorization code with PKCE) and members screen; its own ADR after reading current OAuth browser-app guidance | P1 | Login, logout, expired session, role shown in the studio |
+| M5-A5 | Live run against a real identity provider, recorded in PROGRESS | P1 | Evidence, not fixtures |
 | M5-1 | Channel entrypoints (generic): an inbound adapter (webhook) that maps the identity the channel verifies (e.g. a phone number) to a server-side session, session values and the approver of pending actions, and sends the answer back; signature verification of the channel's webhooks; per-channel rate limits. First adapter chosen after verifying the channel's official API and terms (e.g. WhatsApp Cloud API) | P1 | Tests with recorded, sanitized fixtures: a forged signature is refused; two senders never share a session; a confirmation from another identity does not run the action |
 | M5-2 | Scheduled and proactive triggers: run an agent from a schedule or an event (e.g. a reminder before an appointment), with the same limits, guardrails and confirmation rules as a conversation, an opt-out per recipient and a record of every outbound message | P2 | A scheduled run is traced like an interactive one; no outbound message without a recorded trigger; opt-out respected |
 | M5-3 | Human handoff as a run state: the agent (or a rule) hands the conversation to a person; the session pauses the agent, the person answers from a queue, and the agent can resume with the history. Extends the spec 12 run states (`waiting_approval`) with a handoff state | P2 | Tests: a handed-off session gets no agent answers until it is released; the handoff and its reason are traced |

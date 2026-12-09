@@ -167,7 +167,7 @@ def test_run_without_sandbox_simulates_writes_and_passes_the_gate(eval_rt):
     assert bookings() == []  # nothing was written: no sandbox was declared
     stored = json.dumps(rep)
     assert "2026-12-09T10:00" not in stored and "Test Customer" not in stored and "90000" not in stored
-    with app.state.db.session_factory() as s:  # each case's session was deleted afterwards
+    with app.state.db.tenant("local") as s:  # each case's session was deleted afterwards
         assert s.scalars(select(SessionValue)).all() == [] and s.scalars(select(PendingActionRow)).all() == []
     gate = client.get(f"/api/v1/stacks/{sid}/eval/runs/{out['id']}/gate").json()
     assert gate["status"] == "pass" and gate["runStatus"] == "succeeded"
@@ -220,7 +220,7 @@ def test_a_restarted_run_continues_instead_of_starting_over(eval_rt):
     client, sid, _qid, run, _, _, app = eval_rt
     ds = upload(client, sid, jsonl(CASES[:1])).json()
     out = run({"datasetId": ds["id"], "targets": [{}], "repetitions": 2})
-    with app.state.db.session_factory() as s:
+    with app.state.db.tenant("local") as s:
         rows = s.scalars(select(EvalResult).where(EvalResult.run_id == out["id"]).order_by(EvalResult.repetition)).all()
         kept, lost = rows[0].id, rows[1]
         s.delete(lost)
@@ -231,7 +231,7 @@ def test_a_restarted_run_continues_instead_of_starting_over(eval_rt):
     asyncio.run(Worker(app.state.db, app.state.runtime, app.state.registry).run_until_idle())
     after = client.get(f"/api/v1/stacks/{sid}/eval/runs/{out['id']}").json()
     assert after["status"] == "succeeded" and after["done"] == 2
-    with app.state.db.session_factory() as s:
+    with app.state.db.tenant("local") as s:
         ids = [r.id for r in s.scalars(select(EvalResult).where(EvalResult.run_id == out["id"]).order_by(EvalResult.repetition))]
     assert ids[0] == kept and len(ids) == 2
 

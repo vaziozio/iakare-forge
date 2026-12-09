@@ -147,7 +147,7 @@ def test_a_sampled_run_is_scored_after_the_response_with_no_content_stored(onlin
     assert QUESTION in faith.messages[0].content and "tool book (pending)" in faith.messages[0].content
 
     # Nothing of the content is stored or exported.
-    with app.state.db.session_factory() as s:
+    with app.state.db.tenant("local") as s:
         rows = s.scalars(select(EvalScore)).all()
         stored = json.dumps([{c.name: getattr(r, c.name) for c in EvalScore.__table__.columns} for r in rows], default=str)
     exported = json.dumps(
@@ -197,7 +197,7 @@ def test_scores_queued_when_the_process_stopped_are_marked_interrupted(online):
     client, _, sid, _, app = online()
     body = ask(client, sid)
     wait_scores(client, sid, body["runId"])
-    with app.state.db.session_factory() as s:
+    with app.state.db.tenant("local") as s:
         for row in s.scalars(select(EvalScore)):
             row.status, row.score = "queued", None
         s.commit()

@@ -43,7 +43,10 @@ services:
       context: ../..
       dockerfile: apps/api/Dockerfile
     environment:
-      IAKARE_DATABASE_URL: postgresql+psycopg://iakare:${POSTGRES_PASSWORD}@postgres:5432/iakare
+      # ADR-0032: the owner migrates; the API connects as iakare_app, which row-level security applies to.
+      IAKARE_MIGRATION_DATABASE_URL: postgresql+psycopg://iakare:${POSTGRES_PASSWORD}@postgres:5432/iakare
+      IAKARE_DATABASE_URL: postgresql+psycopg://iakare_app:${POSTGRES_APP_PASSWORD}@postgres:5432/iakare
+      IAKARE_DB_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in .env (see .env.example)}
       IAKARE_LOG_LEVEL: ${IAKARE_LOG_LEVEL:-INFO}
       IAKARE_QDRANT_URL: http://qdrant:6333
       # Fernet key(s) for the secret store (ADR-0010). Empty -> credentials cannot be stored (explicit 503).

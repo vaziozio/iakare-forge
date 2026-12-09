@@ -557,6 +557,7 @@ async def run_eval(session: Session, deps: RuntimeDeps, registry: Registry, payl
                     )
                     session.add(
                         EvalResult(
+                            tenant_id=run.tenant_id,
                             run_id=run.id,
                             target=target["label"],
                             case_id=case.id,

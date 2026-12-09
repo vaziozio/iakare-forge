@@ -155,14 +155,16 @@ def delete_session(session: Session, stack: Stack, session_id: str) -> dict[str,
     return counts
 
 
-def purge(session: Session, *, retention: timedelta, now: datetime | None = None) -> dict[str, int]:
-    """Delete conversation turns, session values and decided or expired actions older than the retention period
-    (the memory TTL only filters what is read; this removes the rows)."""
+def purge(session: Session, tenant: str, *, retention: timedelta, now: datetime | None = None) -> dict[str, int]:
+    """Delete one tenant's conversation turns, session values and decided or expired actions older than the
+    retention period (the memory TTL only filters what is read; this removes the rows)."""
     cutoff = (now or utcnow()) - retention
     counts = {
-        "turns": session.execute(delete(SessionTurn).where(SessionTurn.created_at < cutoff)),
-        "values": session.execute(delete(SessionValue).where(SessionValue.updated_at < cutoff)),
-        "actions": session.execute(delete(PendingActionRow).where(PendingActionRow.created_at < cutoff)),
+        "turns": session.execute(delete(SessionTurn).where(SessionTurn.tenant_id == tenant, SessionTurn.created_at < cutoff)),
+        "values": session.execute(delete(SessionValue).where(SessionValue.tenant_id == tenant, SessionValue.updated_at < cutoff)),
+        "actions": session.execute(
+            delete(PendingActionRow).where(PendingActionRow.tenant_id == tenant, PendingActionRow.created_at < cutoff)
+        ),
     }
     session.commit()
     return {k: int(getattr(v, "rowcount", 0) or 0) for k, v in counts.items()}

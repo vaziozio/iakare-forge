@@ -234,7 +234,7 @@ def _due_now(client: TestClient) -> None:
 
     from iakare_api.models import Job
 
-    with client.app.state.db.session_factory() as s:  # type: ignore[attr-defined]
+    with client.app.state.db.tenant("local") as s:  # type: ignore[attr-defined]
         s.execute(update(Job).values(run_after=Job.created_at))
         s.commit()
 

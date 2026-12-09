@@ -102,7 +102,9 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
 
 ## Security
 - **No authentication in local mode.** Single tenant `local`. Compose binds ports to `127.0.0.1` only. Do not expose the
-  API on a network until OIDC/RBAC (M5). Tenant scoping exists in every query and is tested at API level, not with RLS.
+  API on a network until OIDC/RBAC (ADR-0032 A2). Tenant scoping exists in every query and, on PostgreSQL, also as
+  row-level security for a non-owner role (A1). On SQLite the application filter is the only barrier. The tenant
+  still comes from `IAKARE_TENANT_ID`, not from a user.
 - Secret detection (inline secrets) is heuristic (key names + common token formats); it is a guard, not a guarantee.
 - **The principal is not authenticated.** `X-Iakare-Principal` (default `local-user`) selects which documents a request
   may retrieve; local mode trusts it. ACL filtering is real (Qdrant payload filter + database re-check) but anyone who can

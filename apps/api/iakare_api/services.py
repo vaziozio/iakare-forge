@@ -6,10 +6,11 @@ from typing import Any
 
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from iakare_api.errors import ProblemError
-from iakare_api.models import AuditEvent, Project, Stack, StackRevision, ValidationRun
+from iakare_api.models import AuditEvent, Project, Stack, StackRevision, Tenant, ValidationRun
 from iakare_api.schemas import RevisionOut, StackOut, StackSummary
 from iakare_core.harness.diagnostics import ValidationReport
 from iakare_core.harness.validate import schema_error_diagnostics, validate_stack
@@ -80,6 +81,17 @@ def get_stack(session: Session, tenant: str, stack_id: str) -> Stack:
     return stack
 
 
+def ensure_tenant(session: Session, tenant: str) -> None:
+    """The tenant's row (ADR-0032), created with its first audited change; the worker lists tenants from it."""
+    if session.get(Tenant, tenant) is not None:
+        return
+    try:
+        with session.begin_nested():
+            session.add(Tenant(id=tenant, name=tenant))
+    except IntegrityError:
+        pass  # created meanwhile by another request
+
+
 def audit(
     session: Session,
     tenant: str,
@@ -89,6 +101,7 @@ def audit(
     target_id: str,
     detail: dict[str, Any] | None = None,
 ) -> None:
+    ensure_tenant(session, tenant)
     session.add(
         AuditEvent(
             tenant_id=tenant,

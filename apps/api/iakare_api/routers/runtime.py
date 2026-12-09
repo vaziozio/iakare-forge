@@ -472,7 +472,7 @@ async def invoke_app_stream(
     async def produce() -> None:
         try:
             # The request-scoped session is closed once the response starts: the stream uses its own.
-            with db.session_factory() as s:
+            with db.tenant(settings.tenant_id) as s:
                 current = get_stack(s, settings.tenant_id, stack_pk)
 
                 async def on_delta(text: str) -> None:

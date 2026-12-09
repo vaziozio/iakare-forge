@@ -58,13 +58,12 @@ covered by the live runs on the development stack (PROGRESS).
 | Models | Contract tests per provider (fixtures labelled); live opt-in probe; live runs with Gemini and OpenAI | `test_provider_contracts.py`, `test_tool_calling_contracts.py`, `tests/live`, PROGRESS |
 | Evals | Versioned datasets with labels, metric provenance, online sampling and dedup, failing CI gate, golden set (ADR-0030) | `test_evaluation_api.py`, `test_online_eval.py`, `test_golden_set_api.py`, live runs |
 | Ops | Approval bound to the plan hash, local release, health checks, failure handling, no secrets in exports | `test_deploy_api.py`, acceptance test, the fresh-clone Compose smoke above |
-| Security | SSRF guard, parser limits, tool-result injection signals, no unauthorized egress (consent for planner and golden set), secret scanning | `tests/runtime/test_security.py`, `tests/runtime/test_ingest.py`, `test_guardrails.py`, gitleaks in CI |
+| Security | SSRF guard, parser limits, tool-result injection signals, no unauthorized egress (consent for planner and golden set), secret scanning; tenant isolation through the API on both databases and PostgreSQL row-level security as a non-owner role (ADR-0032 A1) | `tests/runtime/test_security.py`, `tests/runtime/test_ingest.py`, `test_guardrails.py`, `test_tenancy.py`, gitleaks in CI |
 
 ## Gaps (why this is not accepted yet)
-- **Tenant isolation at the database level** (RLS) and authenticated users: M5. Today one tenant and a trusted
-  principal header.
+- **Authenticated users and roles** (ADR-0032 A2–A5): the tenant still comes from the installation's settings and the
+  end-user principal from a trusted header. Tenant isolation at the database level (RLS) is done (A1).
 - **Langfuse** is not configured; traces go to any OTLP backend (Jaeger tested). Datadog is M5 (optional in spec 18).
 - **The fresh-clone stack has not answered with a real model**: no key was stored there. A live question,
   evaluation and release on the Compose stack (rather than the development servers) is still to record.
 - **Measured benchmark** (hardware, configuration, date) and a recorded **video** of the sequence: not produced.
-- **The wizard with files** (step 1 "arquivos/metadata"): requirement files are M3-8, not done.

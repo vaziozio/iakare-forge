@@ -2,6 +2,9 @@
 
 Single node by design in M2: one worker task per API process. Claims are conditional updates, so two processes would
 not run the same job twice, but there is no fairness or sharding (KNOWN_ISSUES).
+
+Tenants (ADR-0032): the claim runs in the worker scope, which may read and update `jobs` and read `tenants` only; the
+job then runs in a session of its own tenant, like a request.
 """
 
 from __future__ import annotations
@@ -17,7 +20,7 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from iakare_api.db import Database
-from iakare_api.models import Job, utcnow
+from iakare_api.models import Job, Tenant, utcnow
 from iakare_api.runtime import evaluation, knowledge, sessions
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_core.plugins.contracts import ErrorCode
@@ -61,11 +64,13 @@ class Worker:
 
     async def run_once(self) -> bool:
         """Process at most one job. Returns True if a job was processed."""
-        with self.db.session_factory() as session:
-            job = self._claim(session)
+        with self.db.worker() as claim:
+            job = self._claim(claim)
             if job is None:
                 return False
-            job_id, kind, payload, attempts, max_attempts = job.id, job.kind, dict(job.payload), job.attempts, job.max_attempts
+            job_id, tenant, kind, payload = job.id, job.tenant_id, job.kind, dict(job.payload)
+            attempts, max_attempts = job.attempts, job.max_attempts
+        with self.db.tenant(tenant) as session:
             handler = HANDLERS.get(kind)
             error: str | None = None
             retryable = False
@@ -107,9 +112,15 @@ class Worker:
         return n
 
     def purge_sessions(self) -> dict[str, int]:
-        """Retention for conversations (BACKLOG M3-18): the memory TTL only filters reads; this deletes the rows."""
-        with self.db.session_factory() as session:
-            counts = sessions.purge(session, retention=timedelta(hours=self.deps.settings.session_retention_hours))
+        """Retention for conversations (BACKLOG M3-18): the memory TTL only filters reads; this deletes the rows.
+        One transaction per tenant, in that tenant's context."""
+        with self.db.worker() as s:
+            tenants = list(s.scalars(select(Tenant.id)))
+        counts = {"turns": 0, "values": 0, "actions": 0}
+        for tenant in tenants:
+            with self.db.tenant(tenant) as session:
+                done = sessions.purge(session, tenant, retention=timedelta(hours=self.deps.settings.session_retention_hours))
+            counts = {k: counts[k] + done[k] for k in counts}
         if any(counts.values()):
             log.info("session retention purge deleted %s", counts)
         return counts

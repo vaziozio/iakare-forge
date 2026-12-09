@@ -25,6 +25,15 @@ class Base(DeclarativeBase):
     pass
 
 
+class Tenant(Base):
+    """A tenant (ADR-0032). Rows of every other table carry its id; PostgreSQL policies compare against it."""
+
+    __tablename__ = "tenants"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Project(Base):
     __tablename__ = "projects"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
@@ -127,6 +136,7 @@ class KnowledgeBase(Base):
 class IndexVersion(Base):
     __tablename__ = "index_versions"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)  # ADR-0032: every table carries its tenant
     kb_id: Mapped[str] = mapped_column(ForeignKey("knowledge_bases.id", ondelete="CASCADE"))
     version: Mapped[int] = mapped_column(Integer)
     collection: Mapped[str] = mapped_column(String(120))
@@ -165,12 +175,14 @@ class Document(Base):
 class DocumentBlob(Base):
     __tablename__ = "document_blobs"
     document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)  # ADR-0032: every table carries its tenant
     data: Mapped[bytes] = mapped_column(LargeBinary)
 
 
 class ChunkRow(Base):
     __tablename__ = "chunks"
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)  # ADR-0032: every table carries its tenant
     document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
     kb_id: Mapped[str] = mapped_column(String(36), index=True)
     ordinal: Mapped[int] = mapped_column(Integer)
@@ -318,6 +330,7 @@ class EvalResult(Base):
 
     __tablename__ = "eval_results"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)  # ADR-0032: every table carries its tenant
     run_id: Mapped[str] = mapped_column(ForeignKey("eval_runs.id", ondelete="CASCADE"))
     target: Mapped[str] = mapped_column(String(40))
     case_id: Mapped[str] = mapped_column(String(80))
@@ -395,6 +408,7 @@ class DeploymentOperation(Base):
 
     __tablename__ = "deployment_operations"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)  # ADR-0032: every table carries its tenant
     plan_id: Mapped[str] = mapped_column(ForeignKey("deployment_plans.id", ondelete="CASCADE"), unique=True)
     stack_id: Mapped[str] = mapped_column(ForeignKey("stacks.id", ondelete="CASCADE"))
     environment: Mapped[str] = mapped_column(String(20))
@@ -413,6 +427,7 @@ class Release(Base):
 
     __tablename__ = "releases"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)  # ADR-0032: every table carries its tenant
     stack_id: Mapped[str] = mapped_column(ForeignKey("stacks.id", ondelete="CASCADE"))
     environment: Mapped[str] = mapped_column(String(20))
     revision: Mapped[int] = mapped_column(Integer)

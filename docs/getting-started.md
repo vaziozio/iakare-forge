@@ -39,6 +39,14 @@ cd apps/web && npm ci && npm run dev                     # IAKARE_API_URL=http:/
 ```
 Open http://127.0.0.1:5173.
 
+With PostgreSQL instead of SQLite (ADR-0032), migrate as the owner and let the API connect as an application role
+that row-level security applies to:
+```bash
+# .env: IAKARE_MIGRATION_DATABASE_URL (owner), IAKARE_DATABASE_URL (iakare_app), IAKARE_DB_APP_PASSWORD
+../../.venv/Scripts/python -m iakare_api.dbadmin setup     # migrate, create or update the iakare_app role
+../../.venv/Scripts/python -m iakare_api.dbadmin doctor    # "ok": true when RLS applies to the API's role
+```
+
 ## Quality gates
 ```bash
 ruff check packages apps/api tests && ruff format --check packages apps/api tests

@@ -17,9 +17,10 @@ from typing import Any
 
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
-from iakare_api.models import EvalScore, Run, Stack, utcnow
+from iakare_api.db import Database
+from iakare_api.models import EvalScore, Run, Stack, Tenant, utcnow
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_api.runtime.secret_store import make_lookup
 from iakare_core import pricing
@@ -197,8 +198,8 @@ class _Item:
 class OnlineScorer:
     """Scores sampled runs after the response, one at a time, from a bounded queue (ADR-0021)."""
 
-    def __init__(self, session_factory: sessionmaker[Session], deps: RuntimeDeps) -> None:
-        self.session_factory = session_factory
+    def __init__(self, db: Database, deps: RuntimeDeps) -> None:
+        self.db = db
         self.deps = deps
         self.queue: asyncio.Queue[_Item] = asyncio.Queue(maxsize=max(1, deps.settings.online_eval_queue_size))
         self.dropped = 0
@@ -211,15 +212,20 @@ class OnlineScorer:
         self._task = asyncio.create_task(self._loop(), name="iakare-online-eval")
 
     def recover(self) -> int:
-        """Scores left queued by a stopped process cannot be scored any more (their content was in memory)."""
-        with self.session_factory() as s:
-            stale = s.execute(
-                update(EvalScore)
-                .where(EvalScore.source == "online", EvalScore.status == "queued")
-                .values(status="failed", reason="interrupted", scored_at=utcnow())
-            )
-            s.commit()
-            count = int(stale.rowcount or 0)  # type: ignore[attr-defined]
+        """Scores left queued by a stopped process cannot be scored any more (their content was in memory).
+        One transaction per tenant, in that tenant's context (ADR-0032)."""
+        with self.db.worker() as s:
+            tenants = list(s.scalars(select(Tenant.id)))
+        count = 0
+        for tenant in tenants:
+            with self.db.tenant(tenant) as s:
+                stale = s.execute(
+                    update(EvalScore)
+                    .where(EvalScore.tenant_id == tenant, EvalScore.source == "online", EvalScore.status == "queued")
+                    .values(status="failed", reason="interrupted", scored_at=utcnow())
+                )
+                s.commit()
+                count += int(stale.rowcount or 0)  # type: ignore[attr-defined]
         if count:
             log.info("online scores interrupted by a restart: %d", count)
         return count
@@ -304,7 +310,7 @@ class OnlineScorer:
                 self.queue.task_done()
 
     async def _score(self, item: _Item) -> None:
-        with self.session_factory() as s:
+        with self.db.tenant(item.tenant_id) as s:
             queued = {
                 r.metric
                 for r in s.scalars(
@@ -320,7 +326,7 @@ class OnlineScorer:
         # A short transaction of its own, retried while another writer (a request, SQLite) holds the database.
         for attempt, delay in enumerate((*self.retry_delays_s, None)):
             try:
-                rows = self._store(item.run_id, outcomes)
+                rows = self._store(item.tenant_id, item.run_id, outcomes)
             except OperationalError:
                 if delay is None:
                     log.exception("online scores not stored run=%s", item.run_id)
@@ -337,8 +343,8 @@ class OnlineScorer:
             )
             return
 
-    def _store(self, run_id: str, outcomes: list[judging.Judged]) -> list[EvalScore]:
-        with self.session_factory() as s:
+    def _store(self, tenant: str, run_id: str, outcomes: list[judging.Judged]) -> list[EvalScore]:
+        with self.db.tenant(tenant) as s:
             rows = {
                 r.metric: r
                 for r in s.scalars(
@@ -354,7 +360,7 @@ class OnlineScorer:
     def _fail(self, item: _Item, reason: str) -> None:
         """A score that could not be completed is failed, never left queued (best effort: a restart also recovers)."""
         try:
-            with self.session_factory() as s:
+            with self.db.tenant(item.tenant_id) as s:
                 s.execute(
                     update(EvalScore)
                     .where(EvalScore.run_id == item.run_id, EvalScore.source == "online", EvalScore.status == "queued")

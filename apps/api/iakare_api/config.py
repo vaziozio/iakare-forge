@@ -10,6 +10,11 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="IAKARE_", env_file=None)
 
     database_url: str = "sqlite:///./.data/iakare.db"
+    # ADR-0032: migrations run as the owner; the API connects as an application role that row-level security applies
+    # to. `python -m iakare_api.dbadmin setup` migrates with this URL and creates or updates that role.
+    migration_database_url: str | None = None  # default: database_url
+    db_app_role: str = "iakare_app"
+    db_app_password: SecretStr | None = None  # needed to create the role; never logged
     environment: str = "development"
     # Local mode has no authentication (KNOWN_ISSUES): bind to localhost only.
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
