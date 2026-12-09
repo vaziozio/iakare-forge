@@ -156,6 +156,50 @@ export interface TemplateAdjustment {
   settings?: { node: string; key: string; value: unknown; why?: string }[];
 }
 
+/** Local profile of a file given to the wizard (ADR-0031): metadata only, plus the text extract for this browser. */
+export interface UnitStats {
+  unit: "paragraph" | "section" | "row" | "item";
+  count: number;
+  medianTokens: number;
+  p90Tokens: number;
+  maxTokens: number;
+}
+
+export interface FileProfile {
+  version: string;
+  filename: string;
+  kind: "pdf" | "text" | "markdown" | "csv" | "json";
+  bytes: number;
+  pages: number;
+  pagesWithText: number;
+  characters: number;
+  approxTokens: number;
+  units: UnitStats;
+  headings: number;
+  headingsMethod: "markdown" | "heuristic" | "none";
+  tables: number;
+  tableRows: number;
+  columns?: number | null;
+  language: { value: string; method: string };
+  piiSignals: Record<string, number>;
+  promptInjectionSignals: string[];
+  warnings: string[];
+  extract: string;
+  extractTruncated: boolean;
+}
+
+export type FileShape = Pick<FileProfile, "kind" | "units" | "headings" | "headingsMethod" | "tables">;
+
+export interface ChunkingSuggestion {
+  rules: string;
+  chunkSize: number;
+  overlap: number;
+  basis: string;
+  reasons: Record<string, string>;
+  unsupported: string[];
+  measured: boolean;
+}
+
 export interface AdjustmentReport {
   by: string;
   applied: { node: string; key: string; before: unknown; after: unknown; why: string }[];
@@ -888,6 +932,14 @@ export const api = {
       method: "POST",
       body: json(adjustments ? { ...input, adjustments, adjustedBy } : input),
     }),
+  profileFile: (file: File) =>
+    request<FileProfile>(`/api/v1/wizard/files?filename=${encodeURIComponent(file.name)}`, {
+      method: "POST",
+      body: file,
+      headers: { "Content-Type": "application/octet-stream" },
+    }),
+  suggestChunking: (files: FileShape[], modelProvider: WizardInput["modelProvider"]) =>
+    request<ChunkingSuggestion>("/api/v1/wizard/chunking", { method: "POST", body: json({ files, modelProvider }) }),
   interpret: (body: InterpretRequest) => request<Interpretation>("/api/v1/wizard/interpret", { method: "POST", body: json(body) }),
   saveDraft: (id: string, document: StackSpec, draftVersion: number) =>
     request<StackOut>(`/api/v1/stacks/${encodeURIComponent(id)}/draft`, {

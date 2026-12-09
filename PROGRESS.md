@@ -1,5 +1,15 @@
 # Progress
 
+## 2026-12-09 — M3-8 and M3-13: wizard files, local profile, chunking by rules (ADR-0031)
+
+| Check | Evidence |
+|---|---|
+| Design | ADR-0031: `POST /api/v1/wizard/files` profiles one file (PDF, txt, md, csv, json; 10 MB; sniffed; nothing stored or executed): units and lengths, headings (Markdown or guessed), tables, language guess, PII counts from the guardrail detectors, injection signals, the text extract for the browser. `POST /api/v1/wizard/chunking` takes the profiles' shape only (closed contract) and returns chunkSize/overlap by `chunking-rules@1`, capped for a local embedder, with what `chunker.recursive@1` cannot do. The studio applies it as a template adjustment by "document profile (rules)" |
+| Tests | `tests/runtime/test_file_profile.py` (11: FAQ sections and a small chunk; long Portuguese paragraphs, a larger chunk, the local cap; CSV rows and PII counted but not returned; JSON items and a PDF; six refusals; files weighted by units); `tests/integration/test_wizard_files_api.py` (profile → suggestion → applied on the three designs, nothing stored; 415, 422, 413); vitest `fileProfileFormat.test.ts` (3) |
+| Live (studio, no model call) | `salon-faq.txt` and `sample-travel-policy.txt` added in the wizard: 8 and 6 paragraphs (median 36 and 33 tokens), 1 and 4 guessed headings, English. Data step: 256/32 with the reason; 204/32 with the self-hosted provider (local embedder window 256). The three designs show `chunk.chunkSize 512 → 256` and `chunk.overlap 64 → 32` by "document profile (rules)". *Add text to the description* filled the description (1,285 characters); nothing was sent |
+
+Not done: the planner does not receive the profile; no retrieval comparison of chunkings (the sample documents are one or two chunks either way, so it would show nothing); structure-aware chunking is M3-21.
+
 ## 2026-12-09 — M4 part 8: golden set (ADR-0030) and the spec 18 acceptance sequence
 
 | Check | Evidence |

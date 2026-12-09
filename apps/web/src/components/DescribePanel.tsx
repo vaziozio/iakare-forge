@@ -21,8 +21,16 @@ const FIELD_LABEL: Record<string, string> = {
   expectedDailyUsers: "Daily users",
 };
 
-export function DescribePanel(props: { answers: WizardInput; onInterpreted: (result: Interpretation) => void }) {
-  const [text, setText] = useState("");
+export function DescribePanel(props: {
+  answers: WizardInput;
+  onInterpreted: (result: Interpretation) => void;
+  /** The description, when the wizard holds it (so a file's text can be added to it). */
+  text?: string;
+  onText?: (text: string) => void;
+}) {
+  const [own, setOwn] = useState("");
+  const text = props.text ?? own;
+  const setText = props.onText ?? setOwn;
   const [planner, setPlanner] = useState<PlannerProvider | "rules">("gemini");
   const [modelId, setModelId] = useState("");
   const [consent, setConsent] = useState(false);

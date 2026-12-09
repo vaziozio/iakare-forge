@@ -71,7 +71,10 @@ iakare migrate examples/stack-v1-legacy.yaml # v1alpha1 -> v2alpha1
 5. **Add documents…** (a PDF with text or a .txt). Wait for *indexed*, then ask a question. Click `[1]` to see the
    cited passage. Change *Ask as* to another name: documents you marked private are no longer retrieved.
 
-Or use **Start with the wizard** for your own answers (use case → data & model → priorities).
+Or use **Start with the wizard** for your own answers (use case → data & model → priorities). In the first step
+you can add files (PDF, text, Markdown, CSV, JSON, 10 MB each): the server describes their shape and keeps nothing,
+and the data step suggests a chunk size for them. Use *Add text to the description* to let the planner read a
+requirements file; it is sent only with the description's consent (ADR-0031).
 
 ## Advanced editing
 1. **Import YAML / JSON** on the home screen with `examples/stack.yaml` — 21 components, 28 edges.

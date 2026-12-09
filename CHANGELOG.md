@@ -5,6 +5,11 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased] — M3: agents with tools
 
 ### Added
+- Wizard files (ADR-0031, M3-8 and M3-13): the wizard's first step takes PDF, text, Markdown, CSV and JSON files (10 MB
+  each). The server profiles them locally and keeps nothing: units and their length, headings, tables, a language
+  guess, personal-data patterns counted (never shown), prompt-injection signals. The data step suggests chunkSize and
+  overlap by fixed rules, with the reason and what the chunker cannot do; the designs apply it as a checked
+  adjustment. A file's text reaches a model only if you add it to the description, which keeps its consent.
 - Golden set (ADR-0030, M4-2): Run panel → *Evaluate* → *Golden set…* generates answerable, access-denied and
   negative cases from passages of selected documents with a planner model (consent for hosted providers; labels set
   by the platform, not the model), imports CSV, Excel, JSON or JSONL with errors by row, and lets you edit, approve,

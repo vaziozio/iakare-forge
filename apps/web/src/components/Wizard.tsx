@@ -6,12 +6,16 @@ import {
   api,
   type AdjustmentReport,
   type Candidate,
+  type ChunkingSuggestion,
+  type FileProfile,
   type Interpretation,
   type Recommendation,
   type TemplateAdjustment,
   type WizardInput,
 } from "../api/client";
 import { DescribePanel, voteLabel } from "./DescribePanel";
+import { WizardFiles } from "./WizardFiles";
+import { shapeOf, withChunking } from "./fileProfileFormat";
 
 export const DEFAULT_INPUT: WizardInput = {
   name: "my-ai-app",
@@ -116,6 +120,11 @@ export function Wizard(props: {
   const [interpretation, setInterpretation] = useState<Interpretation | null>(null);
   // Off by default: the designs open as the plain templates, which are the same on every run (ADR-0015, M3-12).
   const [tailor, setTailor] = useState(false);
+  const [files, setFiles] = useState<FileProfile[]>([]);
+  const [description, setDescription] = useState("");
+  const [chunking, setChunking] = useState<ChunkingSuggestion | null>(null);
+  const [chunkingError, setChunkingError] = useState<string | null>(null);
+  const [useChunking, setUseChunking] = useState(true);
   const plannerAdjustments = (r: Interpretation | null): Record<string, TemplateAdjustment> | undefined => {
     const found = (r?.proposal.suggestedTemplates ?? []).filter((t) => t.adjust);
     return found.length ? Object.fromEntries(found.map((t) => [t.template, t.adjust as TemplateAdjustment])) : undefined;
@@ -127,14 +136,41 @@ export function Wizard(props: {
     setBusy(true);
     setError(null);
     try {
-      const by = interpretation?.planner?.model ?? undefined;
-      setRec(await api.recommend(input, useTailoring ? adjustments : undefined, by));
+      const merged = withChunking(
+        useTailoring ? adjustments : undefined,
+        useTailoring ? (interpretation?.planner?.model ?? undefined) : undefined,
+        useChunking ? chunking : null,
+      );
+      setRec(await api.recommend(input, merged.adjustments, merged.by));
       setStep(3);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
+  };
+
+  // The chunking suggestion follows the files kept and the model provider (a local embedder caps the size).
+  const chunkingRequest = useRef(0);
+  const refreshChunking = (kept: FileProfile[], provider: WizardInput["modelProvider"]) => {
+    const ticket = ++chunkingRequest.current;
+    setChunkingError(null);
+    if (!kept.length) {
+      setChunking(null);
+      return;
+    }
+    api
+      .suggestChunking(kept.map(shapeOf), provider)
+      .then((s) => ticket === chunkingRequest.current && setChunking(s))
+      .catch((err: unknown) => {
+        if (ticket !== chunkingRequest.current) return;
+        setChunking(null);
+        setChunkingError(err instanceof Error ? err.message : String(err));
+      });
+  };
+  const changeFiles = (kept: FileProfile[]) => {
+    setFiles(kept);
+    refreshChunking(kept, input.modelProvider);
   };
 
   // One-click demo: jump straight to the designs for the preset answers.
@@ -179,10 +215,26 @@ export function Wizard(props: {
             <Choices name="Use case" items={USE_CASES} value={input.useCase} onChange={(v) => set("useCase", v)} />
             <DescribePanel
               answers={input}
+              text={description}
+              onText={setDescription}
               onInterpreted={(r) => {
                 setInterpretation(r);
                 setInput(r.answers);
               }}
+            />
+            <WizardFiles
+              files={files}
+              onFiles={changeFiles}
+              onAddText={(text) =>
+                setDescription((d) =>
+                  (d.trim()
+                    ? `${d.trimEnd()}
+
+${text}`
+                    : text
+                  ).slice(0, 4000),
+                )
+              }
             />
           </>
         )}
@@ -202,11 +254,44 @@ export function Wizard(props: {
               name="Model provider"
               items={PROVIDERS}
               value={input.modelProvider}
-              onChange={(v) => set("modelProvider", v)}
+              onChange={(v) => {
+                set("modelProvider", v);
+                refreshChunking(files, v);
+              }}
               columns={4}
             />
             {input.dataSensitivity === "confidential" && input.modelProvider !== "self_hosted" && (
               <p className="hint warn">Confidential data would be sent to an external provider. The design will record this trade-off.</p>
+            )}
+            {files.length > 0 && (
+              <section className="chunking-suggestion">
+                <h3>How to split your documents</h3>
+                {chunking ? (
+                  <>
+                    <label className="field inline">
+                      <input type="checkbox" checked={useChunking} onChange={(e) => setUseChunking(e.target.checked)} />
+                      <span>
+                        Use chunks of <strong>{chunking.chunkSize}</strong> tokens with <strong>{chunking.overlap}</strong> of overlap (the
+                        templates use 512 and 64).
+                      </span>
+                    </label>
+                    <ul className="small">
+                      <li>{chunking.reasons.chunkSize}</li>
+                      <li>Based on the files above: {chunking.basis}.</li>
+                      {chunking.unsupported.map((u) => (
+                        <li key={u} className="muted">
+                          {u}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="muted small">
+                      Fixed rules ({chunking.rules}), not a measurement: to compare chunkings, evaluate both on a dataset with labels.
+                    </p>
+                  </>
+                ) : (
+                  <p className="muted small">{chunkingError ?? "Working out a suggestion…"}</p>
+                )}
+              </section>
             )}
             <p className="muted small">
               You will not enter API keys here. The design only stores a reference like secret://app/gemini-api-key.

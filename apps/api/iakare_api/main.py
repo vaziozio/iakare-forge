@@ -81,7 +81,11 @@ def create_app(settings: Settings | None = None, registry: Registry | None = Non
         telemetry.correlation_id.set(cid)  # linked to the run's trace (ADR-0019)
         length = request.headers.get("content-length")
         # Uploads have their own (larger) limit, enforced again while streaming the body.
-        limit = settings.max_upload_bytes if request.url.path.endswith("/knowledge/documents") else settings.max_request_bytes
+        limit = (
+            settings.max_upload_bytes
+            if request.url.path.endswith(("/knowledge/documents", "/wizard/files"))
+            else settings.max_request_bytes
+        )
         if length and length.isdigit() and int(length) > limit:
             return JSONResponse(
                 {"type": "about:blank", "title": "Payload too large", "status": 413, "correlationId": cid},

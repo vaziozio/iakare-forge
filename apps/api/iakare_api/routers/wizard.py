@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
@@ -28,6 +28,7 @@ from iakare_runtime import planner
 from iakare_runtime.errors import RuntimeFailure
 from iakare_runtime.executor import NotRunnable, compile_ingestion, compile_serving
 from iakare_runtime.guardrails import injection_signals
+from iakare_runtime.ingest.profile import MAX_FILE_BYTES, ChunkingSuggestion, FileProfile, FileShape, profile_file, suggest_chunking
 from iakare_runtime.providers.base import Provider
 
 router = APIRouter(prefix="/api/v1/wizard", tags=["wizard"])
@@ -85,6 +86,46 @@ def recommendations(body: RecommendIn, registry: RegistryDep, settings: Settings
     for c in rec.candidates:
         c.execution = execution_summary(StackSpec.model_validate(c.stack), registry)
     return rec
+
+
+# ---------------------------------------------------------------- files given to the wizard (ADR-0031)
+
+PDF_MAX_PAGES = 500  # parser.pdf-text's default
+
+
+@router.post("/files")
+async def profile(request: Request, filename: Annotated[str, Query(min_length=1, max_length=200)]) -> FileProfile:
+    """Profile one file locally: metadata, unit lengths, structure, language guess, PII counts and the text extract
+    (for the browser that sent it). Nothing is stored, logged or sent to any model."""
+    chunks: list[bytes] = []
+    size = 0
+    async for part in request.stream():
+        size += len(part)
+        if size > MAX_FILE_BYTES:
+            raise ProblemError(413, "File too large", f"The limit is {MAX_FILE_BYTES // 1_000_000} MB per file.")
+        chunks.append(part)
+    try:
+        return profile_file(b"".join(chunks), filename, max_pages=PDF_MAX_PAGES)
+    except RuntimeFailure as exc:
+        status = 415 if exc.code.value == "unsupported" and "accepted" in exc.message else 422
+        raise ProblemError(status, "Cannot read this file", exc.message) from exc
+
+
+class ChunkingIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    files: list[FileShape] = Field(min_length=1, max_length=20)
+    modelProvider: Literal["gemini", "openai", "anthropic", "self_hosted"] = "gemini"
+
+
+@router.post("/chunking")
+def chunking(body: ChunkingIn, settings: SettingsDep) -> ChunkingSuggestion:
+    """chunkSize and overlap from the files' unit lengths, by fixed rules (chunking-rules@1). Not measured: the studio
+    applies it as a checked template adjustment, and a labelled dataset compares chunkings (ADR-0029)."""
+    local = body.modelProvider == "self_hosted" and bool(settings.local_model_url)
+    try:
+        return suggest_chunking(body.files, embed_max_tokens=settings.local_embed_max_tokens if local else None)
+    except RuntimeFailure as exc:
+        raise ProblemError(422, "No suggestion", exc.message) from exc
 
 
 # ---------------------------------------------------------------- LLM-assisted interpretation (ADR-0014)

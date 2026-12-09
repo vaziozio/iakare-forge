@@ -69,6 +69,11 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
   before the operation is recorded, not a lock. The approving principal is the unauthenticated
   `X-Iakare-Principal` until login (M5). `verify` runs the probes only; there is no smoke request yet. A model the
   provider does not list is a warning, not a failure.
+- **Wizard files (ADR-0031).** The chunking suggestion is a rule on unit lengths, not a measurement; the chunker
+  cannot split at headings or keep table rows with their header (M3-21). Headings in plain text and PDFs are guessed
+  from short lines. The language guess knows English, Portuguese and Spanish. PII is counted by the guardrail's
+  patterns, which can mistake one kind for another (a phone number that passes the card check). Files are read one
+  at a time, 10 at most.
 - **Golden set (ADR-0030).** Generated cases are single-turn. Documents are sampled evenly, not by structure
   (M3-13). Exact match rarely holds for sentence-length answers. The planner's questions are only as good as the
   passages and the model: review them before trusting a gate. Private documents can be selected only by their owner

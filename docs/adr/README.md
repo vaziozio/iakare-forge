@@ -31,3 +31,4 @@
 | [0028](0028-deployment-plan-approval-and-local-release.md) | Deployment plan, approval bound to its hash, and a local release (M4) |
 | [0029](0029-label-based-retrieval-metrics.md) | Label-based retrieval metrics (recall@k, MRR, nDCG@k) and exact match (M4) |
 | [0030](0030-golden-set-generation-review-and-files.md) | Golden set: generated from passages, labels by construction, reviewed before trust (M4-2) |
+| [0031](0031-wizard-files-local-profile-and-chunking.md) | Wizard files: a local profile, a rule-based chunking suggestion, content only through the description (M3-8, M3-13) |
