@@ -1,5 +1,25 @@
 # Progress
 
+## 2026-12-09 — IMDb ratings case: parser service over HTTP, chunk sizes compared, Gemini as judge, headings kept with their text (ADR-0033)
+
+A docs-QA assistant over IMDb ratings by year (2006–2025, one CSV per year from the public scrape behind the Kaggle
+dataset "IMDb movies by year 1920–2026"), answering with OpenAI and judged by Gemini. Data, derived documents,
+requests and screenshots are in `evidence/imdb` (not committed: IMDb's terms restrict reuse).
+
+| Check | Evidence |
+|---|---|
+| Design | ADR-0033 accepted: `parser.http@0.1.0` (contract parse@1), planned chunkers. Two stacks, Lean docs_qa: `gpt-6-luna` answering, `text-embedding-3-small`, `parser.http` → `examples/imdb-parser` on 127.0.0.1:8092, `chunker.recursive` 512/64 vs 256/32, topK 5, judge `model.gemini` `gemini-3.5-flash-lite` on the evaluator's judge port |
+| Ingestion | 20 CSVs per stack through the service, all indexed by `http:imdb-year@1`: 166 chunks (512) vs 325 (256). Found and fixed: ingestion held SQLite's write lock across network calls (`database is locked` on concurrent uploads), regression test added |
+| Golden set | 23 cases built from the same functions the parser runs on the same file (one question per year over five kinds, plus 3 negatives judged by rubric); unreviewed, shown as such on the run |
+| Offline run, recursive@1 | `74a03db5…`, judge Gemini, `selfJudged: false`. chunk-512: pass 0.83, recall@5 1.0, faithfulness 0.98, answer relevance 1.0, errors 0, answer cost $0.0038 (estimated), p50 2.1 s. chunk-256: pass 0.52, faithfulness 1.0, answer relevance 0.65. Paired difference 256 − 512: −0.30, 95% interval [−0.52, −0.13]. Gate failed on 256 |
+| Findings | 256 lost every top-rated and most-voted question: section headings became chunks of their own, ranked first and carried no data (a refusal with 401 input tokens). best_genre failed 3 of 4 on both sizes for the same reason. Document-level recall reads 1.0 throughout and hides it (KNOWN_ISSUES). One Gemini call was rate limited and is recorded as not judged |
+| Fix and rerun, `chunker.recursive@0.2.0` | A new component version keeps a Markdown heading with the text after it; 0.1.0 is unchanged, so saved revisions keep their chunks (ADR-0033 amendment; unit tests for both behaviours, the heading test fails on the old code; an API test ingests the same CSV with each version and gets each version's chunk count). Both stacks moved to 0.2.0 as revision 3 and documents uploaded again: 146 chunks (512, was 166) and 245 (256, was 325). Run `935493ad…`, same dataset and judge: **gate pass**. chunk-512: pass 1.0 (23/23), faithfulness 1.0, answer relevance 1.0, answer cost $0.0051, p50 1.8 s. chunk-256: pass 0.96 (22/23; y2025 top rated: expected film and citation missing), cost $0.0038. Difference 256 − 512: −0.04, interval [−0.13, 0.0]. Input tokens grew (chunks now carry data). 3 of 98 judged scores not scored: Gemini rate limited those calls (recorded as not judged, never counted). The same behaviour shipped first without a version bump gave the same numbers (run `e6e8da66…`, revision 2); that version-less change was replaced. An earlier attempt (`35c5a4a4…`) is discarded: Docker Desktop stopped during it and Qdrant was down (44 of 46 turns `unavailable`); the worker did resume the job after the API restart |
+| Corrections during the run | First run was self-judged: my design's judge edge had no `kind`, the evaluator no input, and Gemini supports only `existing` (`iakare validate` reported all three; I had not run it). Typographic apostrophes failed a right answer: text assertions now fold them. The studio opened only the first project: the `#stack=` link opens the stack's project |
+| Observability | Runs page: real requests and 69 evaluation turns with latency, tokens, estimated cost and judged scores; turn spans; trace link to Jaeger, where an evaluation turn shows `embeddings`, `retrieval`, `chat gpt-6-luna` and the two `evaluation` spans |
+
+Not done: splitting at headings (structure-aware chunker, BACKLOG M3-21); the golden set (23 cases, labels from the
+same parser that wrote the documents) is not reviewed by a person, so a perfect score here says little beyond it.
+
 ## 2026-12-09 — ADR-0032 phase A1: tenants in every table, PostgreSQL row-level security
 
 | Check | Evidence |

@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { api, type DiscoveredModel } from "../api/client";
+import { sameComponent, strategyChoices } from "./strategyFormat";
 import {
   activeFallbacks,
   compatibleComponents,
@@ -118,6 +119,35 @@ function NodeInspector({ node, manifest }: { node: IRNode; manifest?: ComponentM
           </span>
         )}
       </div>
+
+      {manifest.category === "chunker" && (
+        <>
+          <h4>Chunking strategy</h4>
+          <div className="form">
+            <div className="field">
+              <label htmlFor="node-strategy">Strategy</label>
+              <select
+                id="node-strategy"
+                value={node.componentRef}
+                onChange={(e) =>
+                  update((n) => {
+                    // A new version of the same chunker keeps its settings; another strategy has its own.
+                    if (!sameComponent(n.componentRef, e.target.value)) n.config = {};
+                    n.componentRef = e.target.value;
+                  })
+                }
+              >
+                {strategyChoices(registry, "chunker", node.componentRef).map((c) => (
+                  <option key={c.ref} value={c.ref} disabled={!c.available && c.ref !== node.componentRef}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+              <p className="muted small">Strategies marked “coming” are listed for planning: they have no runtime adapter yet.</p>
+            </div>
+          </div>
+        </>
+      )}
 
       <h4>General</h4>
       <div className="form">

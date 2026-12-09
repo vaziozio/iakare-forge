@@ -118,6 +118,17 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
 - Conversation memory stores user questions and answers in `session_turns` when the design includes `memory.session`;
   runs (`runs` table) store metadata only (no prompt, answer or document text).
 
+- **One parser per pipeline (ADR-0033).** A corpus that mixes PDFs and CSVs needs two stacks until a routing node
+  exists. `parser.http` sends the document's bytes to the service you configure: it is egress to that endpoint.
+- **The recursive chunker does not split at headings.** `chunker.recursive@0.1.0` can leave a heading as a chunk of
+  its own (no data, but ranked first); move such designs to 0.2.0, which keeps a Markdown heading with the text after
+  it. On either version a long section is still cut by size and only its first chunk carries the heading; headings
+  that are not Markdown (`#`), such as those of a PDF text layer, are not recognised. Splitting at headings is the
+  planned structure-aware chunker (BACKLOG M3-21). Changing the version needs the documents uploaded again: a
+  reindex re-embeds the stored chunks.
+- **Retrieval labels are per document.** `recallAtK`, MRR and nDCG compare document names, so they read 1.0 when
+  only a heading-only chunk of the right document was retrieved. Read them with the answer checks.
+
 ## Technical debt
 - TypeScript IR types are hand-maintained (`apps/web/src/ir/types.ts`) — BACKLOG M1-D1.
 - Subgraph public ports / parameter bindings are not editable in the UI (YAML only) — M1-D2.

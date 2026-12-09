@@ -8,6 +8,7 @@ from iakare_runtime.errors import RuntimeFailure
 PDF = "application/pdf"
 TEXT = "text/plain"
 MARKDOWN = "text/markdown"
+CSV = "text/csv"  # UTF-8 text named *.csv; read only by a parser service (ADR-0033)
 
 
 def sniff(data: bytes, filename: str, allowed: frozenset[str]) -> str:
@@ -23,7 +24,8 @@ def sniff(data: bytes, filename: str, allowed: frozenset[str]) -> str:
             data.decode("utf-8")
         except UnicodeDecodeError as exc:
             raise RuntimeFailure(ErrorCode.invalid_input, "text file is not valid UTF-8") from exc
-        mime = MARKDOWN if filename.lower().endswith((".md", ".markdown")) else TEXT
+        lower = filename.lower()
+        mime = MARKDOWN if lower.endswith((".md", ".markdown")) else CSV if lower.endswith(".csv") else TEXT
     if mime not in allowed:
         raise RuntimeFailure(ErrorCode.invalid_input, f"file type {mime} is not allowed by this upload source")
     return mime

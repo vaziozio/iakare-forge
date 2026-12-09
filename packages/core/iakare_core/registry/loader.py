@@ -34,6 +34,7 @@ REGISTERED_ADAPTERS: frozenset[str] = frozenset(
         "retrieval.dense",
         "source.upload",
         "parser.pdf-text",
+        "parser.http",
         "chunker.recursive",
         "ingestion.indexer",
         "toolkit.mcp-http",
@@ -41,7 +42,7 @@ REGISTERED_ADAPTERS: frozenset[str] = frozenset(
         "security.output",
         "evaluator.bundle",
     )
-)
+) | {"chunker.recursive@0.2.0"}  # keeps a Markdown heading with its text (ADR-0033 amendment)
 
 
 class RegistryError(ValueError):

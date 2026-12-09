@@ -61,6 +61,10 @@ requests with 503 or 400 or went past the 30 s deadline during the recording; th
   answers cite the retrieved passages (`[1]` → file and page), private documents are filtered per principal, and each
   run shows its trace. Answers stream in as they are generated. Gemini, OpenAI, Anthropic or any OpenAI-compatible
   server; model IDs come from the provider's own list or a documented default, never guessed.
+- **Your own parser as a service** — `parser.http` sends each upload to a parser service you run (contract parse@1,
+  [ADR-0033](docs/adr/0033-parser-services-over-http.md)) and indexes the pages it returns; the example
+  [`examples/imdb-parser`](examples/imdb-parser) turns a year of IMDb ratings (CSV) into sections a model can cite.
+  The chunker inspector lists the chunking strategies, the planned ones marked "coming".
 - **Local mode, no API key** — an optional Compose profile runs a local model server (Ollama) with small open models
   (`qwen3:1.7b`, `all-minilm:22m`, Apache-2.0). The wizard fills them in and the whole flow runs on your machine.
 - **Agents with MCP tools (M3)** — a support agent calls tools on an MCP server over Streamable HTTP (official SDK).

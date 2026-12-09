@@ -1,0 +1,50 @@
+{
+  "id": "chunker.semantic",
+  "version": "0.1.0",
+  "category": "chunker",
+  "displayName": "Semantic chunker",
+  "description": "Splits where the embedding similarity between consecutive sentences drops. Planned (ADR-0033): no runtime adapter yet.",
+  "documentationUrl": null,
+  "capabilities": [
+    "ingestion.chunk",
+    "ingestion.chunk.semantic"
+  ],
+  "ports": [
+    {
+      "id": "parsed",
+      "direction": "input",
+      "type": "document.parsed.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": true
+    },
+    {
+      "id": "chunks",
+      "direction": "output",
+      "type": "chunk.batch.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": false
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "deploymentModes": [
+    "local"
+  ],
+  "targetMilestone": "M5",
+  "license": "Apache-2.0",
+  "status": "planned",
+  "executable": false,
+  "compatibilityVersion": "v2alpha1"
+}

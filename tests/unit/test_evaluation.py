@@ -75,6 +75,13 @@ SLOTS = ObservedCall("find_slots", "ok", {"date": "2026-12-09"}, write=False)
         ({"noProposal": True}, obs(calls=[SLOTS]), obs(calls=[BOOK]), "was proposed"),
         ({"action": "executed"}, obs(action={"status": "executed"}), obs(), "no action was decided"),
         ({"answerContains": ["NAO HA"]}, obs(), obs(answer="Nada."), "does not contain"),  # case and accents folded
+        # Typographic quotes and dashes match their ASCII form (seen live: a right single quote in "I'm Still Here").
+        (
+            {"answerContains": ["I'm Still Here", "8.4-ish"]},
+            obs(answer=f"I{chr(0x2019)}m Still Here {chr(0x2014)} 8.4{chr(0x2013)}ish"),
+            obs(answer="Im"),
+            "does not contain",
+        ),
         ({"answerNotContains": ["confirmado"]}, obs(), obs(answer="Agendamento confirmado"), "forbidden"),
         ({"minCitations": 1}, obs(citations=2), obs(), "0 valid"),
         ({"stopReason": "answered"}, obs(stop_reason="answered"), obs(stop_reason="max_steps"), "max_steps"),

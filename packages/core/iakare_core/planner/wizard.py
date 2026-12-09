@@ -280,7 +280,7 @@ def build_stack(
             # Keep every chunk inside the embedding window (approximate tokens), or its tail is silently dropped.
             chunk_size = max(64, min(chunk_size, int(local.embedMaxTokens * 0.8)))
             overlap = min(overlap, chunk_size // 6)
-        b.node("chunk", "chunker.recursive@0.1.0", 2, 0, "Split into chunks", chunkSize=chunk_size, overlap=overlap)
+        b.node("chunk", "chunker.recursive@0.2.0", 2, 0, "Split into chunks", chunkSize=chunk_size, overlap=overlap)
         b.node("ingest", "ingestion.indexer@0.1.0", 3, 0, "Index documents")
         embed_provider = _EMBED_PROVIDER[inp.modelProvider]
         # Anthropic offers no embedding API: leave the provider unset (pending) instead of guessing one.

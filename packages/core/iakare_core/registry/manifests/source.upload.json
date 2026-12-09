@@ -36,7 +36,8 @@
           "enum": [
             "application/pdf",
             "text/plain",
-            "text/markdown"
+            "text/markdown",
+            "text/csv"
           ]
         },
         "uniqueItems": true

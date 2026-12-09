@@ -22,7 +22,7 @@ from iakare_runtime.errors import RuntimeFailure
 from iakare_runtime.guardrails import injection_signals, redact_pii
 from iakare_runtime.ingest.chunk import CHARS_PER_TOKEN
 from iakare_runtime.ingest.parse import normalize, parse_document
-from iakare_runtime.ingest.sniff import MARKDOWN, PDF, TEXT, sniff
+from iakare_runtime.ingest.sniff import CSV, MARKDOWN, PDF, TEXT, sniff
 
 PROFILE_VERSION = "file-profile@1"
 RULES_VERSION = "chunking-rules@1"
@@ -226,7 +226,7 @@ def profile_file(data: bytes, filename: str, *, max_pages: int) -> FileProfile:
     ext = ("." + name.rsplit(".", 1)[-1].lower()) if "." in name else ""
     if ext not in EXTENSIONS:
         raise RuntimeFailure(ErrorCode.unsupported, "only PDF, .txt, .md, .csv and .json files are accepted")
-    mime = sniff(data, name, frozenset({PDF, TEXT, MARKDOWN}))
+    mime = sniff(data, name, frozenset({PDF, TEXT, MARKDOWN, CSV}))
     if (ext == ".pdf") != (mime == PDF):
         raise RuntimeFailure(ErrorCode.invalid_input, f"the content does not match the {ext} extension")
     kind: Kind = EXTENSIONS[ext]  # type: ignore[assignment]
@@ -339,8 +339,9 @@ def suggest_chunking(files: list[FileShape], *, embed_max_tokens: int | None = N
     unsupported = []
     if any(f.headings for f in measured):
         unsupported.append(
-            "Splitting at headings: chunker.recursive@1 cannot. It splits at blank lines first, so a section separated by"
-            " blank lines stays whole when it fits in a chunk."
+            "Splitting at headings: chunker.recursive does not. It splits at blank lines first, so a section separated"
+            " by blank lines stays whole when it fits in a chunk; since version 0.2.0 a Markdown heading stays with the"
+            " text after it."
         )
     if any(f.tables or f.kind == "csv" for f in measured):
         unsupported.append(

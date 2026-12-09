@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { ComponentStatus } from "../ir/types";
 import { editorStore, useEditor } from "../store";
 import { DND_COMPONENT, DND_TEMPLATE } from "./Canvas";
+import { latestPerId } from "./strategyFormat";
 
 export function Palette() {
   const registry = useEditor((s) => s.registry);
@@ -12,7 +13,8 @@ export function Palette() {
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
     const out = new Map<string, typeof list>();
-    const list = [...registry.values()].filter((m) => {
+    // One entry per component, its latest version; older versions only resolve saved designs.
+    const list = latestPerId(registry.values()).filter((m) => {
       if (status !== "all" && m.status !== status) return false;
       if (!q) return true;
       return [m.displayName, m.id, m.category, m.description, ...m.capabilities].some((t) => t.toLowerCase().includes(q));

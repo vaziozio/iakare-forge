@@ -12,7 +12,8 @@ from fastapi import Request
 
 from iakare_api.config import Settings
 from iakare_api.runtime.telemetry import RunTraces
-from iakare_runtime.factory import SecretLookup, provider_for, toolkit_for
+from iakare_runtime.factory import SecretLookup, parser_for, provider_for, toolkit_for
+from iakare_runtime.ingest.remote import HttpParser
 from iakare_runtime.netguard import DEFAULT_ALLOWED_PORTS
 from iakare_runtime.planner import PlannerGate
 from iakare_runtime.providers.base import Provider
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
 
 ProviderFactory = Callable[[str, dict[str, Any], dict[str, str], SecretLookup], Provider]
 ToolkitFactory = Callable[[str, dict[str, Any], dict[str, str], SecretLookup], McpToolkit]
+ParserFactory = Callable[[dict[str, Any], dict[str, str], SecretLookup], HttpParser]
 
 
 @dataclass
@@ -35,6 +37,7 @@ class RuntimeDeps:
     provider_factory: ProviderFactory
     index_factory: Callable[[], QdrantIndex]
     toolkit_factory: ToolkitFactory
+    parser_factory: ParserFactory
     planner_gate: PlannerGate = field(default_factory=PlannerGate, repr=False)
     traces: RunTraces | None = field(default=None, repr=False)  # OTLP export of finished runs (ADR-0019)
     online: OnlineScorer | None = field(default=None, repr=False)  # judged online scores (ADR-0021), set at startup
@@ -84,6 +87,9 @@ def build_runtime(settings: Settings) -> RuntimeDeps:
     def toolkits(qid: str, config: dict[str, Any], refs: dict[str, str], secrets: SecretLookup) -> McpToolkit:
         return toolkit_for(qid, config, refs, secrets, allow_private_endpoints=settings.allow_private_endpoints, allowed_ports=ports)
 
+    def parsers(config: dict[str, Any], refs: dict[str, str], secrets: SecretLookup) -> HttpParser:
+        return parser_for(config, refs, secrets, allow_private_endpoints=settings.allow_private_endpoints, allowed_ports=ports)
+
     gate = PlannerGate(
         ttl_s=settings.planner_cache_ttl_seconds,
         max_entries=settings.planner_cache_entries,
@@ -94,7 +100,7 @@ def build_runtime(settings: Settings) -> RuntimeDeps:
     if settings.otel_endpoint:
         headers = settings.otel_headers.get_secret_value() if settings.otel_headers else None
         traces = RunTraces.otlp(settings.otel_endpoint, headers, settings.otel_service_name)
-    return RuntimeDeps(settings, cipher, error, providers, index, toolkits, gate, traces=traces)
+    return RuntimeDeps(settings, cipher, error, providers, index, toolkits, parsers, gate, traces=traces)
 
 
 def get_runtime(request: Request) -> RuntimeDeps:

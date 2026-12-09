@@ -1,0 +1,64 @@
+{
+  "id": "chunker.recursive",
+  "version": "0.2.0",
+  "category": "chunker",
+  "displayName": "Recursive chunker",
+  "description": "Splits parsed documents recursively by separators with configurable size and overlap; a Markdown heading stays with the text that follows it (ADR-0033).",
+  "documentationUrl": null,
+  "capabilities": [
+    "ingestion.chunk"
+  ],
+  "ports": [
+    {
+      "id": "parsed",
+      "direction": "input",
+      "type": "document.parsed.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": true
+    },
+    {
+      "id": "chunks",
+      "direction": "output",
+      "type": "chunk.batch.v1",
+      "kind": "data",
+      "cardinality": "many",
+      "required": false
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "chunkSize": {
+        "type": "integer",
+        "minimum": 64,
+        "maximum": 8192,
+        "default": 512,
+        "description": "Approximate tokens (4 characters per token)."
+      },
+      "overlap": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2048,
+        "default": 64,
+        "description": "Approximate tokens (4 characters per token)."
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "deploymentModes": [
+    "local"
+  ],
+  "targetMilestone": "M4",
+  "license": "Apache-2.0",
+  "status": "experimental",
+  "executable": true,
+  "compatibilityVersion": "v2alpha1"
+}

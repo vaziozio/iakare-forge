@@ -5,8 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+import httpx
+
 from iakare_core.plugins.contracts import ErrorCode
 from iakare_runtime.errors import RuntimeFailure
+from iakare_runtime.ingest.remote import HttpParser, parser_settings
 from iakare_runtime.netguard import DEFAULT_ALLOWED_PORTS, check_endpoint
 from iakare_runtime.providers.base import Provider
 from iakare_runtime.providers.gemini import GeminiProvider
@@ -70,6 +73,30 @@ def toolkit_for(
         raise RuntimeFailure(ErrorCode.invalid_input, f"{qid}: baseUrl is required for an MCP toolkit")
     url = check_endpoint(str(base), allow_private=allow_private_endpoints, allowed_ports=allowed_ports)
     return McpToolkit(qid, url, config, bearer=_credential(credential_refs, secrets, required=False))
+
+
+def parser_for(
+    config: dict[str, Any],
+    credential_refs: dict[str, str],
+    secrets: SecretLookup,
+    *,
+    allow_private_endpoints: bool,
+    allowed_ports: frozenset[int] = DEFAULT_ALLOWED_PORTS,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> HttpParser:
+    """A parser service (ADR-0033). The endpoint passes the SSRF guard here and again before every request."""
+    base = config.get("baseUrl")
+    if not base:
+        raise RuntimeFailure(ErrorCode.invalid_input, "baseUrl is required for a parser service")
+    url = check_endpoint(str(base), allow_private=allow_private_endpoints, allowed_ports=allowed_ports)
+    return HttpParser(
+        url,
+        token=_credential(credential_refs, secrets, required=False),
+        allow_private_endpoints=allow_private_endpoints,
+        allowed_ports=allowed_ports,
+        transport=transport,
+        **parser_settings(config),
+    )
 
 
 MODEL_KINDS = {

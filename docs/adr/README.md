@@ -33,3 +33,4 @@
 | [0030](0030-golden-set-generation-review-and-files.md) | Golden set: generated from passages, labels by construction, reviewed before trust (M4-2) |
 | [0031](0031-wizard-files-local-profile-and-chunking.md) | Wizard files: a local profile, a rule-based chunking suggestion, content only through the description (M3-8, M3-13) |
 | [0032](0032-authentication-rbac-and-row-level-security.md) | Authentication (OIDC), project roles, application keys and PostgreSQL row-level security (proposed; M5-A1–A5) |
+| [0033](0033-parser-services-over-http.md) | Parser services over HTTP (`parser.http`, contract parse@1) and planned chunking strategies (M4) |

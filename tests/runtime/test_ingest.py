@@ -56,6 +56,37 @@ def test_parse_text_is_one_page():
     assert len(pages) == 1 and pages[0].number == 1
 
 
+def test_a_heading_stays_with_the_text_after_it_since_0_2_0():
+    # Seen live (IMDb case): a section longer than a chunk left its heading as a chunk of its own, which retrieval
+    # ranked first and which carried no data. recursive@2 (chunker.recursive@0.2.0) moves the heading to the next
+    # piece; recursive@1 (0.1.0, the default) is left exactly as it was.
+    body = "\n".join(f"- 2014 Genre {i}: 10 rated films, mean rating 7.{i}." for i in range(60))
+    text = f"Intro line.\n\n# Ratings of 2014: by genre\n\n{body}\n\n## Notes\n\nShort closing note."
+    pages = [Page(1, text)]
+
+    def alone(chunks):
+        return [c for c in chunks if all(line.startswith("#") for line in c.text.splitlines() if line.strip())]
+
+    # recursive@1: the heading ends the intro's chunk, apart from its data.
+    old = chunk_pages(pages, chunk_size=128, overlap=0, namespace="doc")
+    head = next(c for c in old if "# Ratings of 2014: by genre" in c.text)
+    assert head.text.endswith("# Ratings of 2014: by genre") and "- 2014 Genre 0:" not in head.text
+    chunks = chunk_pages(pages, chunk_size=128, overlap=0, namespace="doc", keep_headings=True)
+    assert len(chunks) > 2 and not alone(chunks)
+    genre = next(c for c in chunks if "# Ratings of 2014: by genre" in c.text)
+    assert genre.text.startswith("# Ratings of 2014: by genre") and "- 2014 Genre 0:" in genre.text
+    assert next(c for c in chunks if "## Notes" in c.text).text.endswith("Short closing note.")
+    assert all(text[c.start : c.end].strip() == c.text for c in chunks)
+
+
+def test_a_long_heading_block_is_not_moved():
+    headings = "\n".join(f"# Heading {i} " + "x" * 40 for i in range(12))  # more than a quarter of the limit
+    text = f"{'Lead sentence. ' * 30}\n\n{headings}\n\n{'Body sentence. ' * 40}"
+    chunks = chunk_pages([Page(1, text)], chunk_size=128, overlap=0, namespace="doc", keep_headings=True)
+    limit = 128 * CHARS_PER_TOKEN
+    assert all(len(c.text) <= limit for c in chunks)
+
+
 def test_chunks_are_deterministic_bounded_and_page_local():
     text = " ".join(f"Sentence number {i} about policy." for i in range(400))
     pages = [Page(1, text), Page(2, "Short page.")]
@@ -68,3 +99,5 @@ def test_chunks_are_deterministic_bounded_and_page_local():
     assert a[-1].page == 2 and a[-1].text == "Short page."
     assert all(pages[c.page - 1].text[c.start : c.end].strip() == c.text for c in a)
     assert {c.id for c in chunk_pages(pages, chunk_size=64, overlap=8, namespace="doc-2")}.isdisjoint({c.id for c in a})
+    # Text without Markdown headings chunks the same in both versions.
+    assert chunk_pages(pages, chunk_size=64, overlap=8, namespace="doc-1", keep_headings=True) == a

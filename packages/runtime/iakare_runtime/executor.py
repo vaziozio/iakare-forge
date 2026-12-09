@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from iakare_core import pricing
 from iakare_core.composition.flatten import FlatGraph, FlatNode, flatten
 from iakare_core.evaluation import judge as judging
-from iakare_core.ir.models import EdgeKind, StackSpec
+from iakare_core.ir.models import EdgeKind, StackSpec, parse_component_ref
 from iakare_core.plugins.contracts import ErrorCode
 from iakare_core.registry.loader import Registry
 from iakare_runtime import guardrails, rag
@@ -57,10 +57,12 @@ class PlanNode:
     component: str
     config: dict[str, Any]
     credential_refs: dict[str, str]
+    version: str = ""  # the component's version, for adapters whose behaviour depends on it (chunker.recursive)
 
     @classmethod
     def of(cls, fn: FlatNode) -> PlanNode:
-        return cls(fn.qid, component_id(fn.node.componentRef), dict(fn.node.config), dict(fn.node.credentialRefs))
+        name, version = parse_component_ref(fn.node.componentRef)
+        return cls(fn.qid, name, dict(fn.node.config), dict(fn.node.credentialRefs), version)
 
 
 @dataclass(frozen=True)
@@ -155,7 +157,10 @@ class _Graph:
 
 
 MODEL_COMPONENTS = ("model.gemini", "model.openai", "model.anthropic", "model.openai-compatible")
-INGESTION_COMPONENTS = ("source.upload", "parser.pdf-text", "chunker.recursive", "ingestion.indexer")
+PARSER_COMPONENTS = ("parser.pdf-text", "parser.http")
+# Every chunker the registry lists; only chunker.recursive has an adapter, the others report "planned" (ADR-0033).
+CHUNKER_CHOICES = ("chunker.recursive", "chunker.fixed-size", "chunker.semantic", "chunker.llm", "chunker.structure")
+INGESTION_COMPONENTS = ("source.upload", *PARSER_COMPONENTS, "chunker.recursive", "ingestion.indexer")
 SERVING_COMPONENTS = (
     "runtime.http",
     "agent.bounded",
@@ -385,7 +390,7 @@ def _judge(g: _Graph, evaluator: str, model: PlanNode | None) -> tuple[PlanNode 
     if fn is None or not fn.node.enabled or component_id(fn.node.componentRef) not in MODEL_COMPONENTS:
         if model is None:
             return None, False, None
-        return PlanNode(model.qid, model.component, dict(model.config), dict(model.credential_refs)), True, None
+        return replace(model, config=dict(model.config), credential_refs=dict(model.credential_refs)), True, None
     judge = PlanNode.of(fn)
     model_set = judge.config.get("modelId") not in (None, "")  # chosen by the user, not the documented default
     keys = ("modelId", "baseUrl") if judge.component == "model.openai-compatible" else ("modelId",)
@@ -429,9 +434,11 @@ def compile_ingestion(stack: StackSpec, registry: Registry) -> IngestionPlan:
     ix = indexers[0]
     indexer = g.require(ix, ("ingestion.indexer",), "indexer")
     chunk_src = g.data_sources(ix, "chunks")
-    chunker = g.require(chunk_src[0] if chunk_src else None, ("chunker.recursive",), "chunker")
+    chunker = g.require(chunk_src[0] if chunk_src else None, CHUNKER_CHOICES, "chunker")
     parser_src = g.data_sources(chunk_src[0], "parsed") if chunk_src else []
-    parser = g.require(parser_src[0] if parser_src else None, ("parser.pdf-text",), "parser")
+    parser = g.require(parser_src[0] if parser_src else None, PARSER_COMPONENTS, "parser")
+    if parser is not None and parser.component == "parser.http":
+        _check_config(g, parser, ("baseUrl", "mimeTypes"))
     upload_src = g.data_sources(parser_src[0], "documents") if parser_src else []
     upload = g.require(upload_src[0] if upload_src else None, ("source.upload",), "upload source")
     embedder = g.require(g.dependency(ix, "embedder"), ("embedding.provider",), "embedder")

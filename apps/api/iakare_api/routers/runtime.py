@@ -211,6 +211,7 @@ def _doc_out(d: Document) -> dict[str, Any]:
         "warning": d.warning,
         "pages": d.pages,
         "chunks": d.chunk_count,
+        "parser": d.parser_version,
         "visibility": knowledge.visibility_of(d.acl),
         "owner": d.created_by,
         "revision": d.revision,
@@ -259,7 +260,7 @@ async def knowledge_upload(
     limit = min(settings.max_upload_bytes, int(plan.upload.config.get("maxFileBytes") or settings.max_upload_bytes))
     data = await _read_body(request, limit)
     name = filename.replace("\\", "/").rsplit("/", 1)[-1].strip() or "document"
-    allowed = frozenset(plan.upload.config.get("allowedMimeTypes") or knowledge.DEFAULT_MIME)
+    allowed = knowledge.accepted_types(plan)
     try:
         mime = sniff(data, name, allowed)
     except RuntimeFailure as exc:

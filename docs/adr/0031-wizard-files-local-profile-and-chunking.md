@@ -13,7 +13,8 @@
 - Spec 02: the raw file is never sent to the planner by default.
 - The runtime chunker is `chunker.recursive@1`. It has two settings, `chunkSize` and `overlap` (approximate tokens),
   and splits at blank lines, then lines, then sentences, then words. It cannot split at headings or keep table rows
-  together on purpose.
+  together on purpose. (Since ADR-0033's amendment, `chunker.recursive@0.2.0` keeps a Markdown heading with the text
+  that follows it; it still does not split at headings. Version 0.1.0 is unchanged.)
 
 ## Decision
 **A local profile, one file per request, nothing stored.**

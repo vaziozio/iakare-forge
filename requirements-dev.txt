@@ -4,6 +4,7 @@
 -e apps/api
 -e apps/mcp-demo
 -e examples/booking-mcp
+-e examples/imdb-parser
 pytest==9.2.0
 pytest-cov==7.1.0
 httpx==0.29.0

@@ -36,14 +36,16 @@ from iakare_core.registry.loader import Registry
 from iakare_runtime.errors import RuntimeFailure
 from iakare_runtime.executor import ActiveIndex, ChunkRecord, IngestionPlan, NotRunnable, compile_ingestion
 from iakare_runtime.factory import embedding_fingerprint, embedding_kind
-from iakare_runtime.ingest.chunk import chunk_pages
-from iakare_runtime.ingest.parse import PARSER_VERSION, parse_document
+from iakare_runtime.ingest.chunk import CHUNKER_VERSIONS, chunk_pages
+from iakare_runtime.ingest.parse import PARSER_VERSION, Parsed, parse_document
 from iakare_runtime.providers.base import ChatMessage
 from iakare_runtime.vector import EVERYONE, alias_name, collection_name
 
 log = logging.getLogger("iakare.knowledge")
 
 DEFAULT_MIME = frozenset({"application/pdf", "text/plain", "text/markdown"})
+# What parser.pdf-text reads; a parser service reads the types its node lists (ADR-0033).
+PDF_TEXT_MIME = DEFAULT_MIME
 VISIBILITY = ("everyone", "private")
 
 
@@ -75,6 +77,14 @@ def ingestion_plan(session: Session, stack: Stack, registry: Registry) -> tuple[
         return row, compile_ingestion(revision_spec(row), registry)
     except NotRunnable as exc:
         raise ProblemError(409, "Ingestion is not runnable", str(exc), extra={"reasons": exc.reasons}) from exc
+
+
+def accepted_types(plan: IngestionPlan) -> frozenset[str]:
+    """Types the upload source allows and the pipeline's parser reads: anything else is refused at upload."""
+    allowed = frozenset(plan.upload.config.get("allowedMimeTypes") or DEFAULT_MIME)
+    if plan.parser.component == "parser.http":
+        return allowed & frozenset(plan.parser.config.get("mimeTypes") or ())
+    return allowed & PDF_TEXT_MIME
 
 
 def get_kb(session: Session, stack: Stack, vector_node: str, *, create: bool) -> KnowledgeBase | None:
@@ -259,6 +269,18 @@ async def _embed_all(deps: RuntimeDeps, session: Session, tenant: str, plan: Ing
     return vectors
 
 
+async def _parse(session: Session, deps: RuntimeDeps, tenant: str, plan: IngestionPlan, doc: Document, data: bytes) -> tuple[Parsed, str]:
+    if plan.parser.component != "parser.http":
+        return parse_document(data, doc.mime, max_pages=int(plan.parser.config.get("maxPages") or 500)), PARSER_VERSION
+    service = deps.parser_factory(plan.parser.config, plan.parser.credential_refs, make_lookup(session, tenant, deps.cipher))
+    result = await service.parse(data, doc.mime, doc.filename)
+    # Sizes and timing only: never the content (ADR-0033).
+    log.info(
+        "parser service document=%s parser=%s pages=%d duration_ms=%d", doc.id, result.parser, len(result.parsed.pages), result.duration_ms
+    )
+    return result.parsed, f"http:{result.parser}"
+
+
 def _payload(doc: Document, kb: KnowledgeBase, chunk: ChunkRow) -> dict[str, Any]:
     # Only identifiers and ACL in the vector store; the text stays in the database (verified at query time).
     return {"document_id": doc.id, "kb_id": kb.id, "acl": list(doc.acl), "page": chunk.page, "ordinal": chunk.ordinal}
@@ -287,16 +309,19 @@ async def run_ingest(session: Session, deps: RuntimeDeps, registry: Registry, pa
     blob = session.get(DocumentBlob, doc.id)
     if blob is None:
         raise RuntimeFailure(ErrorCode.not_found, "uploaded content is missing", retryable=False)
-    parsed = parse_document(blob.data, doc.mime, max_pages=int(plan.parser.config.get("maxPages") or 500))
+    parsed, parser_version = await _parse(session, deps, stack.tenant_id, plan, doc, blob.data)
+    behaviour = CHUNKER_VERSIONS.get(plan.chunker.version)
+    if behaviour is None:
+        raise RuntimeFailure(ErrorCode.unsupported, f"no chunker for chunker.recursive@{plan.chunker.version}", retryable=False)
     chunks = chunk_pages(
         parsed.pages,
         chunk_size=int(plan.chunker.config.get("chunkSize") or 512),
         overlap=int(plan.chunker.config.get("overlap") or 64),
         namespace=doc.id,
+        keep_headings=behaviour == "recursive@2",
     )
     if not chunks:
         raise RuntimeFailure(ErrorCode.unsupported, "no text could be extracted from this document", retryable=False)
-    session.query(ChunkRow).filter(ChunkRow.document_id == doc.id).delete()
     rows = [
         ChunkRow(
             id=c.id,
@@ -311,47 +336,54 @@ async def run_ingest(session: Session, deps: RuntimeDeps, registry: Registry, pa
         )
         for c in chunks
     ]
-    session.add_all(rows)
-    session.flush()
-
     fingerprint = embedding_fingerprint(plan.embedder.config)
     version = active_version(session, kb)
     if version is not None and version.fingerprint != fingerprint:
         raise RuntimeFailure(
             ErrorCode.invalid_input, "the embedding model differs from the published index: reindex the knowledge base", retryable=False
         )
+    # Every network call (parser service, embeddings, the vector store) happens before the first write of this
+    # transaction: on SQLite a write holds the database lock until commit, and an upload waiting behind a slow call
+    # failed with "database is locked". The vector upsert is idempotent (chunk ids derive from the document), and the
+    # query path only serves chunks the database holds, so a failure between the two stores is repaired by the retry.
+    vectors = await _embed_all(deps, session, stack.tenant_id, plan, [r.text for r in rows])
+    dimensions = len(vectors[0])
     if version is None:
         version = session.scalar(
             select(IndexVersion).where(
                 IndexVersion.kb_id == kb.id, IndexVersion.status == "building", IndexVersion.fingerprint == fingerprint
             )
         )
+    number = (
+        version.version if version else (session.scalar(select(func.max(IndexVersion.version)).where(IndexVersion.kb_id == kb.id)) or 0) + 1
+    )
+    collection = version.collection if version else collection_name(kb.kb_key, number)
+    await deps.index.ensure_collection(collection, dimensions)
+    await deps.index.upsert(collection, [(r.id, v, _payload(doc, kb, r)) for r, v in zip(rows, vectors, strict=True)])
+    publish = version is None or version.status == "building"
+    if publish:
+        await deps.index.publish(alias_name(kb.kb_key), collection)
+
+    session.query(ChunkRow).filter(ChunkRow.document_id == doc.id).delete()
+    session.add_all(rows)
     if version is None:
-        number = (session.scalar(select(func.max(IndexVersion.version)).where(IndexVersion.kb_id == kb.id)) or 0) + 1
         version = IndexVersion(
             tenant_id=kb.tenant_id,
             kb_id=kb.id,
             version=number,
-            collection=collection_name(kb.kb_key, number),
+            collection=collection,
             fingerprint=fingerprint,
             status="building",
             chunk_count=0,
         )
         session.add(version)
-        session.flush()
-
-    vectors = await _embed_all(deps, session, stack.tenant_id, plan, [r.text for r in rows])
-    dimensions = len(vectors[0])
-    await deps.index.ensure_collection(version.collection, dimensions)
-    await deps.index.upsert(version.collection, [(r.id, v, _payload(doc, kb, r)) for r, v in zip(rows, vectors, strict=True)])
     version.dimensions = dimensions
     version.chunk_count += len(rows)
-    if version.status == "building":
-        await deps.index.publish(alias_name(kb.kb_key), version.collection)
+    if publish:
         version.status, version.published_at = "published", utcnow()
         kb.active_version = version.version
     doc.status, doc.error, doc.warning, doc.pages, doc.chunk_count = "indexed", None, parsed.warning, parsed.total_pages, len(rows)
-    doc.parser_version, doc.updated_at = PARSER_VERSION, utcnow()
+    doc.parser_version, doc.updated_at = parser_version, utcnow()
     session.commit()
     log.info("ingested document=%s chunks=%d version=%d", doc.id, len(rows), version.version)
 

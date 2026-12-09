@@ -5,6 +5,18 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased] — M3: agents with tools
 
 ### Added
+- Parser services over HTTP (ADR-0033): `parser.http@0.1.0` sends each uploaded document to a service you run
+  (`POST {baseUrl}/parse`, contract parse@1: raw body, `Content-Type`, `X-Iakare-Filename`, optional bearer from a
+  secret reference) and indexes the pages it returns. SSRF guard before every request, no redirects, a reply size
+  cap, `timeoutMs`/`maxPages`/`maxChars` limits; 4xx fails the document with the service's sanitized reason, 5xx,
+  429 and timeouts are retried. Uploads accept only types both the upload source and the parser read (else 415 at
+  upload); documents show the parser version (`http:<name@version>`). `source.upload` may allow `text/csv`.
+- Example parser service `examples/imdb-parser` (Starlette 1.10.0, Uvicorn 0.56.0, Apache-2.0): one year of the IMDb
+  movies CSV becomes six sections (overview, highest rated with ≥10,000 votes, most voted, ratings by genre,
+  distribution, critics vs audiences), with the year in every heading and list line. No IMDb data is shipped.
+- Chunking strategy selector in the inspector of chunker nodes. Fixed-size, semantic, model-proposed and
+  structure-aware chunkers are registered as planned (not executable, "coming (M5)") and listed disabled; the
+  compiler reports them as having no runtime adapter.
 - Tenant isolation in the database (ADR-0032, phase A1, BACKLOG M5-A1). Migration 0010 adds `tenants` and a
   `tenant_id` to the six tables that were reached through a parent (backfilled). On PostgreSQL every tenant table
   has row-level security, enabled and forced, comparing `tenant_id` with the transaction's `iakare.tenant_id`. Every
@@ -174,6 +186,18 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   nothing.
 
 ### Fixed
+- Ingestion held SQLite's write lock while it called the embedding provider and the vector store, so concurrent
+  uploads failed with `database is locked` (seen with 40 CSV uploads; one Qdrant call took 33 s). Parsing,
+  embedding and every Qdrant call now run before the first database write.
+- Text assertions (`answerContains`, `answerNotContains`) fold typographic quotes, primes and dashes to ASCII: a
+  right answer written as "I’m Still Here" failed `answerContains: ["I'm Still Here"]`.
+- The `#stack=<id>` deep link opens the stack's own project; the studio used to open only the first project.
+- `chunker.recursive@0.2.0` (ADR-0033 amendment): version 0.1.0 left a Markdown heading as a chunk of its own when
+  its section was longer than a chunk; retrieval ranked that chunk first and the answer found no data. 0.2.0 keeps a
+  heading with the text after it. 0.1.0 is unchanged, so saved revisions keep their behaviour; the wizard, the
+  templates and `examples/stack.yaml` use 0.2.0. To move a design, pick the new version in the chunker's strategy
+  selector (settings are kept), save a revision and upload the documents again (a reindex does not re-chunk).
+- The palette lists the latest version of each component; older versions still resolve saved designs.
 - A second request in the same session (with session values) timed out at 30 s while online scoring was on: the
   request held SQLite's write lock from saving session values until its end, the scorer waited for it, and the
   request's commit then waited for the scorer. Session values are now committed before the model runs (and only when

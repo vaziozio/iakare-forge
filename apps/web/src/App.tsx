@@ -112,7 +112,12 @@ function Studio() {
       try {
         const [components, templates, projects] = await Promise.all([api.components(), api.templates(), api.projects()]);
         editorStore.getState().setCatalog(components, templates);
-        let project = projects[0];
+        // Deep links for docs and demos: #demo opens the one-click demo, #stack=<id> opens an architecture, in the
+        // project it belongs to (any project, not only the first).
+        const hash = window.location.hash;
+        const linked = /^#stack=([\w-]+)$/.exec(hash)?.[1];
+        const linkedStack = linked ? await api.stack(linked).catch(() => null) : null;
+        let project = projects.find((p) => p.id === linkedStack?.projectId) ?? projects[0];
         if (!project) {
           try {
             project = await api.createProject("Default");
@@ -125,9 +130,6 @@ function Studio() {
         if (!project) throw new Error("No project available");
         setProjectId(project.id);
         const list = await refreshStacks(project.id);
-        // Deep links for docs and demos: #demo opens the one-click demo, #stack=<id> opens an architecture.
-        const hash = window.location.hash;
-        const linked = /^#stack=([\w-]+)$/.exec(hash)?.[1];
         if (hash === "#demo") setView({ name: "wizard", demo: "gemini" });
         else if (hash === "#demo-local") setView({ name: "wizard", demo: "local" });
         else if (linked && list.some((s) => s.id === linked)) await openStack(linked);

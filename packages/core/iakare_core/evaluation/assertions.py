@@ -55,8 +55,16 @@ class AssertionResult:
         return {"name": self.name, "passed": self.passed, "reason": self.reason}
 
 
+# Typographic punctuation a model writes for its ASCII form (a right single quote in "I'm"); NFKD keeps them apart.
+_SINGLE_QUOTES = (0x2018, 0x2019, 0x201A, 0x201B, 0x2032)
+_DOUBLE_QUOTES = (0x201C, 0x201D, 0x201E, 0x201F, 0x2033)
+_DASHES = (0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2212)
+_PUNCTUATION = {c: "'" for c in _SINGLE_QUOTES} | {c: '"' for c in _DOUBLE_QUOTES} | {c: "-" for c in _DASHES}
+
+
 def _fold(text: str) -> str:
-    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    """Case, accents and typographic punctuation folded, so that a deterministic text check compares content."""
+    decomposed = unicodedata.normalize("NFKD", text.casefold().translate(_PUNCTUATION))
     return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 

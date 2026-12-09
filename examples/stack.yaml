@@ -19,7 +19,7 @@ nodes:
   deploymentMode: local
   config: {}
 - id: chunk
-  componentRef: chunker.recursive@0.1.0
+  componentRef: chunker.recursive@0.2.0
   deploymentMode: local
   config:
     chunkSize: 512

@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "iakare-imdb-parser"
+version = "0.1.0"
+description = "Example parser service (contract parse@1, ADR-0033): one release year of the IMDb dataset as sections about its ratings"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+# Versions and licences verified 2026-12-09: starlette 1.10.0 (BSD-3-Clause), uvicorn 0.56.0 (BSD-3-Clause); the same
+# versions the API already runs.
+dependencies = [
+  "starlette==1.10.0",
+  "uvicorn==0.56.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["iakare_imdb_parser*"]
+
+[tool.setuptools.package-data]
+iakare_imdb_parser = ["py.typed"]
