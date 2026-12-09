@@ -83,6 +83,27 @@ never sent to the wizard without explicit consent.
 - Cells that start with `=`, `+`, `-` or `@` are exported as text (prefixed with `'`). An exported spreadsheet
   therefore never runs a formula.
 
+## Amendment (2026-12-09): prompt golden-set@2
+A live run (`evidence/m4-2`, not committed) found two faults:
+- A generated "negative" question was answered by a tool. The documents do not give a gel manicure's duration;
+  the booking server's `list_services` does. The agent answered and the case failed.
+- Asked for 4 answerable cases from two one-chunk documents, the model got a request for 2 and wrote 2. The server
+  asked for one item per passage sent, not for the size chosen.
+
+Changes:
+- The prompt gets the design's allowed tools: the name and the description their MCP server reports
+  (`tools/list`, nothing is called), quoted as untrusted data like the passages. A negative question must be one
+  that neither the passages nor those tools answer. A server that does not answer leaves the names only; the
+  response says which (`toolsSource`). Tool descriptions leave the installation with the passages, so the consent
+  text and `dataSent.tools` name them.
+- The prompt asks for the size chosen. With fewer passages than items, it cycles over the passages and asks for a
+  different question each time a passage repeats.
+- Spreadsheet import names the column and the turn's own row, in plain words (`column minCitations: 'two' is not
+  a whole number`), instead of a Python or JSON-path message.
+
+This lowers the risk; it does not remove it. Whether a tool answers a question is still the model's guess, so the
+review stays the safeguard.
+
 ## Not in this ADR
 - Sampling documents to suggest a chunking strategy (M3-13).
 - Multi-turn generated cases (booking flows); generated cases are single-turn.

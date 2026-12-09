@@ -744,6 +744,7 @@ export interface GoldenSuggestion {
   negative: number;
   reason: string;
   documents: { id: string; filename: string; private: boolean }[];
+  tools: string[];
 }
 
 export interface GoldenIn {
@@ -762,9 +763,11 @@ export interface GoldenOut {
   size: { answerable: number; accessDenied: number; negative: number; reason: string };
   passagesSent: number;
   documentsSent: string[];
+  toolsSent: string[];
+  toolsSource: string;
   repairs: number;
   usage: { inputTokens: number; outputTokens: number };
-  dataSent: { to: string | null; egress: string; documents: string[] };
+  dataSent: { to: string | null; egress: string; documents: string[]; tools: string[] };
   note: string;
 }
 

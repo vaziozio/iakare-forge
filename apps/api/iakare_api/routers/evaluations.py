@@ -122,7 +122,10 @@ def golden_suggestion(
     """The suggested size for the selected documents, with its reason. No model call."""
     stack = get_stack(session, settings.tenant_id, stack_id)
     docs = golden_api.documents(session, stack, documentId or [])
-    return golden_api.suggestion(docs) | {"documents": [{"id": d.id, "filename": d.filename, "private": "*" not in d.acl} for d in docs]}
+    return golden_api.suggestion(docs) | {
+        "documents": [{"id": d.id, "filename": d.filename, "private": "*" not in d.acl} for d in docs],
+        "tools": golden_api.allowed_tools(stack),  # their descriptions are sent with the passages
+    }
 
 
 class GoldenIn(BaseModel):
@@ -153,12 +156,17 @@ async def golden_set(
     if size.answerable + size.access_denied + size.negative == 0:
         raise ProblemError(422, "Nothing to generate", "Ask for at least one case.")
     description = body.description.strip() or str((stack.draft.get("metadata") or {}).get("description") or "")
+    tool_list, tools_source = await golden_api.tools(session, deps, stack)
     what = f"The description and passages of {len(docs)} selected document(s)" if docs else "The description"
+    if tool_list:
+        what += f" and the names and descriptions of {len(tool_list)} tool(s)"
     provider, model, sent = planner_access(body.planner, body.consent, what, settings, registry, session, deps)
     if provider is None or not model:
         raise ProblemError(409, "Planner unavailable", str(sent.get("unavailable") or "choose a planner model"))
     found = golden_api.passages(session, docs, golden_api.per_document(size, len(docs)))
-    out = await golden_api.generate(provider, str(sent["kind"]), model, deps, stack, description, docs, found, size)
+    out = await golden_api.generate(
+        provider, str(sent["kind"]), model, deps, stack, description, docs, found, size, tool_list, tools_source
+    )
     audit(
         session,
         stack.tenant_id,
@@ -169,7 +177,9 @@ async def golden_set(
         {"cases": len(out["cases"]), "documents": len(out["documentsSent"]), "provider": sent["provider"], "egress": sent["egress"]},
     )
     session.commit()
-    return out | {"dataSent": {"to": sent["provider"], "egress": sent["egress"], "documents": out["documentsSent"]}}
+    return out | {
+        "dataSent": {"to": sent["provider"], "egress": sent["egress"], "documents": out["documentsSent"], "tools": out["toolsSent"]}
+    }
 
 
 @router.get("/datasets")

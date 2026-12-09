@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from iakare_api.errors import ProblemError
 from iakare_api.models import ChunkRow, Document, KnowledgeBase, Stack
 from iakare_api.runtime.deps import RuntimeDeps
+from iakare_api.runtime.secret_store import make_lookup
 from iakare_core.evaluation import golden
 from iakare_runtime import planner
 from iakare_runtime.errors import RuntimeFailure
@@ -62,6 +63,40 @@ def has_tools(stack: Stack) -> bool:
     return any(str(n.get("componentRef", "")).startswith("toolkit.") for n in stack.draft.get("nodes", []))
 
 
+def allowed_tools(stack: Stack) -> list[str]:
+    names = [
+        str(t)
+        for n in stack.draft.get("nodes", [])
+        if str(n.get("componentRef", "")).startswith("toolkit.")
+        for t in (n.get("config") or {}).get("allowedTools") or []
+    ]
+    return names[: golden.MAX_TOOLS]
+
+
+async def tools(session: Session, deps: RuntimeDeps, stack: Stack) -> tuple[list[golden.ToolInfo], str]:
+    """The tools the design allows, with the descriptions their servers report (MCP tools/list: nothing is called),
+    so the generator does not ask a "negative" question a tool can answer. A server that does not answer leaves the
+    allowed names only, and the source says so."""
+    out: list[golden.ToolInfo] = []
+    sources: list[str] = []
+    lookup = make_lookup(session, stack.tenant_id, deps.cipher)
+    for node in stack.draft.get("nodes", []):
+        if not str(node.get("componentRef", "")).startswith("toolkit."):
+            continue
+        config = dict(node.get("config") or {})
+        allowed = [str(t) for t in config.get("allowedTools") or []]
+        try:
+            async with deps.toolkit_factory(str(node.get("id")), config, dict(node.get("credentialRefs") or {}), lookup) as tk:
+                found = {t.name: t for t in await tk.discover()}
+            out += [golden.ToolInfo(n, found[n].description if n in found else "") for n in allowed]
+            sources.append("described by the server")
+        except Exception as exc:  # noqa: BLE001 - a server that does not answer must not block generation
+            log.info("golden set stack=%s toolkit=%s: tool discovery failed (%s)", stack.id, node.get("id"), type(exc).__name__)
+            out += [golden.ToolInfo(n, "") for n in allowed]
+            sources.append("names only: the server did not answer")
+    return out[: golden.MAX_TOOLS], "; ".join(sorted(set(sources))) or "none"
+
+
 async def generate(
     provider: Provider,
     kind: str,
@@ -72,6 +107,8 @@ async def generate(
     docs: list[Document],
     found: list[golden.Passage],
     size: golden.Size,
+    tool_list: list[golden.ToolInfo] | None = None,
+    tools_source: str = "none",
 ) -> dict[str, Any]:
     """One planner call, one repair at most. An invalid reply is refused with its errors: nothing is made up instead."""
     gate = deps.planner_gate
@@ -79,7 +116,7 @@ async def generate(
     if refusal:
         raise ProblemError(429, "Planner limit reached", refusal)
     temperature, _ = planner.planner_temperature(kind, model)
-    messages = [ChatMessage("user", golden.user_prompt(description, found, len(found), size.negative))]
+    messages = [ChatMessage("user", golden.user_prompt(description, found, size.answerable, size.negative, tool_list))]
     tokens_in = tokens_out = 0
     started = time.monotonic()
     errors: list[str] = []
@@ -118,6 +155,8 @@ async def generate(
         "generatedBy": generated_by,
         "size": {"answerable": size.answerable, "accessDenied": size.access_denied, "negative": size.negative, "reason": size.reason},
         "passagesSent": len(found),
+        "toolsSent": [t.name for t in tool_list or []],
+        "toolsSource": tools_source,
         "documentsSent": sorted({p.filename for p in found}),
         "repairs": 1 if messages[1:] else 0,
         "usage": {"inputTokens": tokens_in, "outputTokens": tokens_out, "source": "provider-reported"},

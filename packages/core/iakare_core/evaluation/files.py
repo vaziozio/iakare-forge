@@ -144,8 +144,30 @@ def _table_xlsx(data: bytes) -> tuple[list[str], list[list[str]]]:
     return [c.strip() for c in rows[0]], rows[1:]
 
 
+class _CellError(ValueError):
+    """A cell that cannot be read, with its spreadsheet row and column, in words a spreadsheet user follows."""
+
+    def __init__(self, row: int, column: str, message: str) -> None:
+        super().__init__(f"column {column}: {message}")
+        self.row = row
+
+
+def _int_cell(row: int, column: str, value: str) -> int:
+    try:
+        return int(value)
+    except ValueError:
+        raise _CellError(row, column, f"{value[:40]!r} is not a whole number (for example 1)") from None
+
+
+def _json_cell(row: int, column: str, value: str) -> Any:
+    try:
+        return json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise _CellError(row, column, f"not valid JSON ({exc.msg} at character {exc.pos + 1})") from None
+
+
 def _case_from_rows(rows: list[tuple[int, dict[str, str]]]) -> dict[str, Any]:
-    first = rows[0][1]
+    n0, first = rows[0]
     case: dict[str, Any] = {"id": first["id"], "turns": []}
     if first.get("tags"):
         case["tags"] = [t.strip() for t in first["tags"].split(SEP.strip()) if t.strip()]
@@ -153,18 +175,18 @@ def _case_from_rows(rows: list[tuple[int, dict[str, str]]]) -> dict[str, Any]:
         if first.get(key):
             case[key] = first[key]
     if first.get("sessionValues"):
-        case["sessionValues"] = json.loads(first["sessionValues"])
+        case["sessionValues"] = _json_cell(n0, "sessionValues", first["sessionValues"])
     if first.get("reviewed", "").strip().lower() in ("true", "1", "yes"):
         case["reviewed"] = True
-    for _, row in rows:
-        expect: dict[str, Any] = json.loads(row["expectOther"]) if row.get("expectOther") else {}
+    for n, row in rows:
+        expect: dict[str, Any] = _json_cell(n, "expectOther", row["expectOther"]) if row.get("expectOther") else {}
         if not isinstance(expect, dict):
-            raise ValueError("expectOther must be a JSON object")
+            raise _CellError(n, "expectOther", 'must be a JSON object, for example {"documentsNotRetrieved": ["a.pdf"]}')
         for key in ("expectedAnswer", "stopReason", "rubric"):
             if row.get(key):
                 expect[key] = row[key]
         if row.get("minCitations"):
-            expect["minCitations"] = int(row["minCitations"])
+            expect["minCitations"] = _int_cell(n, "minCitations", row["minCitations"])
         for key in _LISTS:
             if row.get(key):
                 expect[key] = [v.strip() for v in row[key].split(SEP.strip()) if v.strip()]
@@ -224,14 +246,27 @@ def parse(data: bytes, fmt: Format) -> tuple[list[Case], list[LineError]]:
     for n, rows in groups:
         try:
             built.append((n, _case_from_rows(rows)))
-        except (ValueError, json.JSONDecodeError) as exc:
-            errors.append(LineError(line=n, message=f"invalid value: {exc}"[:300]))
-    cases, more = _validate(built) if built or not errors else ([], [])  # no extra 'no cases' line
+        except _CellError as exc:
+            errors.append(LineError(line=exc.row, message=str(exc)[:300]))
+    cases, more = _validate(built, by_column=True) if built or not errors else ([], [])  # no extra 'no cases' line
     errors += more
     return (cases if not errors else []), sorted(errors, key=lambda e: e.line)
 
 
-def _validate(items: list[tuple[int, Any]]) -> tuple[list[Case], list[LineError]]:
+def _column_messages(exc: ValidationError) -> str:
+    """Validation errors named by spreadsheet column (and turn, past the first), not by the JSON path."""
+    parts = []
+    for err in exc.errors()[:3]:
+        loc = [str(p) for p in err["loc"]]
+        column = next((p for p in reversed(loc) if p in COLUMNS), None)
+        turn = int(loc[1]) + 1 if len(loc) > 1 and loc[0] == "turns" and loc[1].isdigit() else 1
+        where = f"column {column}" if column else ".".join(loc)
+        where += f" (turn {turn})" if turn > 1 else ""
+        parts.append(f"{where}: {err['msg']}" if where else str(err["msg"]))
+    return "; ".join(parts)[:300]
+
+
+def _validate(items: list[tuple[int, Any]], *, by_column: bool = False) -> tuple[list[Case], list[LineError]]:
     cases: list[Case] = []
     errors: list[LineError] = []
     seen: dict[str, int] = {}
@@ -239,7 +274,7 @@ def _validate(items: list[tuple[int, Any]]) -> tuple[list[Case], list[LineError]
         try:
             case = Case.model_validate(item)
         except ValidationError as exc:
-            errors.append(LineError(line=n, message=_messages(exc)))
+            errors.append(LineError(line=n, message=_column_messages(exc) if by_column else _messages(exc)))
             continue
         if case.id in seen:
             errors.append(LineError(line=n, message=f"duplicate case id '{case.id}' (first at {seen[case.id]})"))

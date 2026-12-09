@@ -209,8 +209,9 @@ export function GoldenSetEditor({ stackId, principal, onSaved, onClose }: Props)
         {external && (
           <label className="small check">
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> Send the description
-            {selected.length ? ` and passages of ${selected.length} selected document(s)` : ""} to {provider}. Private documents are sent
-            only when selected here.
+            {selected.length ? ` and passages of ${selected.length} selected document(s)` : ""}
+            {suggestion?.tools.length ? `, and the descriptions of the design's ${suggestion.tools.length} allowed tool(s)` : ""} to{" "}
+            {provider}. Private documents are sent only when selected here.
           </label>
         )}
         <button disabled={busy || (external && !consent)} onClick={() => void generate()}>
@@ -222,7 +223,11 @@ export function GoldenSetEditor({ stackId, principal, onSaved, onClose }: Props)
         <p className="muted small">
           {generated.cases.length} cases from {generated.passagesSent} passages of {generated.documentsSent.join(", ") || "no document"},
           sent to {generated.dataSent.to ?? "nobody"} ({generated.usage.inputTokens + generated.usage.outputTokens} tokens
-          {generated.repairs ? ", 1 repair" : ""}). {generated.note}.
+          {generated.repairs ? ", 1 repair" : ""}).
+          {generated.toolsSent.length
+            ? ` Negative questions avoid what ${generated.toolsSent.length} tool(s) can answer (${generated.toolsSource}).`
+            : ""}{" "}
+          {generated.note}.
         </p>
       )}
       <div className="golden-actions">
