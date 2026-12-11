@@ -206,7 +206,9 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ### Fixed
 - The home page listed only the first project's architectures, so a stack of another project opened only through
   its `#stack=` link. It now lists every project's architectures under the project name, and opening one switches to
-  its project.
+  its project. The most recently updated come first, projects ordered by their newest architecture.
+- The home page scrolled inside its centred column, so the scrollbar sat beside the content instead of at the
+  window's edge. The page scrolls now, with a thin scrollbar in the theme's colours.
 - An index version's chunk count only grew. Ingestion added to it and deleting a document subtracted nothing, so
   the IMDb index showed 458 chunks after two delete-and-upload rounds when it held 146. Deletes now subtract, and a
   re-ingested document replaces its own count.

@@ -24,6 +24,8 @@
 }
 * {
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
 }
 body {
   margin: 0;
@@ -687,11 +689,17 @@ ul.plain {
 }
 
 /* Home */
+/* The page scrolls, not the centred column: the scrollbar sits at the window's edge. */
+.home-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
 .home {
   max-width: 1040px;
   margin: 0 auto;
   padding: 56px 24px;
-  overflow: auto;
   width: 100%;
 }
 .hero h1 {
