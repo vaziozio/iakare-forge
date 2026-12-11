@@ -51,8 +51,9 @@ def test_plan_approve_apply_and_the_release_serves_requests(online):  # noqa: F8
     assert client.post(f"{url}/apply").status_code == 409  # not approved
     wrong = client.post(f"{url}/approve", json={"hash": "sha256:" + "0" * 64})
     assert wrong.status_code == 409 and wrong.json()["title"] == "Hash mismatch"
+    # The approver is the signed-in user (ADR-0032); a header naming someone else is not who approved.
     ok = client.post(f"{url}/approve", json={"hash": p["hash"]}, headers={"X-Iakare-Principal": "ops-lead"})
-    assert ok.status_code == 200 and ok.json()["status"] == "approved" and ok.json()["approvedBy"] == "ops-lead"
+    assert ok.status_code == 200 and ok.json()["status"] == "approved" and ok.json()["approvedBy"] == "local-user"
 
     op = client.post(f"{url}/apply").json()
     assert op["status"] == "applied", op

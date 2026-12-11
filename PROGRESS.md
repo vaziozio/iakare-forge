@@ -1,5 +1,23 @@
 # Progress
 
+## 2026-12-11 — Authentication and roles (ADR-0032, phase A2)
+
+| Check | Evidence |
+|---|---|
+| Every route has a permission | A test lists all 64 routes with one of eight permissions and compares the app's route table to the list. Health is the only open route. |
+| Roles | Unit matrix: what each of the 4 roles grants, tenant-wide and per project; operator does not edit, editor does not deploy.<br>On PostgreSQL, in OIDC mode, sweeps of every route on another project's resources:<br>- a user with no role there gets 404 on all of them;<br>- viewer, editor and operator get 403 on every route their role does not grant, and reach the others. |
+| Tokens | Refused: none, a bad signature, `alg: none`, HS256 signed with the issuer's public key (forged by hand), ES256 when the issuer offers RS256 only, wrong issuer, wrong audience, expired, unknown `kid` (the key set is fetched at most once), each missing required claim.<br>An unreachable key set answers 503, not 401. Discovery refuses http, another issuer, an http `jwks_uri` and an issuer offering only HMAC. |
+| Through the API | - No token: 401 with `WWW-Authenticate`.<br>- A user with no role: 403.<br>- Revoking a membership ends access at the next request.<br>- *Ask as* from a viewer: 403.<br>- A user with roles in two tenants must name one.<br>- Audit events carry the user's id and `via=token`.<br>- The approver of a plan is the user, not the header. |
+| Row-level security | As the non-owner application role: sign-in reads memberships in the `auth` scope, and that scope cannot insert one. With a tenant set, memberships of the other tenant are invisible. |
+| Local mode | `testclient` and 10.1.2.3 refused with 403; loopback and the trusted Compose range accepted.<br>Compose smoke, isolated project on other ports: API 200 directly through Docker's gateway and through the web proxy, `dbadmin doctor` ok. |
+| Dev environment | Dev SQLite backed up (`.data/iakare.db.before-0011`) and migrated to 0011. The API was restarted; the studio lists the projects with no console errors. |
+| Gates | ruff and format clean, mypy clean (110 files). pytest on SQLite: 650 tests, 0 failures, 15 skipped (OIDC mode needs PostgreSQL). PostgreSQL 17 integration: 147 tests, 0 failures, 3 skipped. Schema export unchanged; `iakare validate` passes on both examples; gitleaks on the changed files: no leaks. |
+
+Not done:
+- a run against a real identity provider (A5);
+- browser login and a members screen (A4);
+- application keys and recording *Ask as* (A3).
+
 ## 2026-12-11 — Re-chunk on reindex (M2-F2), HITL actions (ADR-0034)
 
 | Check | Evidence |

@@ -23,6 +23,7 @@ from iakare_runtime.ingest.parse import Page, normalize
 from iakare_runtime.ingest.remote import HttpParser, parser_settings
 from iakare_runtime.vector import QdrantIndex
 from tests.examples.test_imdb_parser import FILMS, _csv
+from tests.integration.loopback import LOOPBACK
 from tests.runtime.fakes import FakeProvider, runnable_stack
 from tests.runtime.pdfgen import make_pdf
 
@@ -62,7 +63,7 @@ def rt(db_url):
         )
 
     app.state.runtime.parser_factory = parsers
-    client = TestClient(app)
+    client = TestClient(app, client=LOOPBACK)
     worker = Worker(app.state.db, app.state.runtime, app.state.registry)
     client.put("/api/v1/secrets", json={"ref": KEY_REF, "value": "gm-test-value"})
     yield client, provider, calls, lambda: asyncio.run(worker.run_until_idle())

@@ -6,7 +6,9 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
+from iakare_api.auth import TenantDesign
 from iakare_api.config import Settings
+from iakare_api.db import TENANT_KEY
 from iakare_api.deps import get_registry, get_session, get_settings_dep
 from iakare_api.errors import ProblemError
 from iakare_api.runtime.deps import RuntimeDeps, get_runtime
@@ -63,7 +65,7 @@ class RecommendIn(WizardInput):
 
 
 @router.post("/recommendations")
-def recommendations(body: RecommendIn, registry: RegistryDep, settings: SettingsDep) -> Recommendation:
+def recommendations(auth: TenantDesign, body: RecommendIn, registry: RegistryDep, settings: SettingsDep) -> Recommendation:
     """Return validated candidate architectures for the answers. Composed by deterministic rules; planner adjustments,
     when given, are applied only where allowed and reported per candidate. Nothing is persisted."""
     local = (
@@ -94,7 +96,7 @@ PDF_MAX_PAGES = 500  # parser.pdf-text's default
 
 
 @router.post("/files")
-async def profile(request: Request, filename: Annotated[str, Query(min_length=1, max_length=200)]) -> FileProfile:
+async def profile(auth: TenantDesign, request: Request, filename: Annotated[str, Query(min_length=1, max_length=200)]) -> FileProfile:
     """Profile one file locally: metadata, unit lengths, structure, language guess, PII counts and the text extract
     (for the browser that sent it). Nothing is stored, logged or sent to any model."""
     chunks: list[bytes] = []
@@ -118,7 +120,7 @@ class ChunkingIn(BaseModel):
 
 
 @router.post("/chunking")
-def chunking(body: ChunkingIn, settings: SettingsDep) -> ChunkingSuggestion:
+def chunking(auth: TenantDesign, body: ChunkingIn, settings: SettingsDep) -> ChunkingSuggestion:
     """chunkSize and overlap from the files' unit lengths, by fixed rules (chunking-rules@1). Not measured: the studio
     applies it as a checked template adjustment, and a labelled dataset compares chunkings (ADR-0029)."""
     local = body.modelProvider == "self_hosted" and bool(settings.local_model_url)
@@ -191,7 +193,7 @@ def planner_access(
                 f"{what} would be sent to {kind}. Confirm that this is allowed (consent: true) or use the local model.",
             )
     try:
-        provider = deps.provider_factory(kind, config, refs, make_lookup(session, settings.tenant_id, deps.cipher))
+        provider = deps.provider_factory(kind, config, refs, make_lookup(session, session.info[TENANT_KEY], deps.cipher))
     except RuntimeFailure as exc:
         # A missing key or a blocked endpoint is reported, and the rules still interpret the description.
         return None, model, {"provider": p.provider, "egress": "none", "kind": kind, "unavailable": f"{exc.code.value}: {exc.message}"}
@@ -200,7 +202,7 @@ def planner_access(
 
 @router.post("/interpret")
 async def interpret(
-    body: InterpretIn, registry: RegistryDep, settings: SettingsDep, session: SessionDep, deps: RuntimeDep
+    auth: TenantDesign, body: InterpretIn, registry: RegistryDep, settings: SettingsDep, session: SessionDep, deps: RuntimeDep
 ) -> dict[str, Any]:
     """Interpret a free-text description into wizard answers. The planner model only returns validated JSON (one
     repair at most); keyword rules take over when it is unavailable or invalid. Nothing is stored; candidates are

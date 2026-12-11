@@ -5,18 +5,18 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import re
 import uuid
 from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from iakare_api.auth import EndUser, SecretsManage, StackEdit, StackRead, StackRun, TenantDesign, TenantRead
 from iakare_api.config import Settings
 from iakare_api.deps import get_registry, get_session, get_settings_dep
 from iakare_api.errors import ProblemError
@@ -40,18 +40,8 @@ RegistryDep = Annotated[Registry, Depends(get_registry)]
 RuntimeDep = Annotated[RuntimeDeps, Depends(get_runtime)]
 
 log = logging.getLogger("iakare.runtime")
-_PRINCIPAL = re.compile(r"^[A-Za-z0-9._@-]{1,120}$")
-
-
-def principal_dep(x_iakare_principal: Annotated[str | None, Header()] = None) -> str:
-    """Who is asking, for ACL filtering. NOT authentication: local mode trusts this header (KNOWN_ISSUES)."""
-    value = (x_iakare_principal or "local-user").strip()
-    if not _PRINCIPAL.match(value):
-        raise ProblemError(422, "Invalid principal", "X-Iakare-Principal must be 1-120 characters of [A-Za-z0-9._@-].")
-    return value
-
-
-PrincipalDep = Annotated[str, Depends(principal_dep)]
+# Who is asking, for document ACLs (spec 11): see auth.end_user.
+PrincipalDep = EndUser
 
 api = APIRouter(prefix="/api/v1", tags=["runtime"])
 runtime = APIRouter(prefix="/runtime/v1", tags=["runtime"])
@@ -75,8 +65,8 @@ def _cipher(deps: RuntimeDeps) -> Any:
 
 
 @api.get("/secrets")
-def secrets_list(session: SessionDep, settings: SettingsDep, deps: RuntimeDep) -> dict[str, Any]:
-    rows = list_refs(session, settings.tenant_id)
+def secrets_list(auth: TenantDesign, session: SessionDep, deps: RuntimeDep) -> dict[str, Any]:
+    rows = list_refs(session, auth.tenant)
     return {
         "configured": deps.cipher is not None,
         "items": [{"ref": r.ref, "updatedAt": r.updated_at.isoformat()} for r in rows],  # values are never returned
@@ -84,26 +74,26 @@ def secrets_list(session: SessionDep, settings: SettingsDep, deps: RuntimeDep) -
 
 
 @api.put("/secrets", status_code=status.HTTP_204_NO_CONTENT)
-def secrets_put(body: SecretIn, session: SessionDep, settings: SettingsDep, deps: RuntimeDep) -> Response:
+def secrets_put(auth: SecretsManage, body: SecretIn, session: SessionDep, deps: RuntimeDep) -> Response:
     try:
         validate_ref(body.ref)
     except ValueError as exc:
         raise ProblemError(422, "Invalid secret reference", str(exc)) from exc
     try:
-        row, created = put_secret(session, settings.tenant_id, _cipher(deps), body.ref, body.value)
+        row, created = put_secret(session, auth.tenant, _cipher(deps), body.ref, body.value)
     except ValueError as exc:
         raise ProblemError(422, "Invalid secret value", "The value must be 1-8192 bytes.") from exc
-    audit(session, settings.tenant_id, None, "secret.create" if created else "secret.replace", "secret", row.id, {"ref": body.ref})
+    audit(session, auth.tenant, None, "secret.create" if created else "secret.replace", "secret", row.id, {"ref": body.ref})
     session.commit()
     return Response(status_code=204)
 
 
 @api.delete("/secrets", status_code=status.HTTP_204_NO_CONTENT)
-def secrets_delete(ref: Annotated[str, Query(max_length=220)], session: SessionDep, settings: SettingsDep) -> Response:
-    row_id = delete_secret(session, settings.tenant_id, ref)
+def secrets_delete(auth: SecretsManage, ref: Annotated[str, Query(max_length=220)], session: SessionDep) -> Response:
+    row_id = delete_secret(session, auth.tenant, ref)
     if row_id is None:
         raise ProblemError(404, "Secret not found")
-    audit(session, settings.tenant_id, None, "secret.delete", "secret", row_id, {"ref": ref})
+    audit(session, auth.tenant, None, "secret.delete", "secret", row_id, {"ref": ref})
     session.commit()
     return Response(status_code=204)
 
@@ -120,12 +110,12 @@ class DiscoverIn(BaseModel):
 
 
 @api.post("/connections/models")
-async def discover_models(body: DiscoverIn, session: SessionDep, settings: SettingsDep, deps: RuntimeDep) -> dict[str, Any]:
+async def discover_models(auth: TenantDesign, body: DiscoverIn, session: SessionDep, deps: RuntimeDep) -> dict[str, Any]:
     """List models the provider reports for this credential (probe, not catalog). Nothing is invented."""
     refs = {"api": body.credentialRef} if body.credentialRef else {}
     config = {"baseUrl": body.baseUrl} if body.baseUrl else {}
     try:
-        provider = deps.provider_factory(body.provider, config, refs, make_lookup(session, settings.tenant_id, deps.cipher))
+        provider = deps.provider_factory(body.provider, config, refs, make_lookup(session, auth.tenant, deps.cipher))
         models = await provider.list_models(timeout_s=15)
     except RuntimeFailure as exc:
         raise serving.failure_problem(exc) from exc
@@ -145,13 +135,13 @@ class ToolDiscoverIn(BaseModel):
 
 
 @api.post("/connections/tools")
-async def discover_tools(body: ToolDiscoverIn, session: SessionDep, settings: SettingsDep, deps: RuntimeDep) -> dict[str, Any]:
+async def discover_tools(auth: TenantDesign, body: ToolDiscoverIn, session: SessionDep, deps: RuntimeDep) -> dict[str, Any]:
     """List the tools an MCP server reports (tools/list), with the effect the platform derives and a schema hash to pin.
     Discovery only: nothing is called. Resources and prompts are not used by this version."""
     refs = {"api": body.credentialRef} if body.credentialRef else {}
     config: dict[str, Any] = {"baseUrl": body.baseUrl, "timeoutMs": body.timeoutMs}
     try:
-        toolkit = deps.toolkit_factory("discovery", config, refs, make_lookup(session, settings.tenant_id, deps.cipher))
+        toolkit = deps.toolkit_factory("discovery", config, refs, make_lookup(session, auth.tenant, deps.cipher))
         async with toolkit:
             tools = await toolkit.discover()
     except RuntimeFailure as exc:
@@ -181,7 +171,7 @@ async def discover_tools(body: ToolDiscoverIn, session: SessionDep, settings: Se
 
 
 @api.get("/local-models")
-async def local_models(settings: SettingsDep, deps: RuntimeDep) -> dict[str, Any]:
+async def local_models(auth: TenantRead, settings: SettingsDep, deps: RuntimeDep) -> dict[str, Any]:
     """Whether a local model server is configured and reachable (probe), and which configured models are missing."""
     return await local_info(settings, deps)
 
@@ -190,10 +180,8 @@ async def local_models(settings: SettingsDep, deps: RuntimeDep) -> dict[str, Any
 
 
 @api.get("/stacks/{stack_id}/runtime/status")
-async def runtime_status(
-    stack_id: str, session: SessionDep, settings: SettingsDep, registry: RegistryDep, deps: RuntimeDep
-) -> dict[str, Any]:
-    stack = get_stack(session, settings.tenant_id, stack_id)
+async def runtime_status(auth: StackRead, stack_id: str, session: SessionDep, registry: RegistryDep, deps: RuntimeDep) -> dict[str, Any]:
+    stack = get_stack(session, auth.tenant, stack_id)
     out = serving.status(session, stack, registry, deps)
     if out["ingestion"]["present"] or out["serving"].get("retrieval"):
         out["vectorStore"] = {"reachable": await deps.index.healthy()}  # real probe, not assumed
@@ -220,10 +208,8 @@ def _doc_out(d: Document) -> dict[str, Any]:
 
 
 @api.get("/stacks/{stack_id}/knowledge")
-def knowledge_list(
-    stack_id: str, session: SessionDep, settings: SettingsDep, registry: RegistryDep, principal: PrincipalDep
-) -> dict[str, Any]:
-    stack = get_stack(session, settings.tenant_id, stack_id)
+def knowledge_list(auth: StackRead, stack_id: str, session: SessionDep, registry: RegistryDep, principal: PrincipalDep) -> dict[str, Any]:
+    stack = get_stack(session, auth.tenant, stack_id)
     _, plan = knowledge.ingestion_plan(session, stack, registry)
     kb = knowledge.get_kb(session, stack, plan.vector.qid, create=False)
     docs = knowledge.list_documents(session, kb) if kb else []
@@ -244,6 +230,7 @@ async def _read_body(request: Request, limit: int) -> bytes:
 
 @api.post("/stacks/{stack_id}/knowledge/documents", status_code=status.HTTP_201_CREATED)
 async def knowledge_upload(
+    auth: StackEdit,
     stack_id: str,
     request: Request,
     response: Response,
@@ -255,7 +242,7 @@ async def knowledge_upload(
     visibility: Annotated[str, Query()] = "everyone",
 ) -> dict[str, Any]:
     """Raw file body (any Content-Type); the type is detected from content, never trusted from the client."""
-    stack = get_stack(session, settings.tenant_id, stack_id)
+    stack = get_stack(session, auth.tenant, stack_id)
     _, plan = knowledge.ingestion_plan(session, stack, registry)
     knowledge.ensure_not_reindexing(session, knowledge.get_kb(session, stack, plan.vector.qid, create=False))
     limit = min(settings.max_upload_bytes, int(plan.upload.config.get("maxFileBytes") or settings.max_upload_bytes))
@@ -284,15 +271,15 @@ class DocumentPatch(BaseModel):
 
 @api.patch("/stacks/{stack_id}/knowledge/documents/{document_id}")
 async def knowledge_patch(
+    auth: StackEdit,
     stack_id: str,
     document_id: str,
     body: DocumentPatch,
     session: SessionDep,
-    settings: SettingsDep,
     deps: RuntimeDep,
     principal: PrincipalDep,
 ) -> dict[str, Any]:
-    stack = get_stack(session, settings.tenant_id, stack_id)
+    stack = get_stack(session, auth.tenant, stack_id)
     doc, kb = knowledge.get_document(session, stack, document_id)
     if principal != doc.created_by:
         raise ProblemError(403, "Only the uploader can change visibility")
@@ -308,9 +295,9 @@ async def knowledge_patch(
 
 @api.delete("/stacks/{stack_id}/knowledge/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def knowledge_delete(
-    stack_id: str, document_id: str, session: SessionDep, settings: SettingsDep, deps: RuntimeDep, principal: PrincipalDep
+    auth: StackEdit, stack_id: str, document_id: str, session: SessionDep, deps: RuntimeDep, principal: PrincipalDep
 ) -> Response:
-    stack = get_stack(session, settings.tenant_id, stack_id)
+    stack = get_stack(session, auth.tenant, stack_id)
     doc, kb = knowledge.get_document(session, stack, document_id)
     if principal != doc.created_by and "*" not in doc.acl:
         raise ProblemError(404, "Document not found")  # private documents of others are not disclosed
@@ -325,8 +312,8 @@ async def knowledge_delete(
 
 
 @api.post("/stacks/{stack_id}/knowledge/documents/{document_id}/retry", status_code=status.HTTP_202_ACCEPTED)
-def knowledge_retry(stack_id: str, document_id: str, session: SessionDep, settings: SettingsDep, principal: PrincipalDep) -> dict[str, Any]:
-    stack = get_stack(session, settings.tenant_id, stack_id)
+def knowledge_retry(auth: StackEdit, stack_id: str, document_id: str, session: SessionDep, principal: PrincipalDep) -> dict[str, Any]:
+    stack = get_stack(session, auth.tenant, stack_id)
     doc, kb = knowledge.get_document(session, stack, document_id)
     if principal != doc.created_by and "*" not in doc.acl:
         raise ProblemError(404, "Document not found")
@@ -340,8 +327,8 @@ def knowledge_retry(stack_id: str, document_id: str, session: SessionDep, settin
 
 
 @api.post("/stacks/{stack_id}/knowledge/reindex", status_code=status.HTTP_202_ACCEPTED)
-def knowledge_reindex(stack_id: str, session: SessionDep, settings: SettingsDep, registry: RegistryDep) -> dict[str, Any]:
-    stack = get_stack(session, settings.tenant_id, stack_id)
+def knowledge_reindex(auth: StackEdit, stack_id: str, session: SessionDep, registry: RegistryDep) -> dict[str, Any]:
+    stack = get_stack(session, auth.tenant, stack_id)
     row, plan = knowledge.ingestion_plan(session, stack, registry)
     kb = knowledge.get_kb(session, stack, plan.vector.qid, create=True)
     assert kb is not None
@@ -419,15 +406,15 @@ def _invoke_body(run_row: Run, result: InvokeResult, principal: str) -> dict[str
 
 @runtime.post("/apps/{stack_id}/invoke")
 async def invoke_app(
+    auth: StackRun,
     stack_id: str,
     body: InvokeIn,
     session: SessionDep,
-    settings: SettingsDep,
     registry: RegistryDep,
     deps: RuntimeDep,
     principal: PrincipalDep,
 ) -> dict[str, Any]:
-    stack = get_stack(session, settings.tenant_id, stack_id)
+    stack = get_stack(session, auth.tenant, stack_id)
     session_id = body.session()
     run_row, result = await serving.run(
         session,
@@ -445,9 +432,9 @@ async def invoke_app(
 
 
 @runtime.delete("/apps/{stack_id}/sessions/{session_id}")
-def delete_app_session(stack_id: str, session_id: str, session: SessionDep, settings: SettingsDep) -> dict[str, Any]:
+def delete_app_session(auth: StackRun, stack_id: str, session_id: str, session: SessionDep) -> dict[str, Any]:
     """Delete a conversation: its memory, session values and actions (pending or decided)."""
-    stack = get_stack(session, settings.tenant_id, stack_id)
+    stack = get_stack(session, auth.tenant, stack_id)
     return {"sessionId": session_id, "deleted": sessions.delete_session(session, stack, session_id)}
 
 
@@ -461,18 +448,18 @@ def _sse(event: str, data: dict[str, Any]) -> str:
 
 @runtime.post("/apps/{stack_id}/invoke/stream")
 async def invoke_app_stream(
+    auth: StackRun,
     stack_id: str,
     body: InvokeIn,
     request: Request,
     session: SessionDep,
-    settings: SettingsDep,
     registry: RegistryDep,
     deps: RuntimeDep,
     principal: PrincipalDep,
 ) -> StreamingResponse:
     """Same as invoke, as server-sent events: `tool` {step, tool, status, ...}* and `delta` {text}*, then `done` (the
     invoke body) or `error` (a problem)."""
-    stack = get_stack(session, settings.tenant_id, stack_id)
+    stack = get_stack(session, auth.tenant, stack_id)
     serving.preflight(session, stack, registry, body.revision)  # 404/409 as plain problems, before the stream opens
     stack_pk = stack.id
     session_id = body.session()
@@ -482,8 +469,8 @@ async def invoke_app_stream(
     async def produce() -> None:
         try:
             # The request-scoped session is closed once the response starts: the stream uses its own.
-            with db.tenant(settings.tenant_id) as s:
-                current = get_stack(s, settings.tenant_id, stack_pk)
+            with db.tenant(auth.tenant, auth.user_id, auth.via) as s:
+                current = get_stack(s, auth.tenant, stack_pk)
 
                 async def on_delta(text: str) -> None:
                     await queue.put(("delta", {"text": text}))
@@ -537,10 +524,10 @@ async def invoke_app_stream(
 
 
 @api.get("/stacks/{stack_id}/runs/{run_id}")
-def run_detail(stack_id: str, run_id: str, session: SessionDep, settings: SettingsDep) -> dict[str, Any]:
+def run_detail(auth: StackRead, stack_id: str, run_id: str, session: SessionDep) -> dict[str, Any]:
     """One run with its steps (spans): names, status, timings, counts and sanitized provider error details. Runs store
     no question, answer, prompt, tool argument or tool result."""
-    stack = get_stack(session, settings.tenant_id, stack_id)
+    stack = get_stack(session, auth.tenant, stack_id)
     row = session.scalars(select(Run).where(Run.stack_id == stack.id, Run.id == run_id)).first()
     if row is None:
         raise ProblemError(404, "Run not found")
@@ -562,6 +549,7 @@ def run_detail(stack_id: str, run_id: str, session: SessionDep, settings: Settin
 
 @api.get("/stacks/{stack_id}/dashboard")
 def runs_dashboard(
+    auth: StackRead,
     stack_id: str,
     session: SessionDep,
     settings: SettingsDep,
@@ -569,12 +557,13 @@ def runs_dashboard(
     source: Literal["request", "eval"] = "request",
 ) -> dict[str, Any]:
     """Runs view aggregates (ADR-0027): per UTC day and per version and model; stored numbers only, no content."""
-    stack = get_stack(session, settings.tenant_id, stack_id)
+    stack = get_stack(session, auth.tenant, stack_id)
     return dashboard.build(session, stack, days, source) | {"traceUiUrl": settings.trace_ui_url}
 
 
 @api.get("/stacks/{stack_id}/runs")
 def runs_list(
+    auth: StackRead,
     stack_id: str,
     session: SessionDep,
     settings: SettingsDep,
@@ -586,7 +575,7 @@ def runs_list(
     before: datetime | None = None,
 ) -> dict[str, Any]:
     """Newest first; filters and a `before` cursor (the createdAt of the last row) for paging (ADR-0027)."""
-    stack = get_stack(session, settings.tenant_id, stack_id)
+    stack = get_stack(session, auth.tenant, stack_id)
     q = select(Run).where(Run.stack_id == stack.id)
     if source is not None:
         q = q.where(Run.source == source)

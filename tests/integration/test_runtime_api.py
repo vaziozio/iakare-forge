@@ -19,6 +19,7 @@ from iakare_api.config import Settings
 from iakare_api.main import create_app
 from iakare_api.runtime.worker import Worker
 from iakare_runtime.vector import QdrantIndex
+from tests.integration.loopback import LOOPBACK
 from tests.runtime.fakes import FakeProvider, StreamingFake, stack_document
 from tests.runtime.pdfgen import make_pdf
 
@@ -38,7 +39,7 @@ def rt(db_url):
 
     app.state.runtime.provider_factory = factory
     app.state.runtime.index_factory = lambda: QdrantIndex("", client=AsyncQdrantClient(location=":memory:"))
-    client = TestClient(app)
+    client = TestClient(app, client=LOOPBACK)
     worker = Worker(app.state.db, app.state.runtime, app.state.registry)
     yield client, provider, seen_keys, lambda: asyncio.run(worker.run_until_idle())
     app.state.db.engine.dispose()
@@ -78,7 +79,7 @@ def test_secrets_are_write_only(rt):
 
 
 def test_secret_backend_missing_is_explicit(db_url):
-    client = TestClient(create_app(Settings(database_url=db_url, worker_enabled=False)))
+    client = TestClient(create_app(Settings(database_url=db_url, worker_enabled=False)), client=LOOPBACK)
     r = client.put("/api/v1/secrets", json={"ref": KEY_REF, "value": "v"})
     assert r.status_code == 503 and "IAKARE_SECRETS_MASTER_KEY" in r.json()["detail"]
 

@@ -226,3 +226,53 @@ Each phase is its own PR with its migration (reversible), tests and docs:
 - An end-user token from the application's own IdP for the data plane.
 - Per-document ACL editing by role. Documents keep their own ACL (spec 11).
 - Secrets per project. They stay per tenant, admin only.
+
+## Update 2026-12-11: phase A2 implemented
+What was built, and where the implementation settled a point the decision above left open.
+
+- **Permissions.** Eight, in `iakare_api/auth.py`. A test lists every route with its permission and fails on a route
+  without one, or with another.
+
+  | Permission | Granted by | Routes |
+  |---|---|---|
+  | `tenant:read` | any role, in any project | registry, local models, project list (only projects with a role), validation results, HITL queue (only projects the caller edits) |
+  | `tenant:design` | editor or admin, in any project | wizard, validation, connection checks, secret names, new and imported designs (plus editor in the target project) |
+  | `project:create` | editor or admin of every project | new project |
+  | `secrets:manage` | admin of every project | store and delete secrets |
+  | `stack:read` | any role in the project | designs, versions, export, documents list, runs, dashboard, datasets, evaluations, release, plans |
+  | `stack:edit` | editor or admin in the project | draft and versions, documents, datasets, golden set, evaluation runs, source check |
+  | `stack:run` | editor or admin in the project | `/runtime/v1` (until A3's application keys) |
+  | `deploy` | operator or admin in the project | create, approve and apply plans, verify |
+- **The grant command** is `python -m iakare_api.dbadmin grant --issuer … --sub … --role … [--project …]`, with
+  `revoke` and `members`, not `iakare admin grant`. The `iakare` CLI has no database access; this is the same reason
+  `doctor` lives there. Grants are audited with the actor `dbadmin`.
+- **Tenant of a request.** A user with roles in one tenant works there. With roles in several tenants, the request
+  names one in `X-Iakare-Tenant`; without it the API answers 400. With no role anywhere, it answers 403. The user row
+  is created on the first valid token and carries no role.
+- **`via`.** `local`, `token`, `cli` (the grant command) and `system` (worker, scorer).
+  - A bearer token does not tell the studio from the CLI. A client could declare which one it is, but nothing could
+    check that claim, so it is not recorded.
+  - `app-key:` and `impersonating:` come with A3.
+- **The end user (`X-Iakare-Principal`).**
+  - Local mode is unchanged.
+  - In OIDC mode the default is the signed-in user's id. Another value is *Ask as*: it is accepted only from an editor
+    of the project, and is not yet recorded as impersonation (A3).
+- **Deployment actors.** Who created, approved or applied a plan is now the authenticated user. Before A2 it was the
+  `X-Iakare-Principal` header, in local mode too, so any caller could name the approver. `IAKARE_REQUIRE_SECOND_APPROVER`
+  is implemented.
+- **Database.**
+  - `users` has no tenant and no row-level security, since one person can belong to several tenants.
+  - `memberships` has the tenant policy, plus a read-only policy for a new `auth` scope. A request reads its user's
+    memberships in that scope before it knows its tenant. A test runs this as the application role and checks that
+    the scope cannot insert a membership.
+- **Issuer outages.**
+  - Discovery runs at startup; if it fails, the API does not start.
+  - A JWKS fetch that fails later answers 503, not 401, so a client keeps a good token.
+  - Every refused token is logged with its reason, never with the token itself.
+- **Compose.** The default network has a fixed range (`IAKARE_COMPOSE_SUBNET`, default `172.31.250.0/24`), which the
+  API trusts in local mode. The web container's proxy and Docker's gateway for the published port are in that range.
+  - Every container on that network can reach the API.
+  - Nothing outside it can.
+- **The CLI.** `iakare eval` and `iakare gate` send `IAKARE_API_TOKEN` as a bearer token, over https or to this
+  machine only, and `IAKARE_API_TENANT` as the tenant.
+- **Left for A4.** An HTTP API and screen for members. Until then, the studio works in local mode only.

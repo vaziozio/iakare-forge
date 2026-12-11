@@ -102,14 +102,23 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
   ships the same names, marked deprecated there.
 
 ## Security
-- **No authentication in local mode.** Single tenant `local`. Compose binds ports to `127.0.0.1` only. Do not expose the
-  API on a network until OIDC/RBAC (ADR-0032 A2). Tenant scoping exists in every query and, on PostgreSQL, also as
-  row-level security for a non-owner role (A1). On SQLite the application filter is the only barrier. The tenant
-  still comes from `IAKARE_TENANT_ID`, not from a user.
+- **Two authentication modes (ADR-0032).**
+  - **Local mode** (the default) has no login: one user, admin of the tenant `IAKARE_TENANT_ID`. The API refuses every
+    client except loopback and the Compose network.
+  - **OIDC mode** (`IAKARE_AUTH_MODE=oidc`, PostgreSQL only) checks bearer tokens and takes roles from memberships.
+    Grant them with `python -m iakare_api.dbadmin grant`. Membership has no HTTP API or screen until A4.
+  - The studio has no browser login yet (A4), so in OIDC mode only the CLI and API clients with a token work.
+  - Neither mode has been run against a real identity provider yet (A5). The tests use a local key pair.
+  - Tenant scoping exists in every query and, on PostgreSQL, also as row-level security for a non-owner role. On
+    SQLite the application filter is the only barrier.
 - Secret detection (inline secrets) is heuristic (key names + common token formats); it is a guard, not a guarantee.
-- **The principal is not authenticated.** `X-Iakare-Principal` (default `local-user`) selects which documents a request
-  may retrieve; local mode trusts it. ACL filtering is real (Qdrant payload filter + database re-check) but anyone who can
-  reach the API can claim any principal. Do not expose the API before M5 (BACKLOG M2-F1).
+- **The end user for document ACLs.** `X-Iakare-Principal` selects which documents a request may retrieve.
+  - Local mode trusts it (default `local-user`).
+  - In OIDC mode the default is the signed-in user. Another value is accepted from an editor of the project only, and
+    is not yet recorded as impersonation.
+  - `/runtime/v1` takes an editor's bearer token until application keys exist (A3). Do not open it to end users
+    before then.
+  - ACL filtering itself is real: a Qdrant payload filter, then a database re-check.
 - Secret store: Fernet envelope encryption with the master key in `IAKARE_SECRETS_MASTER_KEY` (outside the database).
   Without it, credentials cannot be stored (explicit 503). Losing the key makes stored credentials unreadable; rotation by
   listing several keys (ADR-0010). No external KMS yet.
@@ -127,8 +136,8 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
   that are not Markdown (`#`), such as those of a PDF text layer, are not recognised. Splitting at headings is the
   planned structure-aware chunker (BACKLOG M3-21). After changing the version, save the design and reindex: the
   stored originals are chunked again, no upload needed.
-- **HITL actions (ADR-0034).** *Reviewed* means someone with access to this studio approved the case. There is no
-  login yet (M5-A2), and the case does not record who approved it. The source check finds the expected text as
+- **HITL actions (ADR-0034).** *Reviewed* means an editor of the project approved the case. The case does not record
+  who; that is BACKLOG M4-17. The source check finds the expected text as
   whole words: a right label worded differently from every passage is flagged, and the reviewer decides. Deployment
   approvals and tool confirmations are not in the queue yet (BACKLOG M4-17).
 - **Retrieval labels are per document.** `recallAtK`, MRR and nDCG compare document names, so they read 1.0 when

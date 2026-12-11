@@ -17,6 +17,7 @@ from iakare_mcp_demo.server import build_server
 from iakare_runtime.providers.base import Completion, ToolCall
 from iakare_runtime.tools.mcp_toolkit import McpToolkit
 from iakare_runtime.vector import QdrantIndex
+from tests.integration.loopback import LOOPBACK
 from tests.integration.test_runtime_api import KEY_REF, SECRET_VALUE, _events
 from tests.runtime.fakes import ScriptedProvider, support_stack
 
@@ -43,7 +44,7 @@ def tools_rt(db_url):
     app.state.runtime.provider_factory = lambda kind, config, refs, secrets: state["provider"]
     app.state.runtime.index_factory = lambda: QdrantIndex("", client=AsyncQdrantClient(location=":memory:"))
     app.state.runtime.toolkit_factory = toolkits
-    client = TestClient(app)
+    client = TestClient(app, client=LOOPBACK)
     yield client, state, seen
     app.state.db.engine.dispose()
 
@@ -70,7 +71,7 @@ def test_discovery_lists_tools_with_effect_and_hash(tools_rt):
 
 def test_discovery_checks_the_endpoint_with_the_real_factory(db_url):
     app = create_app(Settings(database_url=db_url, allow_private_endpoints=False))
-    client = TestClient(app)
+    client = TestClient(app, client=LOOPBACK)
     r = client.post("/api/v1/connections/tools", json={"baseUrl": "http://169.254.169.254/mcp"})
     assert r.status_code == 424 and "blocked destination" in r.json()["detail"]
     r = client.post("/api/v1/connections/tools", json={"baseUrl": "http://127.0.0.1:9999/mcp"})
@@ -141,7 +142,7 @@ def test_mcp_server_down_is_an_observable_failure(tools_rt):
 
 def test_wizard_prefills_the_demo_server(db_url):
     app = create_app(Settings(database_url=db_url, demo_mcp_url="http://127.0.0.1:8090/mcp"))
-    client = TestClient(app)
+    client = TestClient(app, client=LOOPBACK)
     rec = client.post(
         "/api/v1/wizard/recommendations",
         json={

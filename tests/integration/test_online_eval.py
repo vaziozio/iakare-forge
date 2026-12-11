@@ -29,6 +29,7 @@ from iakare_runtime.errors import RuntimeFailure
 from iakare_runtime.providers.base import ChatRequest, Completion
 from iakare_runtime.tools.mcp_toolkit import McpToolkit
 from iakare_runtime.vector import QdrantIndex
+from tests.integration.loopback import LOOPBACK
 from tests.integration.test_actions_api import PROPOSE
 from tests.integration.test_runtime_api import KEY_REF, SECRET_VALUE
 from tests.runtime.fakes import ScriptedProvider
@@ -95,7 +96,7 @@ def online(db_url):
 
     def start(design: dict[str, Any] | None = None, **settings: Any) -> tuple[TestClient, dict[str, Any], str, Any, Any]:
         app, state, exporter = make(**settings)
-        client = TestClient(app)
+        client = TestClient(app, client=LOOPBACK)
         client.__enter__()  # runs the lifespan: the online scorer starts
         apps.append(client)
         project = client.post("/api/v1/projects", json={"name": f"online-{len(apps)}"}).json()

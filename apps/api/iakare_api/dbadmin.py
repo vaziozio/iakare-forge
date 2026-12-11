@@ -3,6 +3,13 @@
     python -m iakare_api.dbadmin setup    migrate as the owner; on PostgreSQL also create or update the application
                                           role and grant it data access (never ownership, never BYPASSRLS)
     python -m iakare_api.dbadmin doctor   check, as the API connects, that row-level security applies to it
+    python -m iakare_api.dbadmin grant --issuer URL --sub SUBJECT --role ROLE [--project ID] [--tenant ID]
+                                          give a user a role (OIDC mode); without --project, in every project
+    python -m iakare_api.dbadmin revoke --issuer URL --sub SUBJECT [--role ROLE] [--project ID] [--tenant ID]
+    python -m iakare_api.dbadmin members [--tenant ID]
+
+Roles are granted here, on the server, and nowhere else: there is no HTTP route that makes the first admin, and token
+claims never grant a role (ADR-0032). Grants and revocations are audited with the actor `dbadmin`.
 
 Connections: `IAKARE_MIGRATION_DATABASE_URL` (owner; falls back to `IAKARE_DATABASE_URL`) for setup, and
 `IAKARE_DATABASE_URL` (the API's) for doctor. The application role's password comes from `IAKARE_DB_APP_PASSWORD`
@@ -11,6 +18,7 @@ only, never from an argument, and is never printed.
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import sys
@@ -19,11 +27,14 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import text
+from sqlalchemy import delete, select, text
 from sqlalchemy.engine import Connection
+from sqlalchemy.orm import Session
 
 from iakare_api.config import Settings, get_settings
-from iakare_api.db import make_engine
+from iakare_api.db import Database, make_engine
+from iakare_api.models import Membership, Project, User
+from iakare_api.services import audit, ensure_tenant
 from iakare_api.tenancy import TENANT_TABLES
 
 ROLE_NAME = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
@@ -139,17 +150,124 @@ def doctor(settings: Settings) -> Report:
         engine.dispose()
 
 
+ROLES = ("viewer", "editor", "operator", "admin")
+
+
+def _membership_scope(session: Session, tenant: str, project: str | None) -> None:
+    if project is not None:
+        row = session.get(Project, project)
+        if row is None or row.tenant_id != tenant:
+            raise ValueError(f"project {project} not found in tenant {tenant}")
+
+
+def grant(settings: Settings, issuer: str, subject: str, role: str, project: str | None = None, tenant: str | None = None) -> str:
+    """Give the user (issuer, subject) a role; the user row is created if they never signed in. Idempotent."""
+    if role not in ROLES:
+        raise ValueError(f"role must be one of {', '.join(ROLES)}")
+    tenant = tenant or settings.tenant_id
+    db = Database(settings.database_url)
+    try:
+        with db.auth() as s:
+            user = s.scalar(select(User).where(User.issuer == issuer, User.subject == subject))
+            if user is None:
+                user = User(issuer=issuer, subject=subject)
+                s.add(user)
+                s.commit()
+            user_id = user.id
+        with db.tenant(tenant, actor="dbadmin", via="cli") as s:
+            ensure_tenant(s, tenant)
+            _membership_scope(s, tenant, project)
+            existing = s.scalar(
+                select(Membership).where(
+                    Membership.tenant_id == tenant,
+                    Membership.user_id == user_id,
+                    Membership.project_id.is_(None) if project is None else Membership.project_id == project,
+                    Membership.role == role,
+                )
+            )
+            if existing is not None:
+                return f"unchanged: {role} in {project or 'every project'} of {tenant}"
+            s.add(Membership(tenant_id=tenant, user_id=user_id, project_id=project, role=role, created_by="dbadmin"))
+            audit(s, tenant, project, "membership.grant", "user", user_id, {"role": role, "scope": project or "*"})
+            s.commit()
+        return f"granted: {role} in {project or 'every project'} of {tenant} to user {user_id}"
+    finally:
+        db.engine.dispose()
+
+
+def revoke(
+    settings: Settings, issuer: str, subject: str, role: str | None = None, project: str | None = None, tenant: str | None = None
+) -> int:
+    """Remove the user's roles in that scope (all of them without --role). Returns how many were removed."""
+    tenant = tenant or settings.tenant_id
+    db = Database(settings.database_url)
+    try:
+        with db.auth() as s:
+            user = s.scalar(select(User).where(User.issuer == issuer, User.subject == subject))
+            if user is None:
+                return 0
+            user_id = user.id
+        with db.tenant(tenant, actor="dbadmin", via="cli") as s:
+            where = [Membership.tenant_id == tenant, Membership.user_id == user_id]
+            where.append(Membership.project_id.is_(None) if project is None else Membership.project_id == project)
+            if role:
+                where.append(Membership.role == role)
+            removed = getattr(s.execute(delete(Membership).where(*where)), "rowcount", 0)
+            if removed:
+                audit(s, tenant, project, "membership.revoke", "user", user_id, {"role": role or "*", "scope": project or "*"})
+            s.commit()
+            return int(removed or 0)
+    finally:
+        db.engine.dispose()
+
+
+def members(settings: Settings, tenant: str | None = None) -> list[dict[str, str | None]]:
+    tenant = tenant or settings.tenant_id
+    db = Database(settings.database_url)
+    try:
+        with db.tenant(tenant) as s:
+            rows = s.execute(select(Membership, User).join(User, User.id == Membership.user_id).where(Membership.tenant_id == tenant)).all()
+            return [
+                {"user": u.id, "issuer": u.issuer, "subject": u.subject, "email": u.email, "role": m.role, "project": m.project_id}
+                for m, u in rows
+            ]
+    finally:
+        db.engine.dispose()
+
+
 def main(argv: list[str]) -> int:
     settings = get_settings()
-    if argv[1:2] == ["setup"]:
+    parser = argparse.ArgumentParser(prog="python -m iakare_api.dbadmin", description=__doc__.split("\n\n")[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("setup")
+    sub.add_parser("doctor")
+    for name in ("grant", "revoke"):
+        p = sub.add_parser(name)
+        p.add_argument("--issuer", required=True)
+        p.add_argument("--sub", required=True, dest="subject")
+        p.add_argument("--role", required=name == "grant", choices=ROLES)
+        p.add_argument("--project")
+        p.add_argument("--tenant")
+    sub.add_parser("members").add_argument("--tenant")
+    args = parser.parse_args(argv[1:])
+    if args.command == "setup":
         print(setup(settings))
         return 0
-    if argv[1:2] == ["doctor"]:
+    if args.command == "doctor":
         report = doctor(settings)
         print(json.dumps(asdict(report) | {"ok": report.ok}, indent=2))
         return 0 if report.ok else 1
-    print(__doc__, file=sys.stderr)
-    return 2
+    try:
+        if args.command == "grant":
+            print(grant(settings, args.issuer, args.subject, args.role, args.project, args.tenant))
+        elif args.command == "revoke":
+            print(f"revoked: {revoke(settings, args.issuer, args.subject, args.role, args.project, args.tenant)}")
+        else:
+            print(json.dumps(members(settings, args.tenant), indent=2))
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    return 0
 
 
 if __name__ == "__main__":

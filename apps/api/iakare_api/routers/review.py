@@ -10,11 +10,11 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from iakare_api.auth import EndUser, StackEdit, StackRead, TenantRead
 from iakare_api.config import Settings
 from iakare_api.deps import get_session, get_settings_dep
 from iakare_api.errors import ProblemError
 from iakare_api.models import ChunkRow, Document, EvalDataset, KnowledgeBase, Project, Stack
-from iakare_api.routers.runtime import PrincipalDep
 from iakare_api.runtime import evaluation
 from iakare_core.evaluation.assertions import fold
 from iakare_runtime.vector import EVERYONE
@@ -41,13 +41,13 @@ def _where(stack: Stack, project: Project) -> dict[str, str]:
 
 
 @router.get("/queue")
-def queue(session: SessionDep, settings: SettingsDep) -> dict[str, Any]:
+def queue(auth: TenantRead, session: SessionDep) -> dict[str, Any]:
     """Items waiting on a person. Golden sets: the latest version of each dataset with generated, unreviewed cases."""
     rows = session.execute(
         select(EvalDataset, Stack, Project)
         .join(Stack, Stack.id == EvalDataset.stack_id)
         .join(Project, Project.id == Stack.project_id)
-        .where(Stack.tenant_id == settings.tenant_id)
+        .where(Stack.tenant_id == auth.tenant)
         .order_by(EvalDataset.stack_id, EvalDataset.name, EvalDataset.version.desc())
     ).all()
     items: list[dict[str, Any]] = []
@@ -56,6 +56,8 @@ def queue(session: SessionDep, settings: SettingsDep) -> dict[str, Any]:
         if (row.stack_id, row.name) in seen:
             continue  # an older version: the newest one supersedes it
         seen.add((row.stack_id, row.name))
+        if not auth.can("stack:edit", project.id):
+            continue  # reviewing saves a new version: editors only
         out = evaluation.dataset_out(row)
         if out["unreviewedGenerated"]:
             items.append(
@@ -68,8 +70,8 @@ def queue(session: SessionDep, settings: SettingsDep) -> dict[str, Any]:
 
 
 @router.get("/golden-sets/{dataset_id}")
-def golden_set(dataset_id: str, session: SessionDep, settings: SettingsDep) -> dict[str, Any]:
-    row, stack, project = _dataset(session, settings.tenant_id, dataset_id)
+def golden_set(auth: StackRead, dataset_id: str, session: SessionDep) -> dict[str, Any]:
+    row, stack, project = _dataset(session, auth.tenant, dataset_id)
     cases = evaluation.dataset_cases(row)
     latest = session.scalar(
         select(EvalDataset.version)
@@ -86,15 +88,15 @@ def golden_set(dataset_id: str, session: SessionDep, settings: SettingsDep) -> d
 
 @router.get("/golden-sets/{dataset_id}/sources")
 def sources(
+    auth: StackEdit,
     dataset_id: str,
     session: SessionDep,
-    settings: SettingsDep,
-    principal: PrincipalDep,
+    principal: EndUser,
     case_id: Annotated[str, Query(alias="caseId", min_length=1, max_length=80)],
 ) -> dict[str, Any]:
     """Passages of the case's relevant documents that contain its expected text as whole words. Plain matching on the indexed chunks:
     no model, nothing sent anywhere. Documents the reviewer may not read are counted, never shown."""
-    row, stack, _ = _dataset(session, settings.tenant_id, dataset_id)
+    row, stack, _ = _dataset(session, auth.tenant, dataset_id)
     case = next((c for c in evaluation.dataset_cases(row) if c.id == case_id), None)
     if case is None:
         raise ProblemError(404, "Case not found")

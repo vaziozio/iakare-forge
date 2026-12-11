@@ -16,6 +16,7 @@ from iakare_api.main import create_app
 from iakare_api.runtime.worker import Worker
 from iakare_runtime.providers.base import ChatRequest, Completion
 from iakare_runtime.vector import QdrantIndex
+from tests.integration.loopback import LOOPBACK
 from tests.integration.test_runtime_api import KEY_REF, SECRET_VALUE, _stack, _upload
 from tests.runtime.fakes import FakeProvider
 from tests.runtime.pdfgen import make_pdf
@@ -51,7 +52,7 @@ def gs(db_url):
     provider = PlannerFake()
     app.state.runtime.provider_factory = lambda kind, config, refs, secrets: provider
     app.state.runtime.index_factory = lambda: QdrantIndex("", client=AsyncQdrantClient(location=":memory:"))
-    client = TestClient(app)
+    client = TestClient(app, client=LOOPBACK)
     worker = Worker(app.state.db, app.state.runtime, app.state.registry)
     yield client, provider, lambda: asyncio.run(worker.run_until_idle())
     app.state.db.engine.dispose()

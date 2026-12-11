@@ -14,8 +14,17 @@ log = logging.getLogger("iakare.api")
 
 
 class ProblemError(Exception):
-    def __init__(self, status: int, title: str, detail: str = "", type_: str = "about:blank", extra: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        status: int,
+        title: str,
+        detail: str = "",
+        type_: str = "about:blank",
+        extra: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
         super().__init__(detail or title)
+        self.headers = headers or {}
         self.status = status
         self.title = title
         self.detail = detail
@@ -24,7 +33,13 @@ class ProblemError(Exception):
 
 
 def _problem(
-    request: Request, status: int, title: str, detail: str = "", type_: str = "about:blank", extra: dict[str, Any] | None = None
+    request: Request,
+    status: int,
+    title: str,
+    detail: str = "",
+    type_: str = "about:blank",
+    extra: dict[str, Any] | None = None,
+    headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     body: dict[str, Any] = {
         "type": type_,
@@ -35,13 +50,13 @@ def _problem(
         "correlationId": getattr(request.state, "correlation_id", None),
     }
     body.update(extra or {})
-    return JSONResponse(body, status_code=status, media_type="application/problem+json")
+    return JSONResponse(body, status_code=status, media_type="application/problem+json", headers=headers)
 
 
 def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ProblemError)
     async def _problem_error(request: Request, exc: ProblemError) -> JSONResponse:
-        return _problem(request, exc.status, exc.title, exc.detail, exc.type, exc.extra)
+        return _problem(request, exc.status, exc.title, exc.detail, exc.type, exc.extra, exc.headers)
 
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError) -> JSONResponse:

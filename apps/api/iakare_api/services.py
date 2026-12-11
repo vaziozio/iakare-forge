@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from iakare_api.db import ACTOR_KEY, VIA_KEY
 from iakare_api.errors import ProblemError
 from iakare_api.models import AuditEvent, Project, Stack, StackRevision, Tenant, ValidationRun
 from iakare_api.schemas import RevisionOut, StackOut, StackSummary
@@ -20,7 +21,7 @@ from iakare_core.ir.models import Metadata, StackSpec
 from iakare_core.registry.loader import Registry
 from iakare_core.security.secrets import find_inline_secrets
 
-ACTOR = "local-user"  # Local mode has no authentication yet (KNOWN_ISSUES).
+SYSTEM_ACTOR = "system"  # audit events from the worker, the scorer or a script: no request, no user
 
 
 def port_kind_resolver(registry: Registry):  # type: ignore[no-untyped-def]
@@ -106,7 +107,8 @@ def audit(
         AuditEvent(
             tenant_id=tenant,
             project_id=project_id,
-            actor=ACTOR,
+            actor=session.info.get(ACTOR_KEY, SYSTEM_ACTOR),
+            via=session.info.get(VIA_KEY, "system"),
             action=action,
             target_type=target_type,
             target_id=target_id,

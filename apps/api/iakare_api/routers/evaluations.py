@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from iakare_api.auth import StackEdit, StackRead
 from iakare_api.config import Settings
 from iakare_api.deps import get_registry, get_session, get_settings_dep
 from iakare_api.errors import ProblemError
@@ -65,17 +66,17 @@ async def _body_text(request: Request) -> str:
 
 @router.post("/datasets", status_code=status.HTTP_201_CREATED)
 async def upload_dataset(
+    auth: StackEdit,
     stack_id: str,
     request: Request,
     session: SessionDep,
-    settings: SettingsDep,
     response: Response,
     name: Annotated[str, Query(min_length=1, max_length=80)],
     format: files.Format = "jsonl",
 ) -> dict[str, Any]:
     """The body is the file itself (JSONL by default; JSON, CSV or Excel with `format`, ADR-0030). Validated as a
     whole: on any error nothing is stored."""
-    stack = get_stack(session, settings.tenant_id, stack_id)
+    stack = get_stack(session, auth.tenant, stack_id)
     if not DATASET_NAME.match(name):
         raise ProblemError(422, "Invalid dataset name", "Use letters, digits, space, '_', '.' or '-' (up to 80).")
     try:
@@ -100,10 +101,10 @@ async def upload_dataset(
 
 @router.post("/datasets/preview")
 async def preview_dataset(
-    stack_id: str, request: Request, session: SessionDep, settings: SettingsDep, format: files.Format = "jsonl"
+    auth: StackEdit, stack_id: str, request: Request, session: SessionDep, format: files.Format = "jsonl"
 ) -> dict[str, Any]:
     """Parse a file for the review screen without storing it: the cases, or every error by row (ADR-0030)."""
-    get_stack(session, settings.tenant_id, stack_id)
+    get_stack(session, auth.tenant, stack_id)
     try:
         cases, errors = files.parse(await _body_bytes(request), format)
     except RuntimeError as exc:
@@ -117,10 +118,10 @@ async def preview_dataset(
 
 @router.get("/golden-set/suggestion")
 def golden_suggestion(
-    stack_id: str, session: SessionDep, settings: SettingsDep, documentId: Annotated[list[str] | None, Query()] = None
+    auth: StackEdit, stack_id: str, session: SessionDep, documentId: Annotated[list[str] | None, Query()] = None
 ) -> dict[str, Any]:
     """The suggested size for the selected documents, with its reason. No model call."""
-    stack = get_stack(session, settings.tenant_id, stack_id)
+    stack = get_stack(session, auth.tenant, stack_id)
     docs = golden_api.documents(session, stack, documentId or [])
     return golden_api.suggestion(docs) | {
         "documents": [{"id": d.id, "filename": d.filename, "private": "*" not in d.acl} for d in docs],
@@ -141,10 +142,10 @@ class GoldenIn(BaseModel):
 
 @router.post("/golden-set")
 async def golden_set(
-    stack_id: str, body: GoldenIn, session: SessionDep, settings: SettingsDep, registry: RegistryDep, deps: RuntimeDep
+    auth: StackEdit, stack_id: str, body: GoldenIn, session: SessionDep, settings: SettingsDep, registry: RegistryDep, deps: RuntimeDep
 ) -> dict[str, Any]:
     """Generate golden-set cases for review (ADR-0030). Nothing is stored; the response says what was sent where."""
-    stack = get_stack(session, settings.tenant_id, stack_id)
+    stack = get_stack(session, auth.tenant, stack_id)
     docs = golden_api.documents(session, stack, body.documentIds)
     s = golden_api.suggestion(docs)
     size = golden.Size(
@@ -183,8 +184,8 @@ async def golden_set(
 
 
 @router.get("/datasets")
-def list_datasets(stack_id: str, session: SessionDep, settings: SettingsDep) -> dict[str, Any]:
-    stack = get_stack(session, settings.tenant_id, stack_id)
+def list_datasets(auth: StackRead, stack_id: str, session: SessionDep) -> dict[str, Any]:
+    stack = get_stack(session, auth.tenant, stack_id)
     rows = session.scalars(
         select(EvalDataset).where(EvalDataset.stack_id == stack.id).order_by(EvalDataset.name, EvalDataset.version.desc())
     ).all()
@@ -193,14 +194,14 @@ def list_datasets(stack_id: str, session: SessionDep, settings: SettingsDep) -> 
 
 @router.get("/datasets/{dataset_id}", response_model=None)
 def get_dataset(
+    auth: StackRead,
     stack_id: str,
     dataset_id: str,
     session: SessionDep,
-    settings: SettingsDep,
     format: Literal["view", "json", "jsonl", "csv", "xlsx"] = "view",
 ) -> dict[str, Any] | Response:
     """`view` (default) for the studio; `json`, `jsonl`, `csv` or `xlsx` downloads the file (ADR-0030)."""
-    stack = get_stack(session, settings.tenant_id, stack_id)
+    stack = get_stack(session, auth.tenant, stack_id)
     row = evaluation.get_dataset(session, stack, dataset_id)
     cases = evaluation.dataset_cases(row)
     if format != "view":
@@ -212,9 +213,9 @@ def get_dataset(
 
 
 @router.post("/runs", status_code=status.HTTP_202_ACCEPTED)
-def start_run(stack_id: str, body: RunConfig, session: SessionDep, settings: SettingsDep, registry: RegistryDep) -> dict[str, Any]:
+def start_run(auth: StackEdit, stack_id: str, body: RunConfig, session: SessionDep, registry: RegistryDep) -> dict[str, Any]:
     """Queue an evaluation. Every target is checked first (saved, compiles, same project, environment toolkits exist)."""
-    stack = get_stack(session, settings.tenant_id, stack_id)
+    stack = get_stack(session, auth.tenant, stack_id)
     run = evaluation.start_run(session, stack, registry, body)
     knowledge.enqueue(session, stack.tenant_id, "eval", {"runId": run.id}, f"eval:{run.id}:{uuid.uuid4().hex}")
     audit(
@@ -231,24 +232,24 @@ def start_run(stack_id: str, body: RunConfig, session: SessionDep, settings: Set
 
 
 @router.get("/runs")
-def list_runs(stack_id: str, session: SessionDep, settings: SettingsDep, limit: int = Query(20, ge=1, le=100)) -> dict[str, Any]:
-    stack = get_stack(session, settings.tenant_id, stack_id)
+def list_runs(auth: StackRead, stack_id: str, session: SessionDep, limit: int = Query(20, ge=1, le=100)) -> dict[str, Any]:
+    stack = get_stack(session, auth.tenant, stack_id)
     rows = session.scalars(select(EvalRun).where(EvalRun.stack_id == stack.id).order_by(EvalRun.created_at.desc()).limit(limit)).all()
     datasets = {d.id: d for d in session.scalars(select(EvalDataset).where(EvalDataset.id.in_({r.dataset_id for r in rows})))}
     return {"items": [evaluation.run_out(r, datasets.get(r.dataset_id)) for r in rows]}
 
 
 @router.get("/runs/{run_id}")
-def get_run(stack_id: str, run_id: str, session: SessionDep, settings: SettingsDep) -> dict[str, Any]:
-    stack = get_stack(session, settings.tenant_id, stack_id)
+def get_run(auth: StackRead, stack_id: str, run_id: str, session: SessionDep) -> dict[str, Any]:
+    stack = get_stack(session, auth.tenant, stack_id)
     run = evaluation.get_run(session, stack, run_id)
     return evaluation.run_out(run, session.get(EvalDataset, run.dataset_id)) | {"report": evaluation.report(session, run)}
 
 
 @router.post("/runs/{run_id}/cancel")
-def cancel_run(stack_id: str, run_id: str, session: SessionDep, settings: SettingsDep) -> dict[str, Any]:
+def cancel_run(auth: StackEdit, stack_id: str, run_id: str, session: SessionDep) -> dict[str, Any]:
     """Stops before the next case; results already recorded are kept."""
-    stack = get_stack(session, settings.tenant_id, stack_id)
+    stack = get_stack(session, auth.tenant, stack_id)
     run = evaluation.get_run(session, stack, run_id)
     if run.status == "queued":
         run.status = "cancelled"
@@ -260,14 +261,14 @@ def cancel_run(stack_id: str, run_id: str, session: SessionDep, settings: Settin
 
 @router.get("/runs/{run_id}/gate", response_model=None)
 def run_gate(
+    auth: StackRead,
     stack_id: str,
     run_id: str,
     session: SessionDep,
-    settings: SettingsDep,
     format: Literal["json", "junit"] = "json",
 ) -> dict[str, Any] | Response:
     """pass | fail | insufficient. Insufficient until the run has finished: missing evidence never passes."""
-    stack = get_stack(session, settings.tenant_id, stack_id)
+    stack = get_stack(session, auth.tenant, stack_id)
     run = evaluation.get_run(session, stack, run_id)
     rep = evaluation.report(session, run)
     if format == "junit":
@@ -280,12 +281,12 @@ def run_gate(
 
 @router.get("/online")
 def online(
+    auth: StackRead,
     stack_id: str,
     session: SessionDep,
-    settings: SettingsDep,
     revision: Annotated[int | None, Query(ge=1)] = None,
     days: Annotated[int, Query(ge=1, le=90)] = 7,
 ) -> dict[str, Any]:
     """Online figures of real requests (ADR-0021): measured on every run, and judged scores of the sampled ones."""
-    stack = get_stack(session, settings.tenant_id, stack_id)
+    stack = get_stack(session, auth.tenant, stack_id)
     return scoring.online_summary(session, stack, revision, days)

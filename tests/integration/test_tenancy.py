@@ -30,10 +30,13 @@ from iakare_api.models import Base
 from iakare_api.runtime.worker import Worker
 from iakare_api.tenancy import TENANT_TABLES
 from iakare_runtime.vector import QdrantIndex
+from tests.integration.loopback import LOOPBACK
 from tests.integration.test_runtime_api import KEY_REF, SECRET_VALUE, _ask, _stack, _upload
 from tests.runtime.fakes import FakeProvider
 
-MIGRATION = Path(__file__).resolve().parents[2] / "apps/api/iakare_api/migrations/versions/0010_tenancy_rls.py"
+VERSIONS = Path(__file__).resolve().parents[2] / "apps/api/iakare_api/migrations/versions"
+# Migrations that put tables under row-level security: 0010 (A1), 0011 (memberships, A2).
+RLS_MIGRATIONS = ("0010_tenancy_rls.py", "0011_users_memberships.py")
 APP_ROLE, APP_PASSWORD = "iakare_app_test", "app-role-test-password"
 # Unique constraints without tenant_id are allowed only on ids the platform generates (random UUIDs or keys built
 # from them), which a user cannot choose to probe another tenant's rows (ADR-0032, covert channels).
@@ -47,7 +50,7 @@ def _app(url: str, key: str, qdrant: AsyncQdrantClient, tenant: str = "local") -
     app.state.runtime.provider_factory = lambda kind, config, refs, secrets: provider
     app.state.runtime.index_factory = lambda: QdrantIndex("", client=qdrant)
     worker = Worker(app.state.db, app.state.runtime, app.state.registry)
-    return TestClient(app), lambda: asyncio.run(worker.run_until_idle())
+    return TestClient(app, client=LOOPBACK), lambda: asyncio.run(worker.run_until_idle())
 
 
 def _tenant_a_data(client: TestClient, drain: Any) -> dict[str, str]:
@@ -101,13 +104,18 @@ def test_a_session_without_a_tenant_fails_closed(db_url):
 
 
 def test_the_migration_covers_every_tenant_table_and_unique_constraints_are_scoped():
-    spec = importlib.util.spec_from_file_location("m0010", MIGRATION)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    assert tuple(sorted(module.TENANT_TABLES)) == TENANT_TABLES
+    covered: list[str] = []
+    for name in RLS_MIGRATIONS:
+        spec = importlib.util.spec_from_file_location(name[:4], VERSIONS / name)
+        assert spec and spec.loader
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        covered += module.TENANT_TABLES
+    assert tuple(sorted(covered)) == TENANT_TABLES
     unscoped = []
     for table in Base.metadata.sorted_tables:
+        if table.name == "users":  # no tenant and no row-level security: (issuer, subject) is the identity itself
+            continue
         uniques = [set(c.columns.keys()) for c in table.constraints if c.__class__.__name__ == "UniqueConstraint"]
         uniques += [{c.name} for c in table.columns if c.unique]
         for cols in uniques:

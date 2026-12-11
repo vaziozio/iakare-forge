@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from iakare_api.config import Settings
 from iakare_api.main import create_app
+from tests.integration.loopback import LOOPBACK
 
 API_DIR = Path(__file__).resolve().parents[2] / "apps" / "api"
 
@@ -42,7 +43,7 @@ def make_client(db_url):
 
     def factory(tenant: str = "local") -> TestClient:
         app = create_app(Settings(database_url=db_url, tenant_id=tenant))
-        client = TestClient(app)
+        client = TestClient(app, client=LOOPBACK)
         clients.append(client)
         return client
 

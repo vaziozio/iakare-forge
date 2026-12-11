@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from iakare_api.auth import NewProject, StackRead, TenantRead
 from iakare_api.config import Settings
 from iakare_api.deps import get_session, get_settings_dep
 from iakare_api.errors import ProblemError
@@ -24,29 +25,29 @@ def _out(p: Project) -> ProjectOut:
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-def create_project(body: ProjectCreate, session: SessionDep, settings: SettingsDep) -> ProjectOut:
-    project = Project(tenant_id=settings.tenant_id, name=body.name, description=body.description)
+def create_project(auth: NewProject, body: ProjectCreate, session: SessionDep) -> ProjectOut:
+    project = Project(tenant_id=auth.tenant, name=body.name, description=body.description)
     session.add(project)
     try:
         session.flush()
     except IntegrityError as exc:
         session.rollback()
         raise ProblemError(409, "Project name already exists") from exc
-    audit(session, settings.tenant_id, project.id, "project.create", "project", project.id)
+    audit(session, auth.tenant, project.id, "project.create", "project", project.id)
     session.commit()
     return _out(project)
 
 
 @router.get("")
-def list_projects(session: SessionDep, settings: SettingsDep) -> list[ProjectOut]:
-    rows = session.scalars(select(Project).where(Project.tenant_id == settings.tenant_id).order_by(Project.created_at)).all()
-    return [_out(p) for p in rows]
+def list_projects(auth: TenantRead, session: SessionDep) -> list[ProjectOut]:
+    rows = session.scalars(select(Project).where(Project.tenant_id == auth.tenant).order_by(Project.created_at)).all()
+    return [_out(p) for p in rows if auth.visible(p.id)]
 
 
 @router.get("/{project_id}/stacks")
-def list_stacks(project_id: str, session: SessionDep, settings: SettingsDep) -> list[StackSummary]:
-    get_project(session, settings.tenant_id, project_id)
+def list_stacks(auth: StackRead, project_id: str, session: SessionDep) -> list[StackSummary]:
+    get_project(session, auth.tenant, project_id)
     rows = session.scalars(
-        select(Stack).where(Stack.tenant_id == settings.tenant_id, Stack.project_id == project_id).order_by(Stack.updated_at.desc())
+        select(Stack).where(Stack.tenant_id == auth.tenant, Stack.project_id == project_id).order_by(Stack.updated_at.desc())
     ).all()
     return [to_summary(s) for s in rows]

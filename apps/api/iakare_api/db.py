@@ -35,6 +35,8 @@ def make_engine(url: str, busy_timeout_s: float = 30.0) -> Engine:
 TENANT_KEY = "tenant_id"
 SCOPE_KEY = "scope"
 WORKER_SCOPE = "worker"
+AUTH_SCOPE = "auth"
+ACTOR_KEY, VIA_KEY = "actor", "via"
 
 
 class TenantContextMissing(RuntimeError):
@@ -61,17 +63,27 @@ class Database:
         event.listen(self.session_factory, "after_begin", _set_context)
 
     @contextmanager
-    def tenant(self, tenant_id: str) -> Iterator[Session]:
-        """A session whose transactions see only this tenant's rows (PostgreSQL) and are tagged with it."""
+    def tenant(self, tenant_id: str, actor: str | None = None, via: str | None = None) -> Iterator[Session]:
+        """A session whose transactions see only this tenant's rows (PostgreSQL) and are tagged with it. The actor and
+        how it was authenticated go to the audit events written through it (ADR-0032)."""
         if not tenant_id:
             raise TenantContextMissing("empty tenant id")
-        with self.session_factory(info={TENANT_KEY: tenant_id}) as s:
+        info: dict[str, str] = {TENANT_KEY: tenant_id}
+        if actor:
+            info |= {ACTOR_KEY: actor, VIA_KEY: via or "local"}
+        with self.session_factory(info=info) as s:
             yield s
 
     @contextmanager
     def worker(self) -> Iterator[Session]:
         """The worker's scope: claim jobs and list tenants, nothing else (policies on `jobs` and `tenants` only)."""
         with self.session_factory(info={SCOPE_KEY: WORKER_SCOPE}) as s:
+            yield s
+
+    @contextmanager
+    def auth(self) -> Iterator[Session]:
+        """Before a request knows its tenant: its user (no tenant) and that user's memberships, read only."""
+        with self.session_factory(info={SCOPE_KEY: AUTH_SCOPE}) as s:
             yield s
 
     def session(self, tenant_id: str) -> Iterator[Session]:

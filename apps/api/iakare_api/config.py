@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -62,6 +63,16 @@ class Settings(BaseSettings):
     online_eval_queue_size: int = 100
     # SQLite only: how long a write waits for another writer before "database is locked" (seconds).
     sqlite_busy_timeout_s: float = 30.0
+    # Authentication (ADR-0032). `local`: one user, admin of every project of `tenant_id`, loopback clients only.
+    # `oidc`: bearer tokens from one issuer, roles from the memberships table; PostgreSQL only.
+    auth_mode: Literal["local", "oidc"] = "local"
+    oidc_issuer: str | None = None  # e.g. https://login.example.com/realms/iakare (https only, exact match)
+    oidc_audience: str | None = None  # the `aud` this API expects in access tokens
+    # Local mode: client addresses besides loopback, comma-separated CIDRs (Compose sets its own network range so the
+    # web container's proxy can reach the API).
+    local_trusted_proxies: str = ""
+    # Refuse the approval of a deployment plan by the user who created it (off: one person can work alone).
+    require_second_approver: bool = False
 
 
 @lru_cache(maxsize=1)

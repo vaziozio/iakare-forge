@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from iakare_api.config import Settings
 from iakare_api.main import create_app
 from iakare_core.planner import assist
+from tests.integration.loopback import LOOPBACK
 from tests.unit.test_wizard_assist import Script, valid
 
 DESCRIPTION = "Our support team answers customer questions about orders. Salaries never appear. me@example.com"
@@ -38,7 +39,7 @@ def wiz(db_url):
         return model
 
     app.state.runtime.provider_factory = providers
-    yield TestClient(app), state
+    yield TestClient(app, client=LOOPBACK), state
     app.state.db.engine.dispose()
 
 
@@ -92,7 +93,7 @@ def test_local_planner_needs_no_consent_and_no_key(wiz):
 
 def test_local_planner_is_refused_when_not_configured(db_url):
     app = create_app(Settings(database_url=db_url, worker_enabled=False))
-    r = TestClient(app).post("/api/v1/wizard/interpret", json={"description": "x", "planner": {"provider": "local"}})
+    r = TestClient(app, client=LOOPBACK).post("/api/v1/wizard/interpret", json={"description": "x", "planner": {"provider": "local"}})
     assert r.status_code == 409
     app.state.db.engine.dispose()
 
@@ -172,7 +173,7 @@ def test_over_the_limit_no_call_is_made_and_the_rules_answer(db_url):
     app = create_app(settings)
     model = Script(json.dumps(valid()))
     app.state.runtime.provider_factory = lambda *a: model
-    client = TestClient(app)
+    client = TestClient(app, client=LOOPBACK)
     first = _post(client, planner={"provider": "openai-compatible", "baseUrl": "http://127.0.0.1:11434/v1", "modelId": "m"}, consent=True)
     body = first.json()
     assert body["source"] == "llm", body

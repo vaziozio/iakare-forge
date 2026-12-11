@@ -5,6 +5,17 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased] — M3: agents with tools
 
 ### Added
+- Authentication and roles (ADR-0032, phase A2).
+  - `IAKARE_AUTH_MODE=oidc` checks bearer tokens from one issuer with PyJWT 2.15.1: asymmetric algorithms only, the
+    issuer's published keys, audience, issuer and expiry.
+  - Roles (viewer, editor, operator, admin) come from a new `memberships` table, per project or for every project.
+    They are granted with `python -m iakare_api.dbadmin grant` and never taken from token claims.
+  - Every route declares one of eight permissions; a test fails on a route without one.
+  - A project you have no role in answers 404.
+  - Audit events record the user and `via`.
+  - The `iakare eval` and `iakare gate` CLI commands send `IAKARE_API_TOKEN`.
+  - `IAKARE_REQUIRE_SECOND_APPROVER` refuses an approval by the plan's author.
+  - Migration 0011 adds `users`, `memberships` and `audit_events.via`.
 - HITL actions (ADR-0034): a screen of its own (home, *More* menu, `#hitl`) listing work that waits on a person,
   across every project. It lists golden sets with generated cases nobody reviewed. For each case you can:
   - approve, edit or reject it;
@@ -204,6 +215,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   nothing.
 
 ### Fixed
+- Local mode accepted any client that could reach the API. It now accepts loopback and the Compose network only
+  (`IAKARE_COMPOSE_SUBNET`).
+- The approver and author of a deployment plan were taken from the `X-Iakare-Principal` header, so any caller could
+  name them. They are now the authenticated user.
 - The home page listed only the first project's architectures, so a stack of another project opened only through
   its `#stack=` link. It now lists every project's architectures under the project name, and opening one switches to
   its project. The most recently updated come first, projects ordered by their newest architecture.

@@ -29,6 +29,7 @@ from iakare_mcp_demo.server import build_server
 from iakare_runtime.providers.base import Completion, ToolCall
 from iakare_runtime.tools.mcp_toolkit import McpToolkit
 from iakare_runtime.vector import QdrantIndex
+from tests.integration.loopback import LOOPBACK
 from tests.integration.test_online_eval import FakeJudge, wait_scores
 from tests.integration.test_runtime_api import KEY_REF, SECRET_VALUE, _upload
 from tests.runtime.fakes import FakeProvider, ScriptedProvider, support_stack
@@ -46,7 +47,7 @@ def build(db_url: str, state: dict[str, Any], qdrant: AsyncQdrantClient, key: st
     )
     app.state.runtime.index_factory = lambda: QdrantIndex("", client=qdrant)
     app.state.runtime.toolkit_factory = lambda qid, config, refs, secrets: McpToolkit(qid, build_server(), config, bearer=None)
-    client = TestClient(app)
+    client = TestClient(app, client=LOOPBACK)
     client.__enter__()  # runs the lifespan: the online scorer starts
     return app, client, Worker(app.state.db, app.state.runtime, app.state.registry)
 

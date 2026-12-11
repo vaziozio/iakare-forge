@@ -159,6 +159,8 @@ def approve(
     _still_valid(session, stack, registry, settings, row)
     if row.body.get("blockers"):
         raise ProblemError(409, "Plan has blockers", "; ".join(row.body["blockers"])[:500])
+    if settings.require_second_approver and actor == row.created_by:
+        raise ProblemError(403, "Second approver required", "This installation needs someone other than the plan's author to approve.")
     row.status, row.approved_by, row.approved_at = "approved", actor, utcnow()
     row.expires_at = row.approved_at + timedelta(seconds=deploy.APPROVAL_TTL_S)
     session.commit()

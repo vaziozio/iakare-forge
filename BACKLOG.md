@@ -40,7 +40,7 @@ cost is unsupported (no verified prices), cancellation = deadline · M2-8: 15 co
 
 | ID | Follow-up found in M2 | Priority | Note |
 |---|---|---|---|
-| M2-F1 | Authentication: replace the trusted `X-Iakare-Principal` header with OIDC subject (→ M5-A2/A3, ADR-0032) | P0 before network exposure | M5 scope |
+| M2-F1 ✅ | Authentication: replace the trusted `X-Iakare-Principal` header with OIDC subject (done in M5-A2; recording *Ask as* is M5-A3) | P0 before network exposure | M5 scope |
 | M2-F2 ✅ | Re-chunk on reindex: a reindex parses and chunks the stored originals with the latest saved revision, embeds into a new collection and swaps the alias; failures leave the published index as it was; writes to the knowledge base wait (409) while it runs; `staleDocuments` in the runtime status and the Run panel | P1 | API tests: a chunker version change re-chunked without upload (parser service called again); a failing parse keeps the old index; a reindex waits for documents in ingestion. Live on the IMDb case: 146 → 245 → 146 chunks, no upload (PROGRESS 2026-12-11) |
 | M2-F3 | Pin resolved IP for OpenAI-compatible calls (close DNS-rebinding window) | P1 | custom transport |
 | M2-F4 | Streaming answers (SSE) | P2 | |
@@ -119,12 +119,12 @@ policy engine + CI gate CLI (exit 0/1/2, JUnit), compiler → DeploymentPlan wit
 local apply/verify. Demo of `docs/spec/18-acceptance-demo.md` end to end.
 
 ## M5+
-Auth (OIDC) + RBAC + PostgreSQL RLS (ADR-0032, proposed), load tests, Datadog export, OpenTofu (M6), marketplace (M7).
+Application keys and browser login (ADR-0032 A3–A5; A1 and A2 done), load tests, Datadog export, OpenTofu (M6), marketplace (M7).
 
 | ID | Item | Priority | Acceptance |
 |---|---|---|---|
 | M5-A1 ✅ | Tenancy at the database: `tenants`, `tenant_id` on the six tables reached through a parent (backfill), `iakare_app` role, RLS policies with `FORCE`, tenant per transaction in the API, worker and scorer, worker scope for the job claim, `iakare doctor` (ADR-0032) | P0 before network exposure | Cross-tenant API tests on SQLite and PostgreSQL; direct SQL as `iakare_app` with another tenant reads and writes nothing; every unique constraint includes `tenant_id` |
-| M5-A2 | OIDC bearer tokens (PyJWT 2.15.1 pinned), `users`, `memberships`, roles viewer/editor/operator/admin, `require()` on every route, `iakare admin grant`, audit actor and `via`; local mode refuses non-loopback clients (replaces M2-F1) | P0 before network exposure | Route-table test (no route without a permission), role × route matrix, token negative cases (none, HS256 confusion, issuer, audience, expiry, unknown kid) |
+| M5-A2 ✅ | OIDC bearer tokens (PyJWT 2.15.1 pinned), `users`, `memberships`, roles viewer/editor/operator/admin, `require()` on every route, grant via `python -m iakare_api.dbadmin grant`, audit actor and `via`; local mode refuses non-loopback clients (replaces M2-F1) | P0 before network exposure | Route-table test (no route without a permission), role × route matrix, token negative cases (none, HS256 confusion, issuer, audience, expiry, unknown kid) |
 | M5-A3 | Application keys for `/runtime/v1` (hashed, scoped, revocable), `assertPrincipal`, *Ask as* recorded as impersonation, confirmations bound to principal and credential (closes M3-6) | P0 before network exposure | Replay and escalation tests: other key, other principal, revoked or expired key, viewer *Ask as* |
 | M5-A4 | Browser login (authorization code with PKCE) and members screen; its own ADR after reading current OAuth browser-app guidance | P1 | Login, logout, expired session, role shown in the studio |
 | M5-A5 | Live run against a real identity provider, recorded in PROGRESS | P1 | Evidence, not fixtures |

@@ -1,6 +1,9 @@
 # Security policy
 
-Iakare Forge is pre-alpha. Local mode has **no authentication**: run it on localhost only.
+Iakare Forge is pre-alpha. Local mode, the default, has **no login**: the API accepts loopback clients (and the Compose
+network) only. A shared installation uses OIDC mode: bearer tokens, roles per project and PostgreSQL row-level security
+(ADR-0032). The studio has no browser login yet, and the data plane takes an editor's token until application keys
+(BACKLOG M5-A3, M5-A4).
 
 Report vulnerabilities privately through GitHub: **Security → Report a vulnerability** on this repository (do not open a
 public issue). Include steps to reproduce and impact.

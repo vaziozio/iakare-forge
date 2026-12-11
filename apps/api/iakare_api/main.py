@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from iakare_api import dbadmin
+from iakare_api.auth import LocalPolicy, OidcVerifier, discover
 from iakare_api.config import Settings, get_settings
 from iakare_api.db import Database
 from iakare_api.errors import install_error_handlers
@@ -44,13 +45,24 @@ def _warn_if_rls_bypassed(db: Database) -> None:
         log.warning("row-level security: %s", problem)
 
 
-def create_app(settings: Settings | None = None, registry: Registry | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, registry: Registry | None = None, verifier: OidcVerifier | None = None) -> FastAPI:
+    """`verifier`: in `oidc` mode, built from the issuer's discovery document at startup unless given (tests)."""
     settings = settings or get_settings()
     logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    if settings.auth_mode == "oidc":
+        # ADR-0032: SQLite has no row-level security, and a shared installation needs both barriers.
+        if not settings.database_url.startswith("postgresql"):
+            raise RuntimeError("IAKARE_AUTH_MODE=oidc needs PostgreSQL (row-level security); SQLite is for local mode")
+        if not settings.oidc_issuer or not settings.oidc_audience:
+            raise RuntimeError("IAKARE_AUTH_MODE=oidc needs IAKARE_OIDC_ISSUER and IAKARE_OIDC_AUDIENCE")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         task: asyncio.Task[None] | None = None
+        if settings.auth_mode == "oidc" and app.state.verifier is None:
+            # Fail closed: without the issuer's keys no token can be checked, so the API does not start.
+            app.state.verifier = await asyncio.to_thread(discover, str(settings.oidc_issuer), str(settings.oidc_audience))
+            log.info("oidc issuer %s: algorithms %s", settings.oidc_issuer, ",".join(app.state.verifier.algorithms))
         _warn_if_rls_bypassed(app.state.db)
         scorer = OnlineScorer(app.state.db, app.state.runtime)
         scorer.start()  # scores still queued by a previous process are marked interrupted
@@ -80,12 +92,14 @@ def create_app(settings: Settings | None = None, registry: Registry | None = Non
     app.state.db = Database(settings.database_url, settings.sqlite_busy_timeout_s)
     app.state.registry = registry or load_builtin_registry()
     app.state.runtime = build_runtime(settings)
+    app.state.verifier = verifier
+    app.state.local_policy = LocalPolicy.from_setting(settings.local_trusted_proxies)
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Content-Type", "If-Match", "X-Request-ID", "X-Iakare-Principal"],
+        allow_headers=["Authorization", "Content-Type", "If-Match", "X-Request-ID", "X-Iakare-Principal", "X-Iakare-Tenant"],
         expose_headers=["ETag", "X-Request-ID", "Content-Disposition"],
     )
 

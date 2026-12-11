@@ -21,6 +21,7 @@ from iakare_runtime.errors import RuntimeFailure
 from iakare_runtime.executor import NotRunnable, compile_ingestion
 from iakare_runtime.providers.base import ModelInfo
 from iakare_runtime.vector import QdrantIndex
+from tests.integration.loopback import LOOPBACK
 from tests.runtime.fakes import FakeProvider
 
 LOCAL_URL = "http://127.0.0.1:11434/v1"
@@ -49,7 +50,7 @@ def _app(db_url: str, provider: Any, **settings: Any) -> TestClient:
     app.state.runtime.provider_factory = factory
     app.state.runtime.index_factory = lambda: QdrantIndex("", client=AsyncQdrantClient(location=":memory:"))
     app.state.seen = seen
-    return TestClient(app)
+    return TestClient(app, client=LOOPBACK)
 
 
 def test_local_mode_off_by_default(db_url):

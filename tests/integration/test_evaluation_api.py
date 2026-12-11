@@ -24,6 +24,7 @@ from iakare_booking_demo.server import build_server
 from iakare_runtime.providers.base import ChatRequest, Completion, ToolCall
 from iakare_runtime.tools.mcp_toolkit import McpToolkit
 from iakare_runtime.vector import QdrantIndex
+from tests.integration.loopback import LOOPBACK
 from tests.integration.test_runtime_api import KEY_REF, SECRET_VALUE
 from tests.runtime.fakes import FakeProvider
 from tests.runtime.test_agent_actions import NOW, VALUES, booking_stack
@@ -100,7 +101,7 @@ def eval_rt(db_url):
     app.state.runtime.provider_factory = lambda kind, config, refs, secrets: ScriptByQuestion()
     app.state.runtime.index_factory = lambda: QdrantIndex("", client=AsyncQdrantClient(location=":memory:"))
     app.state.runtime.toolkit_factory = toolkits
-    client = TestClient(app)
+    client = TestClient(app, client=LOOPBACK)
     project = client.post("/api/v1/projects", json={"name": "eval"}).json()
     doc = booking_stack().model_dump(mode="json", exclude_none=True)
     sid = client.post("/api/v1/stacks", json={"projectId": project["id"], "name": "booking", "document": doc}).json()["id"]

@@ -30,10 +30,32 @@ class ApiError(Exception):
     pass
 
 
+LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
+def auth_headers(url: str, env: dict[str, str] | None = None) -> dict[str, str]:
+    """An API in OIDC mode (ADR-0032) takes `IAKARE_API_TOKEN` as a bearer token, and `IAKARE_API_TENANT` when the
+    user belongs to several tenants. The token never goes over plain http to another machine."""
+    env = dict(os.environ) if env is None else env
+    headers: dict[str, str] = {}
+    token = env.get("IAKARE_API_TOKEN", "").strip()
+    if token:
+        parsed = urllib.parse.urlsplit(url)
+        if parsed.scheme != "https" and parsed.hostname not in LOOPBACK_HOSTS:
+            raise ApiError("IAKARE_API_TOKEN is only sent over https (or to this machine): use an https API URL")
+        headers["Authorization"] = f"Bearer {token}"
+    tenant = env.get("IAKARE_API_TENANT", "").strip()
+    if tenant:
+        headers["X-Iakare-Tenant"] = tenant
+    return headers
+
+
 def urllib_transport(method: str, url: str, body: bytes | None, content_type: str | None) -> tuple[int, bytes]:
     req = urllib.request.Request(url, data=body, method=method)  # noqa: S310 - the operator gives the API URL
     if content_type:
         req.add_header("Content-Type", content_type)
+    for name, value in auth_headers(url).items():
+        req.add_header(name, value)
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310
             return int(resp.status), resp.read()
