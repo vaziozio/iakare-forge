@@ -1,8 +1,14 @@
 import { useEffect, useState } from "react";
-import { api, type LocalModels, type StackSummary } from "../api/client";
+import { api, type LocalModels, type Project, type StackSummary } from "../api/client";
+
+export interface ProjectStacks {
+  project: Project;
+  stacks: StackSummary[];
+}
 
 export function Home(props: {
-  stacks: StackSummary[];
+  /** Every project with its stacks: opening one switches to its project. */
+  groups: ProjectStacks[];
   onWizard: () => void;
   onHitl: () => void;
   onDemo: () => void;
@@ -82,21 +88,28 @@ export function Home(props: {
         </button>
       </section>
 
-      {props.stacks.length > 0 && (
+      {props.groups.some((g) => g.stacks.length > 0) && (
         <section className="recent">
           <h4>Your architectures</h4>
-          <ul>
-            {props.stacks.map((s) => (
-              <li key={s.id}>
-                <button className="recent-item" onClick={() => props.onOpen(s.id)}>
-                  <strong>{s.name}</strong>
-                  <span className="muted small">
-                    {s.latestRevision ? `r${s.latestRevision}` : "draft"} · updated {new Date(s.updatedAt).toLocaleString()}
-                  </span>
-                </button>
-              </li>
+          {props.groups
+            .filter((g) => g.stacks.length > 0)
+            .map((g) => (
+              <div key={g.project.id} className="recent-project">
+                {props.groups.length > 1 && <h5 className="muted">{g.project.name}</h5>}
+                <ul>
+                  {g.stacks.map((s) => (
+                    <li key={s.id}>
+                      <button className="recent-item" onClick={() => props.onOpen(s.id)}>
+                        <strong>{s.name}</strong>
+                        <span className="muted small">
+                          {s.latestRevision ? `r${s.latestRevision}` : "draft"} · updated {new Date(s.updatedAt).toLocaleString()}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
         </section>
       )}
     </div>

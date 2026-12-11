@@ -1,6 +1,7 @@
 import { ReactFlowProvider } from "@xyflow/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, problemDiagnostics, type Candidate, type StackSummary, type WizardInput } from "./api/client";
+import type { ProjectStacks } from "./components/Home";
 import { Canvas } from "./components/Canvas";
 import { DiagnosticsPanel } from "./components/DiagnosticsPanel";
 import { HitlScreen } from "./components/HitlScreen";
@@ -63,6 +64,8 @@ function Studio() {
   const [wizardNoteHidden, setWizardNoteHidden] = useState(false);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [stacks, setStacks] = useState<StackSummary[]>([]);
+  // Every project's stacks, for the home page (the editor works in one project at a time).
+  const [groups, setGroups] = useState<ProjectStacks[]>([]);
   const [stackId, setStackId] = useState<string | null>(null);
   const [draftVersion, setDraftVersion] = useState(0);
   const [latestRevision, setLatestRevision] = useState(0);
@@ -104,6 +107,12 @@ function Studio() {
     return list;
   }, []);
 
+  const refreshGroups = useCallback(async () => {
+    const projects = await api.projects();
+    const lists = await Promise.all(projects.map((p) => api.stacks(p.id)));
+    setGroups(projects.map((project, i) => ({ project, stacks: lists[i] ?? [] })));
+  }, []);
+
   // Boot: catalog, default project, most recent stack. Guarded: StrictMode runs effects twice in dev.
   const booted = useRef(false);
   useEffect(() => {
@@ -131,6 +140,7 @@ function Studio() {
         if (!project) throw new Error("No project available");
         setProjectId(project.id);
         const list = await refreshStacks(project.id);
+        await refreshGroups();
         if (hash === "#hitl") setView({ name: "hitl" });
         else if (hash === "#demo") setView({ name: "wizard", demo: "gemini" });
         else if (hash === "#demo-local") setView({ name: "wizard", demo: "local" });
@@ -139,7 +149,7 @@ function Studio() {
         setBootError(err instanceof Error ? err.message : String(err));
       }
     })();
-  }, [refreshStacks, openStack]);
+  }, [refreshStacks, refreshGroups, openStack]);
 
   // Autosave to localStorage so a refresh never loses the draft.
   useEffect(() => {
@@ -300,8 +310,9 @@ function Studio() {
 
   const goHome = useCallback(() => {
     if (projectId) void refreshStacks(projectId);
+    void refreshGroups();
     setView({ name: "home" });
-  }, [projectId, refreshStacks]);
+  }, [projectId, refreshStacks, refreshGroups]);
 
   // Keyboard shortcuts (inputs keep their own undo).
   useEffect(() => {
@@ -349,14 +360,14 @@ function Studio() {
     return (
       <div className="app">
         <Home
-          stacks={stacks}
+          groups={groups}
           onDemo={() => setView({ name: "wizard", demo: "gemini" })}
           onLocalDemo={() => setView({ name: "wizard", demo: "local" })}
           onWizard={() => setView({ name: "wizard", demo: false })}
           onHitl={() => setView({ name: "hitl" })}
           onBlank={() => void newStack()}
           onImport={(f) => void importFile(f)}
-          onOpen={(id) => void openStack(id)}
+          onOpen={(id) => void openAnyStack(id)}
         />
         {toast && (
           <div className={`toast ${toast.kind}`} role="status" onClick={() => setToast(null)}>
