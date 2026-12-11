@@ -14,7 +14,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from iakare_api.config import Settings
@@ -257,6 +257,7 @@ async def knowledge_upload(
     """Raw file body (any Content-Type); the type is detected from content, never trusted from the client."""
     stack = get_stack(session, settings.tenant_id, stack_id)
     _, plan = knowledge.ingestion_plan(session, stack, registry)
+    knowledge.ensure_not_reindexing(session, knowledge.get_kb(session, stack, plan.vector.qid, create=False))
     limit = min(settings.max_upload_bytes, int(plan.upload.config.get("maxFileBytes") or settings.max_upload_bytes))
     data = await _read_body(request, limit)
     name = filename.replace("\\", "/").rsplit("/", 1)[-1].strip() or "document"
@@ -295,6 +296,7 @@ async def knowledge_patch(
     doc, kb = knowledge.get_document(session, stack, document_id)
     if principal != doc.created_by:
         raise ProblemError(403, "Only the uploader can change visibility")
+    knowledge.ensure_not_reindexing(session, kb)
     try:
         await knowledge.set_visibility(session, deps, doc, kb, body.visibility)
     except RuntimeFailure as exc:
@@ -312,6 +314,7 @@ async def knowledge_delete(
     doc, kb = knowledge.get_document(session, stack, document_id)
     if principal != doc.created_by and "*" not in doc.acl:
         raise ProblemError(404, "Document not found")  # private documents of others are not disclosed
+    knowledge.ensure_not_reindexing(session, kb)
     try:
         await knowledge.delete_document(session, deps, doc, kb)
     except RuntimeFailure as exc:
@@ -324,9 +327,10 @@ async def knowledge_delete(
 @api.post("/stacks/{stack_id}/knowledge/documents/{document_id}/retry", status_code=status.HTTP_202_ACCEPTED)
 def knowledge_retry(stack_id: str, document_id: str, session: SessionDep, settings: SettingsDep, principal: PrincipalDep) -> dict[str, Any]:
     stack = get_stack(session, settings.tenant_id, stack_id)
-    doc, _ = knowledge.get_document(session, stack, document_id)
+    doc, kb = knowledge.get_document(session, stack, document_id)
     if principal != doc.created_by and "*" not in doc.acl:
         raise ProblemError(404, "Document not found")
+    knowledge.ensure_not_reindexing(session, kb)
     if doc.status != "failed":
         raise ProblemError(409, "Only failed documents can be retried", f"The document is {doc.status}.")
     knowledge.requeue(session, doc)
@@ -345,6 +349,11 @@ def knowledge_reindex(stack_id: str, session: SessionDep, settings: SettingsDep,
     pending = next((j for j in active if j.payload.get("kbId") == kb.id), None)
     if pending is not None:
         return {"jobId": pending.id, "status": pending.status}
+    busy = session.scalar(
+        select(func.count()).select_from(Document).where(Document.kb_id == kb.id, Document.status.in_(("queued", "processing")))
+    )
+    if busy:
+        raise ProblemError(409, "Documents are being ingested", f"Reindex when the {busy} document(s) being ingested are done.")
     job = knowledge.enqueue(session, stack.tenant_id, "reindex", {"kbId": kb.id}, f"reindex:{kb.id}:{uuid.uuid4().hex}")
     audit(session, stack.tenant_id, stack.project_id, "knowledge.reindex", "knowledge_base", kb.id, {"revision": row.revision})
     session.commit()

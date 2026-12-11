@@ -7,6 +7,7 @@ served through an alias (ik_<key>), so a reindex swaps atomically and a failed b
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import uuid
 from datetime import timedelta
@@ -186,7 +187,12 @@ async def delete_document(session: Session, deps: RuntimeDeps, doc: Document, kb
     """Remove vectors first, then text; the row stays as a tombstone so audits keep the history."""
     for name in _collections(session, kb):
         await deps.index.delete_document(name, doc.id)
-    session.query(ChunkRow).filter(ChunkRow.document_id == doc.id).delete()
+    removed = session.query(ChunkRow).filter(ChunkRow.document_id == doc.id).delete()
+    if removed:  # the index versions holding this document's points count them no longer
+        for version in session.scalars(
+            select(IndexVersion).where(IndexVersion.kb_id == kb.id, IndexVersion.status.in_(("building", "published")))
+        ):
+            version.chunk_count = max(0, version.chunk_count - removed)
     session.query(DocumentBlob).filter(DocumentBlob.document_id == doc.id).delete()
     doc.status, doc.chunk_count, doc.updated_at = "deleted", 0, utcnow()
 
@@ -281,35 +287,14 @@ async def _parse(session: Session, deps: RuntimeDeps, tenant: str, plan: Ingesti
     return result.parsed, f"http:{result.parser}"
 
 
-def _payload(doc: Document, kb: KnowledgeBase, chunk: ChunkRow) -> dict[str, Any]:
-    # Only identifiers and ACL in the vector store; the text stays in the database (verified at query time).
-    return {"document_id": doc.id, "kb_id": kb.id, "acl": list(doc.acl), "page": chunk.page, "ordinal": chunk.ordinal}
-
-
-async def run_ingest(session: Session, deps: RuntimeDeps, registry: Registry, payload: dict[str, Any]) -> None:
-    doc = session.get(Document, payload["documentId"])
-    if doc is None or doc.status == "deleted":
-        return
-    kb = session.get(KnowledgeBase, doc.kb_id)
-    stack = session.get(Stack, kb.stack_id) if kb else None
-    rev = (
-        session.scalar(select(StackRevision).where(StackRevision.stack_id == stack.id, StackRevision.revision == doc.revision))
-        if stack
-        else None
-    )
-    if kb is None or stack is None or rev is None:
-        raise RuntimeFailure(ErrorCode.not_found, "knowledge base or revision no longer exists", retryable=False)
-    try:
-        plan = compile_ingestion(revision_spec(rev), registry)
-    except NotRunnable as exc:
-        raise RuntimeFailure(ErrorCode.unsupported, str(exc)[:400], retryable=False) from exc
-    doc.status = "processing"
-    session.commit()
-
+async def _parse_and_chunk(
+    session: Session, deps: RuntimeDeps, tenant: str, plan: IngestionPlan, doc: Document, kb: KnowledgeBase
+) -> tuple[Parsed, str, list[ChunkRow]]:
+    """Parse the stored original with the plan's parser and chunk it with its chunker (in memory, nothing written)."""
     blob = session.get(DocumentBlob, doc.id)
     if blob is None:
         raise RuntimeFailure(ErrorCode.not_found, "uploaded content is missing", retryable=False)
-    parsed, parser_version = await _parse(session, deps, stack.tenant_id, plan, doc, blob.data)
+    parsed, parser_version = await _parse(session, deps, tenant, plan, doc, blob.data)
     behaviour = CHUNKER_VERSIONS.get(plan.chunker.version)
     if behaviour is None:
         raise RuntimeFailure(ErrorCode.unsupported, f"no chunker for chunker.recursive@{plan.chunker.version}", retryable=False)
@@ -336,6 +321,70 @@ async def run_ingest(session: Session, deps: RuntimeDeps, registry: Registry, pa
         )
         for c in chunks
     ]
+    return parsed, parser_version, rows
+
+
+def ingestion_signature(plan: IngestionPlan) -> str:
+    """What decides a document's chunks: the parser and the chunker, each with its version and settings (M2-F2).
+    Credentials and the embedder are not part of it (the embedder has its own fingerprint)."""
+    parts = [[n.component, n.version, n.config] for n in (plan.parser, plan.chunker)]
+    return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def stale_documents(session: Session, registry: Registry, stack: Stack, kb: KnowledgeBase, current: IngestionPlan) -> int:
+    """Indexed documents whose revision parsed or chunked them differently from `current` (a reindex re-chunks them)."""
+    want = ingestion_signature(current)
+    revisions = session.execute(
+        select(Document.revision, func.count()).where(Document.kb_id == kb.id, Document.status == "indexed").group_by(Document.revision)
+    ).all()
+    stale = 0
+    for number, count in revisions:
+        rev = session.scalar(select(StackRevision).where(StackRevision.stack_id == stack.id, StackRevision.revision == number))
+        try:
+            same = rev is not None and ingestion_signature(compile_ingestion(revision_spec(rev), registry)) == want
+        except NotRunnable:
+            same = False
+        stale += 0 if same else int(count)
+    return stale
+
+
+def reindex_pending(session: Session, kb: KnowledgeBase) -> bool:
+    """A reindex of this knowledge base is queued or running: documents must not change under it."""
+    jobs = session.scalars(select(Job).where(Job.kind == "reindex", Job.status.in_(("queued", "running")))).all()
+    return any(j.payload.get("kbId") == kb.id for j in jobs)
+
+
+def ensure_not_reindexing(session: Session, kb: KnowledgeBase | None) -> None:
+    if kb is not None and reindex_pending(session, kb):
+        raise ProblemError(409, "Reindex in progress", "The knowledge base is being reindexed; try again when it finishes.")
+
+
+def _payload(doc: Document, kb: KnowledgeBase, chunk: ChunkRow) -> dict[str, Any]:
+    # Only identifiers and ACL in the vector store; the text stays in the database (verified at query time).
+    return {"document_id": doc.id, "kb_id": kb.id, "acl": list(doc.acl), "page": chunk.page, "ordinal": chunk.ordinal}
+
+
+async def run_ingest(session: Session, deps: RuntimeDeps, registry: Registry, payload: dict[str, Any]) -> None:
+    doc = session.get(Document, payload["documentId"])
+    if doc is None or doc.status == "deleted":
+        return
+    kb = session.get(KnowledgeBase, doc.kb_id)
+    stack = session.get(Stack, kb.stack_id) if kb else None
+    rev = (
+        session.scalar(select(StackRevision).where(StackRevision.stack_id == stack.id, StackRevision.revision == doc.revision))
+        if stack
+        else None
+    )
+    if kb is None or stack is None or rev is None:
+        raise RuntimeFailure(ErrorCode.not_found, "knowledge base or revision no longer exists", retryable=False)
+    try:
+        plan = compile_ingestion(revision_spec(rev), registry)
+    except NotRunnable as exc:
+        raise RuntimeFailure(ErrorCode.unsupported, str(exc)[:400], retryable=False) from exc
+    doc.status = "processing"
+    session.commit()
+
+    parsed, parser_version, rows = await _parse_and_chunk(session, deps, stack.tenant_id, plan, doc, kb)
     fingerprint = embedding_fingerprint(plan.embedder.config)
     version = active_version(session, kb)
     if version is not None and version.fingerprint != fingerprint:
@@ -364,7 +413,7 @@ async def run_ingest(session: Session, deps: RuntimeDeps, registry: Registry, pa
     if publish:
         await deps.index.publish(alias_name(kb.kb_key), collection)
 
-    session.query(ChunkRow).filter(ChunkRow.document_id == doc.id).delete()
+    replaced = session.query(ChunkRow).filter(ChunkRow.document_id == doc.id).delete()
     session.add_all(rows)
     if version is None:
         version = IndexVersion(
@@ -378,7 +427,7 @@ async def run_ingest(session: Session, deps: RuntimeDeps, registry: Registry, pa
         )
         session.add(version)
     version.dimensions = dimensions
-    version.chunk_count += len(rows)
+    version.chunk_count = max(0, version.chunk_count - replaced) + len(rows)
     if publish:
         version.status, version.published_at = "published", utcnow()
         kb.active_version = version.version
@@ -389,7 +438,9 @@ async def run_ingest(session: Session, deps: RuntimeDeps, registry: Registry, pa
 
 
 async def run_reindex(session: Session, deps: RuntimeDeps, registry: Registry, payload: dict[str, Any]) -> None:
-    """Re-embed every indexed chunk into a new collection, then swap the alias atomically."""
+    """Rebuild the index from the stored originals with the latest saved revision (M2-F2): parse and chunk every indexed
+    document again, embed into a new collection, then swap the alias. Network calls come first and database writes
+    last; any failure before the commit leaves the published index and its chunks as they were."""
     kb = session.get(KnowledgeBase, payload["kbId"])
     stack = session.get(Stack, kb.stack_id) if kb else None
     if kb is None or stack is None:
@@ -403,6 +454,11 @@ async def run_reindex(session: Session, deps: RuntimeDeps, registry: Registry, p
         raise RuntimeFailure(ErrorCode.unsupported, str(exc)[:400], retryable=False) from exc
     if plan.vector.qid != kb.vector_node:
         raise RuntimeFailure(ErrorCode.invalid_input, "the vector index node changed; documents must be uploaded again", retryable=False)
+    busy = session.scalar(
+        select(func.count()).select_from(Document).where(Document.kb_id == kb.id, Document.status.in_(("queued", "processing")))
+    )
+    if busy:  # their chunks would go to the collection this reindex replaces
+        raise RuntimeFailure(ErrorCode.unavailable, f"{busy} document(s) are still being ingested", retryable=True)
     number = (session.scalar(select(func.max(IndexVersion.version)).where(IndexVersion.kb_id == kb.id)) or 0) + 1
     new = IndexVersion(
         tenant_id=kb.tenant_id,
@@ -415,21 +471,45 @@ async def run_reindex(session: Session, deps: RuntimeDeps, registry: Registry, p
     )
     session.add(new)
     session.commit()
-    pairs = session.execute(
-        select(ChunkRow, Document)
-        .join(Document, Document.id == ChunkRow.document_id)
-        .where(ChunkRow.kb_id == kb.id, Document.status == "indexed")
-        .order_by(ChunkRow.document_id, ChunkRow.ordinal)
-    ).all()
+    indexed = select(Document).where(Document.kb_id == kb.id, Document.status == "indexed")
+    docs = list(session.scalars(indexed.order_by(Document.created_at, Document.id)))
+    snapshot = {d.id: (d.status, tuple(d.acl)) for d in docs}
+    old = active_version(session, kb)
+    published = False
     try:
+        built: list[tuple[Document, Parsed, str, list[ChunkRow]]] = []
+        for d in docs:
+            try:
+                parsed, parser_version, rows = await _parse_and_chunk(session, deps, stack.tenant_id, plan, d, kb)
+            except RuntimeFailure as exc:
+                raise RuntimeFailure(exc.code, f"{d.filename}: {exc.message}"[:400], retryable=exc.retryable) from exc
+            built.append((d, parsed, parser_version, rows))
+        pairs = [(c, d) for d, _, _, rows in built for c in rows]
+        dimensions: int | None = None
         if pairs:
             vectors = await _embed_all(deps, session, stack.tenant_id, plan, [c.text for c, _ in pairs])
-            new.dimensions = len(vectors[0])
-            await deps.index.ensure_collection(new.collection, new.dimensions)
+            dimensions = len(vectors[0])
+            await deps.index.ensure_collection(new.collection, dimensions)
             await deps.index.upsert(new.collection, [(c.id, v, _payload(d, kb, c)) for (c, d), v in zip(pairs, vectors, strict=True)])
-        old = active_version(session, kb)
+        session.expire_all()  # read the documents again: none may have changed while this ran (drops unflushed edits)
+        now = {d.id: (d.status, tuple(d.acl)) for d in session.scalars(select(Document).where(Document.id.in_(snapshot)))}
+        if now != snapshot:
+            raise RuntimeFailure(ErrorCode.unavailable, "documents changed during the reindex; it will run again", retryable=True)
         if pairs:
             await deps.index.publish(alias_name(kb.kb_key), new.collection)
+            published = True
+        # Database writes, one transaction: chunks, documents, index versions.
+        new = session.get(IndexVersion, new.id) or new
+        new.dimensions = dimensions
+        for d, parsed, parser_version, rows in built:
+            doc = session.get(Document, d.id)
+            assert doc is not None
+            session.query(ChunkRow).filter(ChunkRow.document_id == doc.id).delete()
+            session.add_all(rows)
+            doc.pages, doc.chunk_count, doc.warning, doc.parser_version = parsed.total_pages, len(rows), parsed.warning, parser_version
+            doc.revision, doc.updated_at = row.revision, utcnow()
+        old = active_version(session, kb)
+        if pairs:
             new.status, new.published_at, new.chunk_count = "published", utcnow(), len(pairs)
             kb.active_version = number
         else:
@@ -438,10 +518,13 @@ async def run_reindex(session: Session, deps: RuntimeDeps, registry: Registry, p
         if old is not None and old.version != number:
             old.status = "superseded"
         session.commit()
+        log.info("reindexed kb=%s documents=%d chunks=%d version=%d revision=%d", kb.id, len(built), len(pairs), number, row.revision)
         if old is not None and old.version != number:
             await deps.index.drop(old.collection)
     except Exception:
         session.rollback()
+        if published and old is not None:  # the alias moved but the database did not: point it back
+            await deps.index.publish(alias_name(kb.kb_key), old.collection)
         failed = session.get(IndexVersion, new.id)
         if failed is not None:
             failed.status = "failed"

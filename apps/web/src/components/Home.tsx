@@ -4,6 +4,7 @@ import { api, type LocalModels, type StackSummary } from "../api/client";
 export function Home(props: {
   stacks: StackSummary[];
   onWizard: () => void;
+  onHitl: () => void;
   onDemo: () => void;
   onLocalDemo: () => void;
   onBlank: () => void;
@@ -72,6 +73,13 @@ export function Home(props: {
             }}
           />
         </label>
+      </section>
+
+      <section className="recent">
+        <button className="recent-item" onClick={props.onHitl}>
+          <strong>HITL actions</strong>
+          <span className="muted small">Work that waits on a person: golden-set cases to review, across every project.</span>
+        </button>
       </section>
 
       {props.stacks.length > 0 && (

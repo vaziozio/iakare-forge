@@ -1,5 +1,16 @@
 # Progress
 
+## 2026-12-11 — Re-chunk on reindex (M2-F2), HITL actions (ADR-0034)
+
+| Check | Evidence |
+|---|---|
+| Re-chunk on reindex | Dev API (SQLite, Qdrant, the IMDb parser service), stack chunk-512 of the IMDb case.<br>1. Revision 4 with `chunkSize` 256: the Run panel reported 20 documents chunked with an earlier version.<br>2. *Reindex*, no upload: index v2 with 245 chunks, equal to a local count of the originals at 256/64 on recursive@2.<br>3. "Which 2019 film had the most IMDb votes, and what was its rating?" answered "Joker … 1.6 million votes … 8.3", citing `imdb-movies-2019.csv` p. 3; checked against the CSV.<br>4. Revision 5 back to 512, reindex: index v3, 146 chunks, the case's original count. |
+| Bug found on the way | An index version's chunk count only grew. v1 showed 458, from 166 + 146 + 146 over two delete-and-upload rounds; the real count was 146. Fixed and tested. |
+| HITL actions | `#hitl` lists `imdb-golden-2006-2025` v1 (23 cases, none reviewed).<br>- *Check source* on the 2006 case showed the "most voted films" section with The Departed at #1, 1.5M votes.<br>- All 20 answerable cases have a passage with their expected text.<br>- The 3 negatives have none to search (rubric).<br>- Substring matching found "22" inside other numbers, so matching is now on whole words.<br>- Approve and Undo were tried without saving: no case was approved on the user's behalf. |
+| Gates | ruff clean, mypy clean (109 files); pytest on SQLite 616 tests, 0 failures, 4 skipped; PostgreSQL 17 integration 131 tests, 0 failures, 3 skipped; web prettier, lint, typecheck clean, vitest 48 passed, build ok; schema export unchanged; `iakare validate` passes on both examples; gitleaks on the changed files: no leaks. |
+
+Not done: the review of the IMDb golden set itself, which is the owner's; more kinds in the HITL queue (BACKLOG M4-17).
+
 ## 2026-12-09 — IMDb ratings case: parser service over HTTP, chunk sizes compared, Gemini as judge, headings kept with their text (ADR-0033)
 
 A docs-QA assistant over IMDb ratings by year (2006–2025, one CSV per year from the public scrape behind the Kaggle

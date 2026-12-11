@@ -118,7 +118,8 @@ component; the chunking strategy selector keeps a node's older version listed un
 moving to another version of the same component keeps its settings. Splitting *at* headings stays the job of the
 planned structure-aware chunker (`chunker.structure`).
 
-Consequences: upgrading a design to 0.2.0 is a new revision, and its documents must be uploaded again to be
-re-chunked (a reindex re-embeds stored chunks and does not re-chunk). On 0.2.0, text without Markdown headings,
+Consequences: upgrading a design to 0.2.0 is a new revision; its documents must be uploaded again to be
+re-chunked (a reindex re-embeds stored chunks and does not re-chunk). *Update 2026-12-11:* a reindex now parses
+and chunks the stored originals with the latest revision (BACKLOG M2-F2), so no upload is needed. On 0.2.0, text without Markdown headings,
 including PDF text layers, chunks exactly as on 0.1.0. Measured on the IMDb golden set (23 cases, Gemini judge),
 0.1.0 → 0.2.0: pass rate 0.83 → 1.0 at 512 and 0.52 → 0.96 at 256.

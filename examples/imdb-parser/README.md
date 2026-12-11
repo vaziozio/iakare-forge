@@ -33,3 +33,11 @@ Add a *Parser service (HTTP)* node between the upload and the chunker, with `bas
 `mimeTypes` `["text/csv"]`, and allow `text/csv` on the upload node. The SSRF guard checks the address and the
 port before every request: private addresses are allowed in a self-hosted API by default, but 8092 is not a
 default port, so start the API with `IAKARE_EXTRA_ENDPOINT_PORTS=8092`.
+
+## Scripts
+
+- `scripts/split_years.py`: splits the scraped parquet into one CSV per release year, the layout this service reads.
+  It needs pyarrow; install it in a throwaway virtual environment, it is not a dependency of the platform.
+- `scripts/golden.py`: writes the golden set. That is one question per year with labels computed by this service's
+  own functions, plus three negative questions judged by rubric. The cases are marked `generatedBy` and stay
+  unreviewed until a person approves them in *HITL actions*.

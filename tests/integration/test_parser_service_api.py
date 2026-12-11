@@ -186,3 +186,84 @@ def test_ingestion_holds_no_write_lock_while_it_calls_the_network(rt, db_url):
     drain()
     assert writable == {"embed": True, "ensure_collection": True, "upsert": True, "publish": True}
     assert client.get(f"/api/v1/stacks/{sid}/knowledge").json()["items"][0]["status"] == "indexed"
+
+
+def _revise(client: TestClient, sid: str, change: Any) -> None:
+    """Save a new revision with `change(spec)` applied to the draft."""
+    stack = client.get(f"/api/v1/stacks/{sid}")
+    spec = stack.json()["draft"]
+    change(spec)
+    put = client.put(f"/api/v1/stacks/{sid}/draft", json={"document": spec}, headers={"If-Match": stack.headers["ETag"]})
+    assert put.status_code == 200, put.text
+    assert client.post(f"/api/v1/stacks/{sid}/revisions", json={"message": "changed"}).status_code in (200, 201)
+
+
+def _set_node(spec: dict[str, Any], prefix: str, **fields: Any) -> None:
+    node = next(n for n in spec["nodes"] if n["componentRef"].startswith(prefix))
+    node.update(fields)
+
+
+def test_reindex_rechunks_from_the_stored_originals(rt):
+    # M2-F2: a new revision with another chunker version (or size) applies to documents already indexed, through a
+    # reindex that parses and chunks the stored originals again; before, it only re-embedded the stored chunks.
+    client, _, calls, drain = rt
+    sid = _stack(client, _design("chunker.recursive@0.1.0", {"chunkSize": 128, "overlap": 0}))
+    assert _upload(client, sid, "imdb-movies-2011.csv", _csv(FILMS)).status_code == 201
+    drain()
+    pages = [Page(s.number, normalize(s.text)) for s in report(_csv(FILMS))]
+    before = len(chunk_pages(pages, chunk_size=128, overlap=0, namespace="x"))
+    after = len(chunk_pages(pages, chunk_size=128, overlap=0, namespace="x", keep_headings=True))
+    assert after < before
+    status = client.get(f"/api/v1/stacks/{sid}/runtime/status").json()["knowledge"]
+    assert status["chunks"] == before and status["staleDocuments"] == 0 and status["reindexing"] is False
+
+    _revise(client, sid, lambda s: _set_node(s, "chunker.", componentRef="chunker.recursive@0.2.0"))
+    assert client.get(f"/api/v1/stacks/{sid}/runtime/status").json()["knowledge"]["staleDocuments"] == 1
+    parsed_before = len(calls)
+    job = client.post(f"/api/v1/stacks/{sid}/knowledge/reindex")
+    assert job.status_code == 202
+    # Documents must not change under a reindex.
+    assert _upload(client, sid, "imdb-movies-2012.csv", _csv(FILMS)).status_code == 409
+    doc_id = client.get(f"/api/v1/stacks/{sid}/knowledge").json()["items"][0]["id"]
+    assert client.delete(f"/api/v1/stacks/{sid}/knowledge/documents/{doc_id}").status_code == 409
+    drain()
+
+    status = client.get(f"/api/v1/stacks/{sid}/runtime/status").json()["knowledge"]
+    assert status["activeVersion"] == 2 and status["chunks"] == after and status["staleDocuments"] == 0
+    doc = client.get(f"/api/v1/stacks/{sid}/knowledge").json()["items"][0]
+    assert doc["chunks"] == after and doc["parser"] == "http:imdb-year@1"
+    assert len(calls) == parsed_before + 1  # the original went through the parser service again
+    r = client.post(f"/runtime/v1/apps/{sid}/invoke", json={"question": "Which 2011 film had the most votes?"})
+    assert r.status_code == 200 and r.json()["citations"]
+
+
+def test_a_failed_reindex_leaves_the_published_index_as_it_was(rt):
+    client, _, _, drain = rt
+    sid = _stack(client, _design())
+    assert _upload(client, sid, "imdb-movies-2011.csv", _csv(FILMS)).status_code == 201
+    drain()
+    before = client.get(f"/api/v1/stacks/{sid}/runtime/status").json()["knowledge"]
+
+    # The new revision's parser no longer reads CSV: parsing the stored original fails during the reindex.
+    _revise(client, sid, lambda s: _set_node(s, "parser.", config={"baseUrl": "http://parser.example", "mimeTypes": ["text/plain"]}))
+    assert client.post(f"/api/v1/stacks/{sid}/knowledge/reindex").status_code == 202
+    drain()
+
+    after = client.get(f"/api/v1/stacks/{sid}/runtime/status").json()["knowledge"]
+    assert after["activeVersion"] == before["activeVersion"] and after["chunks"] == before["chunks"]
+    assert after["reindexing"] is False and after["staleDocuments"] == 1
+    assert client.get(f"/api/v1/stacks/{sid}/knowledge").json()["items"][0]["chunks"] == before["chunks"]
+    r = client.post(f"/runtime/v1/apps/{sid}/invoke", json={"question": "Which 2011 film had the most votes?"})
+    assert r.status_code == 200 and r.json()["citations"]
+
+
+def test_reindex_waits_for_documents_being_ingested(rt):
+    client, _, _, drain = rt
+    sid = _stack(client, _design())
+    assert _upload(client, sid, "imdb-movies-2011.csv", _csv(FILMS)).status_code == 201
+    drain()
+    assert _upload(client, sid, "imdb-movies-2012.csv", _csv([{**f, "release_date": "2012-05-01"} for f in FILMS])).status_code == 201
+    r = client.post(f"/api/v1/stacks/{sid}/knowledge/reindex")
+    assert r.status_code == 409 and "being ingested" in r.json()["title"]
+    drain()
+    assert client.post(f"/api/v1/stacks/{sid}/knowledge/reindex").status_code == 202

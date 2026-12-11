@@ -22,9 +22,10 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
 - PDFs without a text layer (scans) fail with "OCR not supported"; PDFs with almost no text (mostly images) are
   indexed with a warning on the document, since only that little text can be searched. Encrypted PDFs are refused.
   Documents indexed before this check show no warning until they are uploaded again.
-- **Reindex re-embeds the stored chunks**; a changed chunk size/overlap only applies to documents uploaded afterwards
-  (BACKLOG M2-F2). The previous collection is dropped right after the alias swap; a query in flight at that instant can
-  fail once.
+- **A reindex rebuilds the whole knowledge base.** It parses, chunks and embeds every indexed document again from
+  the stored original (BACKLOG M2-F2), so it costs one embedding call per chunk and calls the parser service again for
+  each document. Uploads, deletes, visibility changes and retries answer 409 until it finishes. The previous
+  collection is dropped right after the alias swap; a query in flight at that instant can fail once.
 - Usage numbers are **provider-reported** token counts. **Cost is an estimate** (ADR-0022) from a dated price table
   kept in the repository: it goes stale when a provider changes prices until the table is updated; cached, batch and
   regional prices are not applied; embeddings, tool servers and infrastructure are not included; models not in the
@@ -124,8 +125,12 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
   its own (no data, but ranked first); move such designs to 0.2.0, which keeps a Markdown heading with the text after
   it. On either version a long section is still cut by size and only its first chunk carries the heading; headings
   that are not Markdown (`#`), such as those of a PDF text layer, are not recognised. Splitting at headings is the
-  planned structure-aware chunker (BACKLOG M3-21). Changing the version needs the documents uploaded again: a
-  reindex re-embeds the stored chunks.
+  planned structure-aware chunker (BACKLOG M3-21). After changing the version, save the design and reindex: the
+  stored originals are chunked again, no upload needed.
+- **HITL actions (ADR-0034).** *Reviewed* means someone with access to this studio approved the case. There is no
+  login yet (M5-A2), and the case does not record who approved it. The source check finds the expected text as
+  whole words: a right label worded differently from every passage is flagged, and the reviewer decides. Deployment
+  approvals and tool confirmations are not in the queue yet (BACKLOG M4-17).
 - **Retrieval labels are per document.** `recallAtK`, MRR and nDCG compare document names, so they read 1.0 when
   only a heading-only chunk of the right document was retrieved. Read them with the answer checks.
 

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, problemDiagnostics, type Candidate, type StackSummary, type WizardInput } from "./api/client";
 import { Canvas } from "./components/Canvas";
 import { DiagnosticsPanel } from "./components/DiagnosticsPanel";
+import { HitlScreen } from "./components/HitlScreen";
 import { Home } from "./components/Home";
 import { Inspector } from "./components/Inspector";
 import { Palette } from "./components/Palette";
@@ -47,7 +48,7 @@ export function App() {
 }
 
 type Demo = false | "gemini" | "local";
-type View = { name: "home" } | { name: "wizard"; demo: Demo } | { name: "editor" };
+type View = { name: "home" } | { name: "wizard"; demo: Demo } | { name: "editor" } | { name: "hitl" };
 
 function Studio() {
   const doc = useEditor((s) => s.doc);
@@ -130,7 +131,8 @@ function Studio() {
         if (!project) throw new Error("No project available");
         setProjectId(project.id);
         const list = await refreshStacks(project.id);
-        if (hash === "#demo") setView({ name: "wizard", demo: "gemini" });
+        if (hash === "#hitl") setView({ name: "hitl" });
+        else if (hash === "#demo") setView({ name: "wizard", demo: "gemini" });
         else if (hash === "#demo-local") setView({ name: "wizard", demo: "local" });
         else if (linked && list.some((s) => s.id === linked)) await openStack(linked);
       } catch (err) {
@@ -285,6 +287,17 @@ function Studio() {
     [projectId, stacks, refreshStacks, openStack],
   );
 
+  // A stack of any project (the HITL screen lists every project's work).
+  const openAnyStack = useCallback(
+    async (id: string) => {
+      const s = await api.stack(id);
+      setProjectId(s.projectId);
+      await refreshStacks(s.projectId);
+      await openStack(id);
+    },
+    [refreshStacks, openStack],
+  );
+
   const goHome = useCallback(() => {
     if (projectId) void refreshStacks(projectId);
     setView({ name: "home" });
@@ -324,6 +337,14 @@ function Studio() {
     );
   }
 
+  if (view.name === "hitl" && projectId) {
+    return (
+      <div className="app">
+        <HitlScreen onHome={goHome} onOpenStack={(id) => void openAnyStack(id)} />
+      </div>
+    );
+  }
+
   if (view.name === "home" || !projectId) {
     return (
       <div className="app">
@@ -332,6 +353,7 @@ function Studio() {
           onDemo={() => setView({ name: "wizard", demo: "gemini" })}
           onLocalDemo={() => setView({ name: "wizard", demo: "local" })}
           onWizard={() => setView({ name: "wizard", demo: false })}
+          onHitl={() => setView({ name: "hitl" })}
           onBlank={() => void newStack()}
           onImport={(f) => void importFile(f)}
           onOpen={(id) => void openStack(id)}
@@ -367,6 +389,7 @@ function Studio() {
     <div className="app">
       <TopBar
         latestRevision={latestRevision}
+        onHitl={() => setView({ name: "hitl" })}
         busy={busy}
         paletteOpen={paletteOpen}
         runOpen={runOpen}
@@ -429,7 +452,12 @@ function Studio() {
             <button className="side-close link" aria-label="Close run panel" onClick={() => setRunOpen(false)}>
               ✕
             </button>
-            <RunPanel stackId={stackId} latestRevision={latestRevision} onSaveVersion={() => commit("Saved from the Run panel")} />
+            <RunPanel
+              stackId={stackId}
+              latestRevision={latestRevision}
+              draftVersion={draftVersion}
+              onSaveVersion={() => commit("Saved from the Run panel")}
+            />
           </div>
         )}
       </main>

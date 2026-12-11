@@ -26,6 +26,8 @@ const PRINCIPAL_KEY = "iakare.principal";
 interface Props {
   stackId: string;
   latestRevision: number;
+  /** Changes on every saved draft: the panel reads the status again ("Save as vN" appears without reopening). */
+  draftVersion?: number;
   onSaveVersion: () => Promise<void>;
 }
 
@@ -39,7 +41,7 @@ function errorText(err: unknown): { text: string; reasons: Reason[] } {
 }
 
 /** Run a saved version: credentials, knowledge base and questions with cited answers (M2). */
-export function RunPanel({ stackId, latestRevision, onSaveVersion }: Props) {
+export function RunPanel({ stackId, latestRevision, draftVersion, onSaveVersion }: Props) {
   const [status, setStatus] = useState<RuntimeStatus | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [principal, setPrincipal] = useState(() => localStorage.getItem(PRINCIPAL_KEY) ?? "local-user");
@@ -67,10 +69,10 @@ export function RunPanel({ stackId, latestRevision, onSaveVersion }: Props) {
   useEffect(() => {
     const t = setTimeout(() => void refresh(), 0); // async fetch; state is set when the response arrives
     return () => clearTimeout(t);
-  }, [refresh, latestRevision]);
+  }, [refresh, latestRevision, draftVersion]);
 
-  // Poll while documents are being ingested.
-  const pending = docs.some((d) => d.status === "queued" || d.status === "processing");
+  // Poll while documents are being ingested or the knowledge base is being reindexed.
+  const pending = docs.some((d) => d.status === "queued" || d.status === "processing") || !!status?.knowledge?.reindexing;
   useEffect(() => {
     if (!pending) return;
     const t = setInterval(() => void refresh(), 2000);
@@ -401,15 +403,24 @@ function Knowledge(props: {
           {kb && (
             <p className="muted small">
               Index {kb.activeVersion ? `v${kb.activeVersion} · ${kb.chunks} chunks · ${kb.fingerprint}` : "not built yet"}{" "}
-              {kb.activeVersion && (
-                <button
-                  className="link small"
-                  title="Re-embed all documents with the embedding model of the latest saved version, then switch atomically"
-                  onClick={() => void run(() => api.reindex(stackId))}
-                >
-                  reindex
-                </button>
+              {kb.reindexing ? (
+                <span>· reindexing…</span>
+              ) : (
+                kb.activeVersion && (
+                  <button
+                    className="link small"
+                    title="Parse, chunk and embed every document again with the latest saved version, then switch atomically"
+                    onClick={() => void run(() => api.reindex(stackId))}
+                  >
+                    reindex
+                  </button>
+                )
               )}
+            </p>
+          )}
+          {kb && kb.staleDocuments > 0 && !kb.reindexing && (
+            <p className="warn-line small" data-testid="stale-documents">
+              {kb.staleDocuments} document(s) were parsed or chunked with an earlier version of the design. Reindex to apply the latest one.
             </p>
           )}
         </>

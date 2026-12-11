@@ -283,6 +283,9 @@ export interface RuntimeStatus {
     fingerprint: string | null;
     chunks: number;
     documents: Record<string, number>;
+    /** Indexed documents parsed or chunked differently from the latest revision (M2-F2): a reindex re-chunks them. */
+    staleDocuments: number;
+    reindexing: boolean;
   } | null;
   vectorStore?: { reachable: boolean };
 }
@@ -736,6 +739,40 @@ export interface EvalCase {
   reviewed?: boolean;
 }
 
+/** HITL actions (ADR-0034): work that waits on a person, across projects. */
+export interface ReviewItem {
+  kind: "golden_set";
+  datasetId: string;
+  name: string;
+  version: number;
+  projectId: string;
+  projectName: string;
+  stackId: string;
+  stackName: string;
+  cases: number;
+  unreviewed: number;
+  createdAt: string;
+}
+
+export interface ReviewGoldenSet extends EvalDataset {
+  projectId: string;
+  projectName: string;
+  stackId: string;
+  stackName: string;
+  latestVersion: number;
+  items: EvalCase[];
+}
+
+/** Passages of a case's relevant documents that contain its expected text (plain matching, no model). */
+export interface ReviewSources {
+  caseId: string;
+  terms: string[];
+  documents: string[];
+  hidden: number;
+  missing: string[];
+  passages: { document: string; page: number; ordinal: number; matched: string[]; text: string }[];
+}
+
 export type DatasetFormat = "json" | "jsonl" | "csv" | "xlsx";
 
 export interface GoldenSuggestion {
@@ -1025,6 +1062,12 @@ export const api = {
       `/api/v1/stacks/${encodeURIComponent(stackId)}/eval/datasets/preview?format=${format}`,
       { method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" } },
     ),
+  reviewQueue: () => request<{ items: ReviewItem[]; notIncluded: string[] }>("/api/v1/review/queue"),
+  reviewGoldenSet: (datasetId: string) => request<ReviewGoldenSet>(`/api/v1/review/golden-sets/${encodeURIComponent(datasetId)}`),
+  reviewSources: (datasetId: string, caseId: string, principal: string) =>
+    request<ReviewSources>(`/api/v1/review/golden-sets/${encodeURIComponent(datasetId)}/sources?caseId=${encodeURIComponent(caseId)}`, {
+      headers: { "X-Iakare-Principal": principal },
+    }),
   saveEvalCases: (stackId: string, name: string, cases: EvalCase[]) =>
     request<EvalDataset>(`/api/v1/stacks/${encodeURIComponent(stackId)}/eval/datasets?name=${encodeURIComponent(name)}&format=json`, {
       method: "POST",

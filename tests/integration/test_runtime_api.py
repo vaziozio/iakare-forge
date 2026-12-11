@@ -159,8 +159,10 @@ def test_upload_ingest_invoke_acl_delete(rt):
     _ask(client, sid, "salary bands for engineers", principal="alice")
     assert "Salary bands" in provider.requests[-1].messages[-1].content
 
-    # Delete removes vectors and text.
+    # Delete removes vectors and text, and the index no longer counts its chunks.
+    assert client.get(f"/api/v1/stacks/{sid}/runtime/status").json()["knowledge"]["chunks"] == 3
     assert client.delete(f"/api/v1/stacks/{sid}/knowledge/documents/{hr_id}", headers={"X-Iakare-Principal": "bob"}).status_code == 204
+    assert client.get(f"/api/v1/stacks/{sid}/runtime/status").json()["knowledge"]["chunks"] == 2
     calls = len(provider.requests)
     _ask(client, sid, "salary bands for engineers", principal="bob")
     assert len(provider.requests) == calls or "Salary bands" not in provider.requests[-1].messages[-1].content

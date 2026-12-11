@@ -154,6 +154,9 @@ def status(session: Session, stack: Stack, registry: Registry, deps: RuntimeDeps
             "fingerprint": version.fingerprint if version else None,
             "chunks": version.chunk_count if version else 0,
             "documents": counts,
+            # M2-F2: documents parsed or chunked differently from this revision; a reindex re-chunks them.
+            "staleDocuments": knowledge.stale_documents(session, registry, stack, kb, ingestion) if kb and ingestion else 0,
+            "reindexing": knowledge.reindex_pending(session, kb) if kb else False,
         }
     return out
 

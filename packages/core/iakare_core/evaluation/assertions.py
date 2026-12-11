@@ -68,6 +68,9 @@ def _fold(text: str) -> str:
     return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 
+fold = _fold  # the same folding for anything that compares expected text with content (ADR-0034 source check)
+
+
 def _match(expected: CallExpect, call: ObservedCall) -> str | None:
     """None when `call` matches; otherwise why not (names only, no values)."""
     if call.tool != expected.tool:

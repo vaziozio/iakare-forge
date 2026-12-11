@@ -5,6 +5,24 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased] — M3: agents with tools
 
 ### Added
+- HITL actions (ADR-0034): a screen of its own (home, *More* menu, `#hitl`) listing work that waits on a person,
+  across every project. It lists golden sets with generated cases nobody reviewed. For each case you can:
+  - approve, edit or reject it;
+  - check its source: passages of the cited documents that contain the expected text as whole words (no model, the
+    reviewer's ACL applied; a missing match flags a possibly wrong label).
+
+  The review is saved as a new dataset version. API: `GET /api/v1/review/queue`,
+  `GET /api/v1/review/golden-sets/{id}` and `GET /api/v1/review/golden-sets/{id}/sources?caseId=`.
+- Re-chunk on reindex (BACKLOG M2-F2):
+  - A reindex parses and chunks every indexed document again from its stored original, with the latest saved
+    revision's parser and chunker, before embedding into a new collection and switching the alias. Changing the chunk
+    size or chunker version no longer needs a new upload.
+  - A failed reindex leaves the published index and its chunks untouched.
+  - While a reindex is queued or running, uploads, deletes, visibility changes and retries answer 409; a reindex
+    waits for documents still being ingested.
+  - `runtime/status` reports `staleDocuments` and `reindexing`; the Run panel shows them and polls during a reindex.
+- `examples/imdb-parser/scripts`: `split_years.py` (parquet to one CSV per year) and `golden.py` (the golden set with
+  labels from the parser's own functions).
 - Parser services over HTTP (ADR-0033): `parser.http@0.1.0` sends each uploaded document to a service you run
   (`POST {baseUrl}/parse`, contract parse@1: raw body, `Content-Type`, `X-Iakare-Filename`, optional bearer from a
   secret reference) and indexes the pages it returns. SSRF guard before every request, no redirects, a reply size
@@ -186,6 +204,11 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   nothing.
 
 ### Fixed
+- An index version's chunk count only grew. Ingestion added to it and deleting a document subtracted nothing, so
+  the IMDb index showed 458 chunks after two delete-and-upload rounds when it held 146. Deletes now subtract, and a
+  re-ingested document replaces its own count.
+- The Run panel offered *Save as vN* for unsaved design changes only after it was closed and opened again. It now
+  reads the status again on every saved draft.
 - Ingestion held SQLite's write lock while it called the embedding provider and the vector store, so concurrent
   uploads failed with `database is locked` (seen with 40 CSV uploads; one Qdrant call took 33 s). Parsing,
   embedding and every Qdrant call now run before the first database write.
