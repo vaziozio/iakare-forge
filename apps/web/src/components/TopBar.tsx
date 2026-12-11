@@ -100,9 +100,12 @@ export function TopBar(p: Props) {
             <MenuItem label="Run validation & record" onPick={p.onValidate} close={close} />
             <MenuItem label="HITL actions" onPick={p.onHitl} hint="work that waits on a person" close={close} />
             <hr />
-            <button role="menuitem" disabled title="Plan/apply (provisioning infrastructure) arrives with the compiler (M4).">
-              Deploy <span className="muted small">not available yet (M4)</span>
-            </button>
+            <MenuItem
+              label="Release…"
+              onPick={() => !p.runOpen && p.onToggleRun()}
+              hint="plan, approve and apply a saved version, in the Run panel"
+              close={close}
+            />
           </div>
         )}
       </div>

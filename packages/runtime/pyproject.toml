@@ -10,7 +10,7 @@ license = "Apache-2.0"
 requires-python = ">=3.12"
 # Versions and licences verified 2026-12-07 (ADR-0009; mcp and jsonschema: ADR-0012).
 dependencies = [
-  "iakare-core==0.1.0",
+  "iakare-core==0.2.0",
   "google-genai==3.7.0",
   "qdrant-client==1.20.0",
   "pypdf==7.3.0",

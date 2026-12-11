@@ -2,9 +2,13 @@
 
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased] — M3: agents with tools
+## [Unreleased]
+
+## [0.2.0] — 2026-12-11 — Runtime, agents with tools, evaluation, release plans, tenancy and roles
 
 ### Added
+- Browser test of the studio that needs no model (`npm run e2e:studio`): import, edit, undo/redo, save, validate,
+  export and version, about 2 seconds. The local demo test also plans a release of v1 (nothing approved).
 - Authentication and roles (ADR-0032, phase A2).
   - `IAKARE_AUTH_MODE=oidc` checks bearer tokens from one issuer with PyJWT 2.15.1: asymmetric algorithms only, the
     issuer's published keys, audience, issuer and expiry.
@@ -187,6 +191,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   `gpt-6-luna`, call functions over Chat Completions only with `none` (read 2026-12-08).
 
 ### Changed
+- The **More** menu's *Deploy — not available yet (M4)* item is now **Release…**, which opens the Run panel where a
+  saved version is planned, approved and applied.
 - Golden set prompt `golden-set@2` (ADR-0030 amendment): the generator is told the design's allowed tools and their
   server-reported descriptions, so a "negative" question is not one a tool answers; it asks for the number of
   answerable cases chosen, several per passage when there are few passages. Spreadsheet import errors name the
@@ -263,7 +269,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   browser's request open). The stream now sends a heartbeat every 10 s and the client gives up after 45 s without data,
   with a clear error; a non-JSON 502 from the proxy now says the API is not reachable instead of showing "OK".
 
-## M2: first runtime slice
+## 0.2.0, earlier in the cycle — M2: first runtime slice
 
 ### Added
 - Local mode (no API key): Compose profile `local` with Ollama 0.40.21 and a one-shot model pull; settings

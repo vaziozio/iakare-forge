@@ -56,6 +56,7 @@ IAKARE_TEST_DATABASE_URL=postgresql+psycopg://user:pass@host:5432/db pytest test
 IAKARE_TEST_QDRANT_URL=http://127.0.0.1:6333 pytest -m qdrant          # real Qdrant server
 IAKARE_LIVE_TESTS=1 IAKARE_LIVE_GEMINI_API_KEY=... pytest -m live       # opt-in, calls Gemini (costs tokens)
 cd apps/web && npx playwright install chromium && IAKARE_E2E_URL=http://127.0.0.1:8080 npm run e2e   # stack with --profile local
+cd apps/web && IAKARE_E2E_URL=http://127.0.0.1:8080 npm run e2e:studio   # no model, ~2 s; adds an architecture e2e-studio-<time>, so prefer a throwaway stack
 python -m iakare_core.schema_export packages/schemas    # regenerate JSON Schemas
 cd apps/web && npm run lint && npm run format:check && npm run typecheck && npm test && npm run build
 ```

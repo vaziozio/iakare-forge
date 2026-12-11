@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const policy = path.resolve(here, "../../../examples/docs/sample-travel-policy.txt");
 
-// The whole product path with real components and no API key: wizard -> saved version -> upload -> index -> cited answer.
+// The whole product path with real components and no API key: wizard -> saved version -> upload -> index -> cited answer -> release plan.
 test("local demo: design, index a document and get a cited answer", async ({ page }) => {
   await page.goto("/");
   const local = page.getByRole("button", { name: /Try it locally/ });
@@ -33,4 +33,11 @@ test("local demo: design, index a document and get a cited answer", async ({ pag
   await expect(answer.getByText(/180/)).toBeVisible({ timeout: 180_000 });
   await expect(answer.getByRole("button", { name: /sample-travel-policy\.txt/ })).toBeVisible();
   await expect(answer.getByText(/Trace/)).toBeVisible();
+
+  // Release: a plan bound to its hash. Nothing is approved or applied here.
+  await page.getByRole("button", { name: "Plan release of v1" }).click();
+  const plan = page.locator(".deploy-plan");
+  await expect(plan).toContainText("Plan for v1");
+  await expect(plan.locator(".badge")).toHaveText("planned");
+  await expect(plan.getByLabel("Plan hash to approve")).toBeVisible();
 });

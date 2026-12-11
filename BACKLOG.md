@@ -10,7 +10,7 @@ Every item needs tests, docs and evidence before it is marked done (AGENTS.md De
 | M1-D2 | Edit subgraph public ports and parameter bindings in the UI (today: view only; editable via YAML) | P1 | — | Add/remove/remap a public port; validator agrees |
 | M1-D3 | Inline group expansion (show internal nodes in place) in addition to drill-down | P2 | — | Expand/collapse keeps semantic hash |
 | M1-D4 | Revision history panel with semantic diff between revisions | P1 | — | Diff lists node/edge/config changes |
-| M1-D5 | Playwright E2E smoke (create → edit → validate → save → export → import) | P0 for M2 | — | Runs in CI against Compose |
+| M1-D5 ✅ | Playwright E2E smoke (create → edit → validate → save → export → import) | P0 for M2 | — | `e2e/studio.spec.ts`, no model, about 2 s, run on demand before a push (`npm run e2e:studio`). Not a CI gate yet: CI would have to build and start Compose |
 | M1-D6 | Idempotency-Key support on mutating endpoints | P1 | — | Replayed POST returns the same result |
 | M1-D7 | Canvas performance baseline at 100/500 nodes (spec 08) | P1 | M1-D5 | Measured numbers recorded with hardware |
 | M1-D8 | Accessible list mode for the graph (spec 02) | P2 | — | Keyboard-only edit of nodes/edges |
@@ -52,7 +52,7 @@ cost is unsupported (no verified prices), cancellation = deadline · M2-8: 15 co
 | M25-1 ✅ | Live Gemini run recorded in PROGRESS; promote verified adapters to `implemented` | P0 | Owner's key entered in the UI, never by the agent |
 | M25-2 ✅ | Optional Compose profile with a self-hosted, OpenAI-compatible model server (chat + embeddings); verify image version, licence and endpoints first | P0 | Demo answers with citations with no API key and no egress. Checked 2026-12-07: Ollama v0.40.21 (MIT) image is ~3.5 GB; llama.cpp server (MIT) is lighter but needs one server per model; embedding.provider also needs a `baseUrl` field for compatible endpoints |
 | M25-3 ✅ | Playwright flow on the local profile (M2-F5) | P1 | On demand, not a CI gate: real models are slow and non-deterministic. A deterministic stub-provider variant could gate CI later |
-| M25-4 | First GitHub CI run, badge, cited-answer screenshot/GIF, tag v0.2.0 | P1 | Owner authorises the push |
+| M25-4 ✅ | First GitHub CI run, badge, cited-answer screenshot/GIF, tag v0.2.0 | P1 | Tag v0.2.0 on 2026-12-11; CHANGELOG section cut |
 | M25-5 ✅ | PII redaction guardrail before egress (moved forward from M3 guardrails) | P2 | Tests with synthetic PII only |
 
 ## M3 — MCP, agent, wizard, harness

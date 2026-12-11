@@ -40,8 +40,9 @@ requests with 503 or 400 or went past the 30 s deadline during the recording; th
 > server; read tools run when allowlisted, and a write runs only after the user confirms that exact action. The Gemini adapter is verified against
 > the live API (*implemented*); the other 17 runnable components are *experimental*, including deterministic
 > input/output guardrails; agents can be evaluated offline on scripted conversations and online on a sample of real
-> requests (the evaluator node runs, *experimental*), runs carry an estimated cost, and no infrastructure is provisioned. **Local use only**: there is no login yet, so
-> do not expose it on a network. See [roadmap](#roadmap-and-next-steps).
+> requests (the evaluator node runs, *experimental*), runs carry an estimated cost, and no infrastructure is provisioned. By default it runs in **local mode**: no login, and the API answers
+> only this machine (and the Compose network). The API can also check tokens from your OIDC identity provider, with
+> roles per project ([ADR-0032](docs/adr/0032-authentication-rbac-and-row-level-security.md)); the browser has no login screen yet. See [roadmap](#roadmap-and-next-steps).
 
 ## What works today
 
@@ -184,8 +185,9 @@ Lint (ruff, eslint, Prettier), strict typing (mypy, tsc), 520+ Python tests (uni
 streaming, ACL against an in-memory and a real Qdrant, API end-to-end with test-only fake providers, migrations on
 SQLite and PostgreSQL), frontend tests, schema drift check, secret scanning (gitleaks) and dependency audits — see
 [.github/workflows/ci.yml](.github/workflows/ci.yml). A **Playwright browser test of the whole flow on the local model
-profile** (wizard → saved version → upload → indexed → cited answer, real Ollama, no key) runs on demand, outside CI
-(see [docs/getting-started.md](docs/getting-started.md)). CI runs on every push to `main`; detailed local results are recorded in [PROGRESS.md](PROGRESS.md).
+profile** (wizard → saved version → upload → indexed → cited answer → release plan, real Ollama, no key) and a **studio test that
+needs no model** (import → edit → undo/redo → save → validate → export → version, about 2 seconds) run on demand,
+outside CI (see [docs/getting-started.md](docs/getting-started.md)). CI runs on every push to `main`; detailed local results are recorded in [PROGRESS.md](PROGRESS.md).
 
 ## Your keys, your data
 
@@ -199,7 +201,8 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
   the canvas mark it as *Data sent to provider*. With a self-hosted (OpenAI-compatible) model, nothing leaves your machine.
 - **Runs keep metadata only** (latency, token counts, estimated cost, number of citations, judge scores), never the
   question, the answer or document text. Conversation memory is stored only when the design includes a memory component.
-- **Access is per document**, but the principal ("Ask as") is not authenticated yet: it is a local tool until login (M5).
+- **Access is per document.** In local mode the principal ("Ask as") is whatever you type; with OIDC it is the
+  signed-in user, and only editors may ask as someone else.
 
 ## Roadmap and next steps
 
@@ -212,7 +215,7 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 | M2.5 | Fully local mode, browser tests, streaming, release hardening | in progress |
 | M3 | MCP tools, agent with tools, guardrails, LLM-assisted wizard | done (experimental) |
 | M4 | Traces, evaluation, CI quality gate, plan/apply | in progress (traces, offline and online evaluation, judge, cost and gate done) |
-| M5 | Login, roles, multi-tenant isolation | planned |
+| M5 | Login, roles, multi-tenant isolation | in progress (tenant isolation in the database, OIDC tokens and roles in the API; browser login next) |
 
 **Next (M2.5 — make it easy and private to try)**
 - [x] Record a run against the live Gemini API and promote the verified adapter (`model.gemini`) to *implemented*.
@@ -223,7 +226,7 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 - [x] Browser end-to-end test (Playwright): wizard → run panel → upload → ask, against the local profile (run on demand).
 - [x] Streaming answers (server-sent events) for Gemini, OpenAI and compatible servers.
 - [x] GIF of a cited answer; CI badge.
-- [ ] Re-chunk on reindex when the chunker settings change.
+- [x] Re-chunk on reindex when the chunker settings change.
 - [ ] A hosted, read-only demo (needs login first, see M5).
 - [ ] Close the DNS-rebinding window for custom endpoints (pin the resolved address per request).
 
@@ -257,7 +260,9 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 - [ ] Judge calibration and human review sampling.
 
 **M5 and later**
-- [ ] OIDC login and roles replacing the trusted principal header; database-level tenant isolation; external KMS.
+- [x] Database-level tenant isolation (PostgreSQL row-level security) (ADR-0032).
+- [x] OIDC tokens and roles per project in the API; audit records who acted and how (ADR-0032).
+- [ ] Browser login, members screen, application keys for `/runtime/v1`; external KMS.
 - [ ] Load tests with published, reproducible results; infrastructure as code (OpenTofu); component marketplace.
 
 Details: [BACKLOG.md](BACKLOG.md) · Known limitations: [KNOWN_ISSUES.md](KNOWN_ISSUES.md) · Security: [SECURITY.md](SECURITY.md)

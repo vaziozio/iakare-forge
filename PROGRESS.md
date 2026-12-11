@@ -1,5 +1,13 @@
 # Progress
 
+## 2026-12-11 — Studio browser test (M1-D5) and version 0.2.0
+
+| Check | Evidence |
+|---|---|
+| Studio test, no model | `e2e/studio.spec.ts` on an isolated Compose stack (project `iakare-e2e`, web on 18080, throwaway passwords): import `examples/stack.yaml` under a new name, add a component, undo and redo, save, record a validation, export YAML (the file has the new component), save v1, open the Run panel (Readiness asks for the Gemini key), open HITL. No console error and no API answer of 400 or more. 1.4 s. |
+| Local demo with a release plan | `e2e/local-demo.spec.ts` on the same stack with `IAKARE_LOCAL_MODEL_URL` pointing at a local Ollama (qwen3:1.7b, all-minilm): wizard, v1, upload, indexed, cited answer, then **Plan release of v1** shows a plan in state planned and the hash field. Nothing approved. 10.8 s. |
+| Version | 0.2.0 for `iakare-core`, `iakare-api` and the web app; CHANGELOG section cut; the More menu's stale *Deploy (M4)* item now opens the Run panel's release section. |
+
 ## 2026-12-11 — Authentication and roles (ADR-0032, phase A2)
 
 | Check | Evidence |
