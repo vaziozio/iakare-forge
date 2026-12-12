@@ -133,6 +133,16 @@ RULES: dict[str, Rule] = {
             remediation="Store the value in a secret backend and reference it with secret://.",
         ),
         Rule(
+            id="security.memory_pii",
+            version=1,
+            severity=Severity.warning,
+            title="Long-term memory may store personal identifiers that answers can repeat",
+            remediation=(
+                "Allow only the identifiers the use case needs (allowedPii), and add security.output with redactPii and "
+                "piiAllow for public contacts, so stored identifiers are not repeated in answers unless intended."
+            ),
+        ),
+        Rule(
             id="security.egress_consent",
             version=1,
             severity=Severity.warning,

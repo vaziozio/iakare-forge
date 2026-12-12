@@ -339,14 +339,18 @@ class SessionValue(Base):
 
 class CustomerFact(Base):
     """A fact a customer confirmed, for long-term memory (ADR-0041). The customer is a keyed hash of the channel's
-    session value, never the value itself; rows expire (`expires_at`) and are erased per customer on request."""
+    session value, never the value itself; rows expire (`expires_at`) and are erased per customer on request.
+    With a secrets master key the fact is sealed like a secret (ADR-0043: a data key per fact, wrapped by the master
+    key) and `text` is empty; without one, `text` holds a fact that has no personal identifier."""
 
     __tablename__ = "customer_facts"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True)
     stack_id: Mapped[str] = mapped_column(ForeignKey("stacks.id", ondelete="CASCADE"))
     subject_hash: Mapped[str] = mapped_column(String(64))
-    text: Mapped[str] = mapped_column(String(300))
+    text: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    wrapped_key: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     __table_args__ = (Index("ix_customer_facts_subject", "stack_id", "subject_hash", "expires_at"),)

@@ -1,6 +1,6 @@
 # ADR-0041: Long-term memory per customer, confirmed writes, TTL and erasure
 
-- Status: accepted
+- Status: accepted; the identifier refusal and the `maxFacts` default are amended by ADR-0043
 - Date: 2026-12-12
 
 ## Context

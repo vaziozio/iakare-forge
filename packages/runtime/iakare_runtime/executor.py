@@ -1266,7 +1266,8 @@ async def _run(
         now=ctx.now,
     )
     if known:
-        system += "\n\n" + longterm.prompt_block(known)
+        # Facts go to the model provider like everything else: the input guardrail's redaction applies to them too.
+        system += "\n\n" + longterm.prompt_block([replace(f, text=scrub(f.text)) for f in known])
     prompt_hash = rag.instructions_hash(instructions)
     prompt_sources = [replace(src, text=scrub(src.text)) for src in sources] if redact_egress else sources
     content = rag.user_message(question, prompt_sources) if plan.retrieval else question

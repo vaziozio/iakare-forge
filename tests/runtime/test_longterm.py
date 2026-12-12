@@ -28,8 +28,9 @@ REMEMBER = ToolCall("m1", longterm.TOOL, {"fact": FACT})
 class MemFacts:
     """TEST-ONLY in-memory FactStore."""
 
-    def __init__(self) -> None:
+    def __init__(self, encrypts: bool = True) -> None:
         self.rows: dict[str, list[longterm.Fact]] = {}
+        self.encrypts = encrypts
 
     def facts(self, subject: str, now: datetime) -> list[longterm.Fact]:
         return [f for f in self.rows.get(subject, []) if f.expires_at > now]
@@ -40,8 +41,8 @@ class MemFacts:
         return fact
 
 
-def stack(**config: Any) -> Any:
-    spec = runnable_stack("chat")
+def stack(base: Any = None, **config: Any) -> Any:
+    spec = base if base is not None else runnable_stack("chat")
     agent = next(n for n in spec.nodes if n.componentRef.startswith("agent."))
     agent.config["maxToolCalls"] = 2
     spec.nodes.append(Node(id="ltm", componentRef="memory.longterm@0.1.0", deploymentMode="local", config=config))
@@ -166,3 +167,78 @@ def test_the_prompt_block_quotes_facts_as_data():
         longterm.subject_of({}, {"customer_id": "  c1 "}) == "c1"
         and longterm.subject_of({"subjectKey": "phone"}, {"customer_id": "c1"}) is None
     )
+
+
+EMAIL_FACT = "Quer receber a confirmação da troca no e-mail ana.cliente@example.com."
+
+
+def propose(world: World, fact: str) -> Any:
+    call = ToolCall("m1", longterm.TOOL, {"fact": fact})
+    return world.run(ScriptedProvider([Completion("", "fake-chat", 10, 4, tool_calls=(call,)), answer("Posso guardar?")]), "lembra")
+
+
+def test_the_design_decides_which_identifiers_a_fact_may_hold(registry):
+    """ADR-0043: allowedPii lets the customer's own e-mail be kept; kinds it does not list are still refused, and the
+    reason names the kind, never the text."""
+    world = World(registry, allowedPii=["email"])
+    proposed = propose(world, EMAIL_FACT)
+    assert proposed.pending_action is not None and proposed.pending_action["arguments"] == {"fact": EMAIL_FACT}
+    done = world.run(ScriptedProvider([answer("Guardado.")]), "sim")
+    assert done.action["status"] == "executed" and [f.text for f in world.facts.facts("cli-ana", NOW)] == [EMAIL_FACT]
+
+    phone = "Ligar no telefone +55 11 98765-4321 depois das 18h."
+    refused = propose(World(registry, allowedPii=["email"]), phone)
+    assert refused.pending_action is None
+    (step,) = refused.tool_calls
+    assert step["reason"] == "this design does not allow storing these personal identifiers as facts: phone (allowedPii)"
+    assert "98765" not in str(refused.tool_calls)
+
+
+def test_the_tool_description_states_what_the_design_allows():
+    assert "Never e-mail, phone" in longterm.description()
+    allowed = longterm.description(frozenset({"email"}))
+    assert "their own e-mail" in allowed and "Never phone, CPF, payment card, US SSN" in allowed
+    assert longterm.schema_hash(frozenset({"email"})) != longterm.SCHEMA_HASH
+    assert longterm.allowed_pii({"allowedPii": ["email", "bogus"]}) == frozenset({"email"})
+
+
+def test_identifiers_need_a_store_that_encrypts(registry):
+    world = World(registry, allowedPii=["email"])
+    world.facts = MemFacts(encrypts=False)
+    refused = propose(world, EMAIL_FACT)
+    assert refused.pending_action is None and "no secrets master key" in refused.tool_calls[0]["reason"]
+    assert propose(world, FACT).pending_action is not None  # a fact without identifiers is still accepted
+
+
+def test_the_input_guardrail_redacts_stored_identifiers_before_the_model(registry):
+    from tests.runtime.test_guardrails import guarded_stack
+
+    world = World.__new__(World)
+    world.plan = compile_serving(stack(guarded_stack(use_case="chat"), allowedPii=["email"]), registry)
+    world.facts, world.actions = MemFacts(), InMemoryActions()
+    world.facts.add("cli-ana", EMAIL_FACT, NOW, 30)
+    provider = ScriptedProvider([answer("ok")])
+    world.run(provider, "oi", session="s-red")
+    system = provider.requests[0].system
+    assert "ana.cliente@example.com" not in system and "[redacted email]" in system
+
+
+def test_without_max_facts_only_the_platform_ceiling_applies(registry):
+    world = World(registry)
+    for i in range(longterm.PLATFORM_MAX_FACTS):
+        world.facts.add("cli-ana", f"Fato numero {i}.", NOW, 30)
+    refused = propose(world, FACT)
+    assert refused.pending_action is None and refused.tool_calls[0]["reason"].endswith("(the platform ceiling)")
+
+
+def test_validation_warns_when_stored_identifiers_can_reach_answers(registry):
+    from iakare_core.harness.validate import validate_stack
+
+    def warned(spec: Any) -> bool:
+        return any(d.ruleId == "security.memory_pii" for d in validate_stack(spec, registry).diagnostics)
+
+    assert warned(stack(allowedPii=["email"]))
+    assert not warned(stack())
+    from tests.runtime.test_guardrails import guarded_stack
+
+    assert not warned(stack(guarded_stack(use_case="chat"), allowedPii=["email"]))  # the output guardrail redacts

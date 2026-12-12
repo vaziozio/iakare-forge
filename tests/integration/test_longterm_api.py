@@ -60,7 +60,8 @@ def test_confirmed_fact_is_stored_pseudonymously_read_later_listed_and_erased(lt
     done = client.post(f"/runtime/v1/apps/{sid}/invoke", json={"question": "sim", "sessionId": first["sessionId"]}).json()
     assert done["action"]["status"] == "executed"
     (row,) = _rows(app)
-    assert row.text == FACT and CUSTOMER not in row.subject_hash and len(row.subject_hash) == 64
+    assert row.text is None and row.ciphertext and FACT.encode() not in row.ciphertext  # sealed at rest (ADR-0043)
+    assert CUSTOMER not in row.subject_hash and len(row.subject_hash) == 64
     assert row.expires_at.replace(tzinfo=None) - row.created_at.replace(tzinfo=None) == timedelta(days=180)
 
     later = ScriptedProvider([Completion("Claro.", "fake-chat", 9, 3)])
@@ -104,3 +105,32 @@ def test_the_retention_purge_removes_expired_facts(ltm):
         assert [f.text for f in store.facts(CUSTOMER, utcnow())] == [FACT]  # the TTL hides it at once
         assert facts.purge(s, "local") == 1
     assert [r.text for r in _rows(app)] == [FACT]
+
+
+def test_an_allowed_email_is_stored_sealed_and_returned_to_its_customer(db_url):
+    """ADR-0043: with allowedPii the customer's own e-mail is kept; the database holds only ciphertext; access returns it."""
+    from tests.runtime.test_longterm import EMAIL_FACT
+
+    app = create_app(Settings(database_url=db_url, secrets_master_key=Fernet.generate_key().decode(), worker_enabled=False))
+    call = ToolCall("m1", longterm.TOOL, {"fact": EMAIL_FACT})
+    state: dict[str, Any] = {
+        "provider": ScriptedProvider(
+            [Completion("", "fake-chat", 9, 3, tool_calls=(call,)), Completion("Posso guardar?", "fake-chat", 9, 3)]
+        )
+    }
+    app.state.runtime.provider_factory = lambda kind, config, refs, secrets: state["provider"]
+    client = TestClient(app, client=LOOPBACK)
+    project = client.post("/api/v1/projects", json={"name": "memory-pii"}).json()
+    doc = stack(allowedPii=["email"]).model_dump(mode="json", exclude_none=True)
+    sid = client.post("/api/v1/stacks", json={"projectId": project["id"], "name": "memory-pii", "document": doc}).json()["id"]
+    assert client.post(f"/api/v1/stacks/{sid}/revisions", json={"message": "memory"}).status_code in (200, 201)
+    client.put("/api/v1/secrets", json={"ref": KEY_REF, "value": SECRET_VALUE})
+    first = client.post(
+        f"/runtime/v1/apps/{sid}/invoke", json={"question": "guarda meu e-mail", "sessionValues": {"customer_id": CUSTOMER}}
+    ).json()
+    state["provider"] = ScriptedProvider([Completion("Guardado.", "fake-chat", 9, 3)])
+    client.post(f"/runtime/v1/apps/{sid}/invoke", json={"question": "sim", "sessionId": first["sessionId"]})
+    (row,) = _rows(app)
+    assert row.text is None and row.ciphertext and b"example.com" not in row.ciphertext and b"example.com" not in (row.wrapped_key or b"")
+    assert [f["text"] for f in client.get(f"/runtime/v1/apps/{sid}/customers/{CUSTOMER}/facts").json()["items"]] == [EMAIL_FACT]
+    app.state.db.engine.dispose()

@@ -288,7 +288,7 @@ async def run(
                 retriever=deps.index if plan.retrieval else None,
                 knowledge=knowledge.DbKnowledge(session, stack),
                 memory=knowledge.DbMemory(session, stack) if plan.memory else None,
-                facts=facts.DbFacts(session, stack, deps.session_key, facts.EVAL if source == "eval" else facts.LIVE)
+                facts=facts.DbFacts(session, stack, deps.session_key, facts.EVAL if source == "eval" else facts.LIVE, cipher=deps.cipher)
                 if plan.longterm
                 else None,
                 toolkits=list(toolkits),

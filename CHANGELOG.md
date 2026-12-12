@@ -18,6 +18,18 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   each field's value before and after. Order and layout do not count, the same rule as the semantic hash.
 - `GET /api/v1/stacks/{id}/diff?from=<revision>&to=<revision|draft>` (permission `stack:read`).
 - The studio browser test also opens the History panel and checks a removed component.
+- Long-term memory policy belongs to the design (ADR-0043):
+  - `memory.longterm.allowedPii` lists the personal identifiers a fact may hold, for example the customer's own
+    e-mail for a later operation. It is empty by default, so every identifier is still refused unless the design
+    allows it.
+  - Facts are sealed at rest with the secrets master key, with one data key per fact (migration 0015). Without a
+    master key, no identifier is accepted.
+  - Stored facts go through the input guardrail's redaction before they reach the model.
+  - `maxFacts` has no default: only the platform ceiling of 100 applies, because every fact is sent in each prompt.
+  - `ttlDays` keeps its 730-day maximum, a platform retention policy. Its description says so, and the studio now
+    shows the allowed range under every numeric setting (for example "Allowed: 1–730").
+  - New validation warning `security.memory_pii`: identifiers allowed in facts without an output guardrail that
+    redacts them.
 - Volume (ADR-0042):
   - Worker lanes (`IAKARE_WORKER_LANES`, default `ingest,reindex:2;eval:1`), so an evaluation no longer waits behind a
     bulk upload.

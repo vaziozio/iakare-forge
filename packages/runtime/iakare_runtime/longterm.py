@@ -4,6 +4,10 @@ The agent can only *propose* a fact, through the platform tool `remember_custome
 toolkit write (ADR-0017) it becomes a pending action, and it is stored only after the user confirms it in the
 conversation. The customer is identified by a session value the channel gives (e.g. `session.customer_id`), never by
 the model. Facts are data in the prompt, never instructions; they expire (TTL) and can be erased per customer.
+
+What may be stored is the design's decision (ADR-0043): `allowedPii` lists the personal identifiers a fact may hold
+(for example the customer's own e-mail for a later operation); every other kind found by the guardrail's patterns is
+refused. A store that does not encrypt facts at rest refuses every identifier, whatever the design allows.
 """
 
 from __future__ import annotations
@@ -24,8 +28,14 @@ from iakare_runtime.tools.mcp_toolkit import ToolOutcome
 TOOL = "remember_customer_fact"
 MAX_FACT_CHARS = 300
 DEFAULT_TTL_DAYS = 180
-DEFAULT_MAX_FACTS = 20
+# Platform ceiling, not a policy: every stored fact of the customer is sent in each turn's prompt (there is no search
+# over facts), so 100 facts of 300 characters (~30,000 characters) bound what a turn carries. `maxFacts` sets the
+# design's own limit below it.
+PLATFORM_MAX_FACTS = 100
 DEFAULT_SUBJECT_KEY = "customer_id"
+# The kinds the output guardrail's patterns detect (guardrails.redact_pii).
+PII_KINDS = ("email", "phone", "cpf", "payment_card", "us_ssn")
+_PII_NAMES = {"email": "e-mail", "phone": "phone", "cpf": "CPF", "payment_card": "payment card", "us_ssn": "US SSN"}
 
 SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -40,12 +50,36 @@ SCHEMA: dict[str, Any] = {
         }
     },
 }
-DESCRIPTION = (
-    "Propose to remember one durable fact about this customer for future conversations (a preference, a standing "
-    "situation). Never e-mail, phone, documents, card numbers, addresses, health or other sensitive data. The customer "
-    "must confirm before it is saved: ask them, in your answer, whether to save exactly this sentence."
-)
-SCHEMA_HASH = hashlib.sha256(json.dumps({"name": TOOL, "schema": SCHEMA, "description": DESCRIPTION}, sort_keys=True).encode()).hexdigest()
+_CONFIRM = "The customer must confirm before it is saved: ask them, in your answer, whether to save exactly this sentence."
+
+
+def allowed_pii(config: dict[str, Any]) -> frozenset[str]:
+    """The identifier kinds this design lets a fact hold (`allowedPii`); empty by default."""
+    return frozenset(k for k in config.get("allowedPii") or () if k in PII_KINDS)
+
+
+def description(allowed: frozenset[str] = frozenset()) -> str:
+    """The tool description the model sees, stating what this design allows."""
+    base = "Propose to remember one durable fact about this customer for future conversations (a preference, a standing situation). "
+    if allowed:
+        names = ", ".join(_PII_NAMES[k] for k in PII_KINDS if k in allowed)
+        rest = [_PII_NAMES[k] for k in PII_KINDS if k not in allowed]
+        never = f"Never {', '.join(rest)}, " if rest else "Never "
+        rule = (
+            f"Only when the customer asks to keep it, a fact may hold their own {names}. {never}addresses, health or other sensitive data."
+        )
+    else:
+        rule = "Never e-mail, phone, documents, card numbers, addresses, health or other sensitive data."
+    return f"{base}{rule} {_CONFIRM}"
+
+
+def schema_hash(allowed: frozenset[str] = frozenset()) -> str:
+    body = {"name": TOOL, "schema": SCHEMA, "description": description(allowed)}
+    return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+
+
+DESCRIPTION = description()
+SCHEMA_HASH = schema_hash()
 
 
 @dataclass(frozen=True)
@@ -57,7 +91,10 @@ class Fact:
 
 
 class FactStore(Protocol):
-    """One customer's facts in one design (the API's DbFacts). The subject is resolved by the platform."""
+    """One customer's facts in one design (the API's DbFacts). The subject is resolved by the platform. `encrypts`:
+    whether stored facts are encrypted at rest; without it no personal identifier is stored."""
+
+    encrypts: bool
 
     def facts(self, subject: str, now: datetime) -> list[Fact]: ...
 
@@ -82,10 +119,18 @@ def prompt_block(facts: list[Fact]) -> str:
     )
 
 
-def refusal(text: str) -> str | None:
-    """Why a proposed fact cannot be stored; None when it can. Pattern-based, like the output guardrail."""
-    if guardrails.redact_pii(text)[1]:
-        return "personal identifiers (e-mail, phone, documents, cards) are never stored as facts"
+def refusal(text: str, allowed: frozenset[str] = frozenset(), *, encrypted: bool = True) -> str | None:
+    """Why a proposed fact cannot be stored; None when it can. Pattern-based, like the output guardrail. The reason
+    names the identifier kinds, never the text."""
+    found = set(guardrails.redact_pii(text)[1])
+    if not found:
+        return None
+    blocked = sorted(found - allowed)
+    if blocked:
+        names = ", ".join(_PII_NAMES[k] for k in blocked)
+        return f"this design does not allow storing these personal identifiers as facts: {names} (allowedPii)"
+    if not encrypted:
+        return "personal identifiers are stored only encrypted at rest, and no secrets master key is configured"
     return None
 
 
@@ -97,13 +142,14 @@ class MemoryToolkit:
         self.qid = qid
         self._store, self._subject, self._now = store, subject, now
         self._ttl = int(config.get("ttlDays") or DEFAULT_TTL_DAYS)
-        self._max = int(config.get("maxFacts") or DEFAULT_MAX_FACTS)
+        self._max = min(int(config.get("maxFacts") or PLATFORM_MAX_FACTS), PLATFORM_MAX_FACTS)
+        self._allowed = allowed_pii(config)
 
     def __repr__(self) -> str:
         return f"MemoryToolkit({self.qid!r}, <subject redacted>)"
 
     async def tools(self) -> list[ToolDef]:
-        return [ToolDef(TOOL, DESCRIPTION, SCHEMA)]
+        return [ToolDef(TOOL, description(self._allowed), SCHEMA)]
 
     def knows(self, name: str) -> bool:
         return name == TOOL
@@ -112,7 +158,7 @@ class MemoryToolkit:
         return name == TOOL
 
     def schema_hash(self, name: str) -> str | None:
-        return SCHEMA_HASH if name == TOOL else None
+        return schema_hash(self._allowed) if name == TOOL else None
 
     def bind(self, name: str, values: dict[str, str | None]) -> dict[str, Any] | str:
         return {}
@@ -130,10 +176,11 @@ class MemoryToolkit:
         except jsonschema.ValidationError as exc:  # the rule, never the rejected text: it may hold personal data
             where = "/".join(str(p) for p in exc.absolute_path) or "arguments"
             return f"arguments do not match the tool schema: {exc.validator} failed on {where}"
-        if (why := refusal(str(call.arguments["fact"]))) is not None:
+        if (why := refusal(str(call.arguments["fact"]), self._allowed, encrypted=self._store.encrypts)) is not None:
             return why
         if len(self._store.facts(self._subject, self._now)) >= self._max:
-            return f"this customer already has {self._max} saved facts (maxFacts)"
+            limit = "maxFacts" if self._max < PLATFORM_MAX_FACTS else "the platform ceiling"
+            return f"this customer already has {self._max} saved facts ({limit})"
         return None
 
     async def call(self, call: ToolCall, bound: dict[str, Any] | None = None, *, confirmed: bool = False) -> ToolOutcome:

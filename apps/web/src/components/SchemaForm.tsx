@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { looksLikeSecret } from "../ir/graph";
 import type { JsonSchema } from "../ir/types";
+import { rangeText } from "./schemaFormat";
 
 interface Props {
   schema: JsonSchema;
@@ -174,6 +175,7 @@ function Field({
         </small>
       )}
       {schema.description && <small className="muted">{schema.description}</small>}
+      {(t.includes("integer") || t.includes("number")) && rangeText(schema) && <small className="muted">{rangeText(schema)}</small>}
       {secretWarning && <small className="error">That looks like a secret. Use a credential reference (secret://…) instead.</small>}
       {errors.map((e) => (
         <small key={e} className="error">

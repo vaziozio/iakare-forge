@@ -349,6 +349,19 @@ def _check_document(
                 status="unknown",
             )
         )
+    enabled = [f.node for f in graph.nodes.values() if f.node.enabled]
+    output_redacts = any(n.componentRef.startswith("security.output@") and n.config.get("redactPii") for n in enabled)
+    for qid, flat in graph.nodes.items():
+        node = flat.node
+        allowed = node.config.get("allowedPii") if node.componentRef.startswith("memory.longterm@") else None
+        if node.enabled and allowed and not output_redacts:
+            diags.append(
+                make_diagnostic(
+                    "security.memory_pii",
+                    f"'{qid}' may store {', '.join(sorted(map(str, allowed)))} in facts and no output guardrail redacts personal data",
+                    node_ids=[qid],
+                )
+            )
     if not graph.nodes:
         diags.append(make_diagnostic("graph.empty", "The architecture has no components"))
 

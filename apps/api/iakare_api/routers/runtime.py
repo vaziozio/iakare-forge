@@ -449,7 +449,7 @@ def _fact_out(row: Any) -> dict[str, Any]:
 def customer_facts(auth: StackRun, stack_id: str, customer_id: CustomerId, session: SessionDep, deps: RuntimeDep) -> dict[str, Any]:
     """What long-term memory holds about one customer (ADR-0041; the data subject's access right, LGPD art. 18 II)."""
     stack = get_stack(session, auth.tenant, stack_id)
-    rows = facts.list_for(session, stack, deps.session_key, customer_id)
+    rows = facts.list_for(session, stack, deps.session_key, customer_id, deps.cipher)
     return {"items": [_fact_out(r) for r in rows]}
 
 
@@ -470,7 +470,7 @@ def erase_customer_fact(
 ) -> dict[str, Any]:
     """Erase one fact; it must belong to this customer."""
     stack = get_stack(session, auth.tenant, stack_id)
-    if fact_id not in {r.id for r in facts.list_for(session, stack, deps.session_key, customer_id)}:
+    if fact_id not in {r.id for r in facts.list_for(session, stack, deps.session_key, customer_id, deps.cipher)}:
         raise ProblemError(404, "Fact not found", "this customer has no such fact in this design")
     n = facts.erase_one(session, stack, fact_id)
     audit(session, stack.tenant_id, stack.project_id, "memory.erase", "customer_facts", fact_id, {"deleted": n})

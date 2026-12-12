@@ -43,3 +43,4 @@
 | [0040](0040-langfuse-export-and-scores.md) | Langfuse exporter: observation types, cost, session pseudonym, opt-in redacted content, scores via the Scores API; local instance |
 | [0041](0041-long-term-customer-memory.md) | Long-term memory per customer: proposed by the agent, stored after the customer confirms, no identifiers, TTL, access and erasure (LGPD) |
 | [0042](0042-volume-worker-lanes-and-runs-rollups.md) | Volume: worker lanes and a separate worker process, concurrent collection creation, pre-aggregated Runs view, generated volume set |
+| [0043](0043-long-term-memory-pii-policy-and-sealed-facts.md) | Long-term memory: the design decides which identifiers a fact may hold (`allowedPii`), facts sealed at rest, `maxFacts` without a platform default |

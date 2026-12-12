@@ -37,14 +37,30 @@
         "minimum": 1,
         "maximum": 730,
         "default": 180,
-        "description": "A fact is no longer read after this many days and is then deleted by the retention job."
+        "description": "A fact is no longer read after this many days and is then deleted by the retention job. At most 730 days: a platform retention policy (ADR-0043), not a technical limit."
       },
       "maxFacts": {
         "type": "integer",
         "minimum": 1,
         "maximum": 100,
-        "default": 20,
-        "description": "Facts kept per customer; a proposal beyond it is refused."
+        "description": "The design's limit of facts per customer; a proposal beyond it is refused. Unset: only the platform ceiling of 100 applies, because every stored fact of the customer is sent in each turn's prompt."
+      },
+      "allowedPii": {
+        "type": "array",
+        "uniqueItems": true,
+        "maxItems": 5,
+        "default": [],
+        "items": {
+          "type": "string",
+          "enum": [
+            "email",
+            "phone",
+            "cpf",
+            "payment_card",
+            "us_ssn"
+          ]
+        },
+        "description": "Personal identifiers a fact may hold, such as the customer's own e-mail kept for a later operation. Empty: every identifier the guardrail patterns find is refused. Facts are stored encrypted (secrets master key required); erasure and access per customer still apply. With security.input redactPii, identifiers are still redacted before they reach the model."
       }
     }
   },
