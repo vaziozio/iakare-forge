@@ -23,3 +23,6 @@ dist/
 # Playwright
 apps/web/test-results/
 apps/web/playwright-report/
+
+# Personal study notes, kept local
+docs/STUDY_GUIDE.md

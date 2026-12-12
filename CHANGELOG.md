@@ -330,7 +330,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Apache-2.0 `LICENSE` and `NOTICE`; English `README.md` with screenshots, key decisions and AI-assisted development note.
 - `CONTRIBUTING.md`, issue and pull request templates; private vulnerability reporting in `SECURITY.md`.
 - Deep links: `#demo` opens the one-click demo, `#stack=<id>` opens an architecture.
-- `docs/STUDY_GUIDE.md` (maintainer checklist) and `docs/articles/deterministic-wizard.md` (draft article).
+- `docs/articles/deterministic-wizard.md` (draft article).
 - ADR-0008.
 
 ### Changed
