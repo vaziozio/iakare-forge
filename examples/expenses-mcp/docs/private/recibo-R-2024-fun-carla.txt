@@ -1,0 +1,11 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2024
+Emitente: Restaurante Cerrado Ltda — CNPJ 15.151.515/0001-86
+Cidade: Brasília/DF
+Data de emissão: 28/11/2026
+Cliente: Carla Mendes — CPF 071.428.396-30
+Itens:
+  Refeições do dia 27/11 ........ R$ 118,50
+  Refeições do dia 28/11 ........ R$ 123,00
+Valor total: R$ 241,50
+Pagamento: cartão de crédito pessoal

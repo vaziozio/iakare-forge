@@ -1,0 +1,10 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2036
+Emitente: Hotel Recife Antigo Ltda — CNPJ 23.242.526/0001-65
+Cidade: Recife/PE
+Data de emissão: 07/12/2026
+Cliente: Rafael Torres — CPF 457.208.633-40
+Itens:
+  1 diária (check-in 06/12, check-out 07/12) ........ R$ 280,00
+Valor total: R$ 280,00
+Pagamento: cartão de crédito pessoal

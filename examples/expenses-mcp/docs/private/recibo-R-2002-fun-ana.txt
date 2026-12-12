@@ -1,0 +1,10 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2002
+Emitente: Hotel Atlântico Centro S.A. — CNPJ 22.333.444/0001-50
+Cidade: Rio de Janeiro/RJ
+Data de emissão: 26/11/2026
+Cliente: Ana Ribeiro — CPF 529.982.247-25
+Itens:
+  2 diárias (check-in 24/11, check-out 26/11) ........ R$ 760,00
+Valor total: R$ 760,00
+Pagamento: cartão de crédito pessoal

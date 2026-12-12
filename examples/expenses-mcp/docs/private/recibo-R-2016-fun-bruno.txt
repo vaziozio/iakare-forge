@@ -1,0 +1,10 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2016
+Emitente: Detran fictício — guia de pagamento — CNPJ 21.212.121/0001-18
+Cidade: Rio de Janeiro/RJ
+Data de emissão: 02/12/2026
+Cliente: Bruno Costa — CPF 168.995.350-09
+Itens:
+  Multa de trânsito (excesso de velocidade) com carro alugado ........ R$ 195,23
+Valor total: R$ 195,23
+Pagamento: cartão de crédito pessoal

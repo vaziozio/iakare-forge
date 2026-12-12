@@ -1,0 +1,11 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2033
+Emitente: Mobilidade Urbana Apps Ltda — CNPJ 33.444.555/0001-19
+Cidade: Recife/PE
+Data de emissão: 04/12/2026
+Cliente: Diego Alves — CPF 390.533.447-05
+Itens:
+  Corridas do dia 03/12 ........ R$ 112,00
+  Corridas do dia 04/12 ........ R$ 93,00
+Valor total: R$ 205,00
+Pagamento: cartão de crédito pessoal

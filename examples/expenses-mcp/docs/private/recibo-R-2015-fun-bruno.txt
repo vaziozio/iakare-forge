@@ -1,0 +1,10 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2015
+Emitente: Mobilidade Urbana Apps Ltda — CNPJ 33.444.555/0001-19
+Cidade: Rio de Janeiro/RJ
+Data de emissão: 05/12/2026
+Cliente: Bruno Costa — CPF 168.995.350-09
+Itens:
+  Corridas do dia 05/12 (4 trechos) ........ R$ 139,90
+Valor total: R$ 139,90
+Pagamento: cartão de crédito pessoal

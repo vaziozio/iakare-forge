@@ -1,0 +1,10 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2021
+Emitente: Hotel Boa Viagem Mar S.A. — CNPJ 12.121.212/0001-60
+Cidade: Recife/PE
+Data de emissão: 14/11/2026
+Cliente: Carla Mendes — CPF 071.428.396-30
+Itens:
+  2 diárias (check-in 12/11, check-out 14/11) ........ R$ 860,00
+Valor total: R$ 860,00
+Pagamento: cartão de crédito pessoal

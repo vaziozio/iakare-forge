@@ -1,0 +1,10 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2005
+Emitente: Hotel Planalto Executivo Ltda — CNPJ 55.666.777/0001-90
+Cidade: Brasília/DF
+Data de emissão: 04/12/2026
+Cliente: Ana Ribeiro — CPF 529.982.247-25
+Itens:
+  1 diária (check-in 03/12, check-out 04/12) ........ R$ 410,00
+Valor total: R$ 410,00
+Pagamento: cartão de crédito pessoal

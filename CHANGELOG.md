@@ -12,6 +12,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Retail support example (`examples/orders-mcp/`): an MCP server for a fictional store (orders, boleto copies,
   exchange and cancellation with confirmation, bound to the session's customer), the design, 12 policies,
   3 personal documents, one poisoned document and a 100-case golden set audited against them.
+- Expense reimbursement example (`examples/expenses-mcp/`): an MCP server for a fictional ERP (read, launch and
+  approve expenses, bound to the session's employee, one expense per receipt, idempotent writes), a parser service
+  that makes the limits CSV citable, the design, 4 public documents, 26 private receipts, one poisoned document and a
+  30-case golden set audited against the limits table the ERP enforces. Linted and type-checked in CI.
 - Version history with a semantic diff (M1-D4, ADR-0035). The editor's version chip, or *More → Version history*,
   opens a History panel. It lists the saved versions and compares any two, or a version with the draft. Changes are
   matched by id and grouped into components, connections, subgroups, entry points, policies and architecture, with
@@ -73,6 +77,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   created the default project at once.
 
 ### Fixed
+- A design built on a blank canvas could not run: the studio had no way to declare its entrypoint, and the readiness
+  check stopped at "the architecture has no entrypoint". Adding the first entry component (`runtime.http`) at the
+  top level now declares its request port as the entrypoint, and removing that component removes the entrypoint.
+  The declaration lives in the IR, so YAML export and the semantic diff show it.
 - The judge's input blocks are cut at 12,000 characters, as declared; the cut was not applied.
 - Fifty conversations at once no longer fail. Before, 7 of 50 got an answer: each request held a database
   connection through its model, tool and embedding calls, and once the pool (5 + 10) was taken the worker threads

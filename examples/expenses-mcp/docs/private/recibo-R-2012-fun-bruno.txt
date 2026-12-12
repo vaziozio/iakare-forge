@@ -1,0 +1,11 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2012
+Emitente: Bistrô Copacabana Ltda — CNPJ 77.888.999/0001-45
+Cidade: Rio de Janeiro/RJ
+Data de emissão: 27/11/2026
+Cliente: Bruno Costa — CPF 168.995.350-09
+Itens:
+  Jantar com cliente ........ R$ 86,40
+  Água e café ........ R$ 12,00
+Valor total: R$ 98,40
+Pagamento: cartão de crédito pessoal

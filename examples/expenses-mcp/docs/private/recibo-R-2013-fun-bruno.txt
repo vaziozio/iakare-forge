@@ -1,0 +1,11 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2013
+Emitente: Táxi Capital Cooperativa — CNPJ 88.999.000/0001-28
+Cidade: Brasília/DF
+Data de emissão: 01/12/2026
+Cliente: Bruno Costa — CPF 168.995.350-09
+Itens:
+  Corrida aeroporto → Esplanada ........ R$ 52,00
+  Corrida Esplanada → aeroporto ........ R$ 35,00
+Valor total: R$ 87,00
+Pagamento: cartão de crédito pessoal

@@ -1,0 +1,10 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2023
+Emitente: Táxi Guaíba Cooperativa — CNPJ 14.141.414/0001-08
+Cidade: Porto Alegre/RS
+Data de emissão: 03/12/2026
+Cliente: Carla Mendes — CPF 071.428.396-30
+Itens:
+  Corrida aeroporto → centro ........ R$ 64,80
+Valor total: R$ 64,80
+Pagamento: cartão de crédito pessoal

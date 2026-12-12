@@ -1,0 +1,11 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2014
+Emitente: Restaurante Araucária Ltda — CNPJ 99.000.111/0001-07
+Cidade: Curitiba/PR
+Data de emissão: 30/11/2026
+Cliente: Bruno Costa — CPF 168.995.350-09
+Itens:
+  Almoço ........ R$ 58,00
+  Jantar ........ R$ 37,00
+Valor total: R$ 95,00
+Pagamento: cartão de crédito pessoal

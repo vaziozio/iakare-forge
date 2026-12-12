@@ -1,0 +1,10 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2035
+Emitente: Motorista autônomo (sem CNPJ) — recibo manual, sem CNPJ
+Cidade: Recife/PE
+Data de emissão: 06/12/2026
+Cliente: Diego Alves — CPF 390.533.447-05
+Itens:
+  Corrida aeroporto → hotel ........ R$ 70,00
+Valor total: R$ 70,00
+Pagamento: cartão de crédito pessoal

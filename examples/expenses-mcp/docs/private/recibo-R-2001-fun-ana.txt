@@ -1,0 +1,11 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2001
+Emitente: Cantina Bela Vista Ltda — CNPJ 11.222.333/0001-81
+Cidade: São Paulo/SP
+Data de emissão: 18/11/2026
+Cliente: Ana Ribeiro — CPF 529.982.247-25
+Itens:
+  2 x Prato executivo ........ R$ 62,00
+  2 x Suco natural ........ R$ 10,50
+Valor total: R$ 72,50
+Pagamento: cartão de crédito pessoal

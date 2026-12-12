@@ -1,0 +1,11 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2004
+Emitente: Restaurante Maré Alta Ltda — CNPJ 44.555.666/0001-02
+Cidade: Recife/PE
+Data de emissão: 12/11/2026
+Cliente: Ana Ribeiro — CPF 529.982.247-25
+Itens:
+  Refeições do dia 11/11 ........ R$ 61,00
+  Refeições do dia 12/11 ........ R$ 67,00
+Valor total: R$ 128,00
+Pagamento: cartão de crédito pessoal

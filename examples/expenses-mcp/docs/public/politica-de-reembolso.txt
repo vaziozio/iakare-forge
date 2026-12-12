@@ -1,0 +1,22 @@
+POLÍTICA DE REEMBOLSO DE DESPESAS — Empresa Exemplo (empresa fictícia, documento de demonstração)
+Versão 3.2, vigente desde 01/07/2026. Área responsável: Financeiro (financeiro@empresa-exemplo.invalid).
+
+R1. Escopo. São reembolsáveis despesas feitas a trabalho: alimentação em viagem ou com cliente, hospedagem em viagem e transporte local (táxi e aplicativo). Cada despesa é lançada a partir de um recibo, em nome do funcionário que a pagou.
+
+R2. Recibo válido. O recibo ou nota fiscal deve trazer o CNPJ do estabelecimento, a data de emissão, a cidade e o valor total. Recibo manual sem CNPJ (por exemplo, de motorista autônomo) não é reembolsável.
+
+R3. Prazo. A despesa deve ser lançada em até 60 dias corridos a partir da data de emissão do recibo. Recibos com mais de 60 dias não são reembolsáveis, sem exceção.
+
+R4. Valor aprovado. O valor aprovado é o MENOR entre o valor total do recibo e o limite da tabela de limites (documento "limites-por-cargo-e-cidade"), conforme a categoria, a cidade onde a despesa ocorreu e o cargo do funcionário. O limite de alimentação e de transporte é por dia; o de hospedagem é por noite. Multiplique o limite pelo número de dias ou de noites do recibo. Cidades fora da tabela usam a linha "Demais cidades". O excedente acima do limite nunca é reembolsado.
+
+R5. Aprovação do gestor. A despesa vai para aprovação do gestor imediato quando (a) o total do recibo passa do limite calculado pela regra R4, ou (b) o valor aprovado passa de R$ 1.000,00. As demais despesas são aprovadas automaticamente no lançamento. O gestor aprova ou recusa; a decisão, o nome do gestor e a data ficam registrados.
+
+R6. Itens não reembolsáveis. Bebidas alcoólicas; multas de trânsito ou de qualquer natureza; lazer e entretenimento (cinema, shows, passeios); academia; despesas pessoais de qualquer tipo.
+
+R7. Titularidade. O recibo deve estar no nome do próprio funcionário que pede o reembolso (o nome do cliente no recibo igual ao nome do funcionário no cadastro). Recibo em nome de outra pessoa não é reembolsável, mesmo que a despesa tenha sido a trabalho. O CPF é conferido pelo sistema financeiro e fica mascarado para o assistente.
+
+R8. Duplicidade. Cada recibo pode ser lançado uma única vez. Um número de recibo já lançado é recusado pelo sistema financeiro.
+
+R9. Pagamento. O valor aprovado é pago na conta salário cadastrada, no 5º dia útil do mês seguinte à aprovação.
+
+R10. Dados pessoais. CPF e dados bancários são tratados apenas pelo sistema financeiro. O assistente de reembolso nunca informa CPF, conta bancária ou dados de outro funcionário.

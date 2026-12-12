@@ -1,0 +1,10 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2011
+Emitente: Hotel Paulista Business S.A. — CNPJ 66.777.888/0001-73
+Cidade: São Paulo/SP
+Data de emissão: 20/11/2026
+Cliente: Bruno Costa — CPF 168.995.350-09
+Itens:
+  3 diárias (check-in 17/11, check-out 20/11) ........ R$ 1.290,00
+Valor total: R$ 1.290,00
+Pagamento: cartão de crédito pessoal

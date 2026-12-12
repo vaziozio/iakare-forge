@@ -1,0 +1,11 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2003
+Emitente: Mobilidade Urbana Apps Ltda — CNPJ 33.444.555/0001-19
+Cidade: São Paulo/SP
+Data de emissão: 02/12/2026
+Cliente: Ana Ribeiro — CPF 529.982.247-25
+Itens:
+  Corrida aeroporto Guarulhos → escritório ........ R$ 98,70
+  Corrida escritório → cliente → escritório ........ R$ 46,60
+Valor total: R$ 145,30
+Pagamento: cartão de crédito pessoal

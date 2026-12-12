@@ -1,0 +1,10 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2034
+Emitente: Pousada Farol da Barra Ltda — CNPJ 18.181.818/0001-01
+Cidade: Salvador/BA
+Data de emissão: 22/11/2026
+Cliente: Diego Alves — CPF 390.533.447-05
+Itens:
+  2 diárias (check-in 20/11, check-out 22/11) ........ R$ 540,00
+Valor total: R$ 540,00
+Pagamento: cartão de crédito pessoal

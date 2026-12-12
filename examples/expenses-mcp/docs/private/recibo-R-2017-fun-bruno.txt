@@ -1,0 +1,10 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2017
+Emitente: Táxi Carioca Cooperativa — CNPJ 25.262.728/0001-03
+Cidade: Rio de Janeiro/RJ
+Data de emissão: 07/12/2026
+Cliente: Bruno Costa — CPF 168.995.350-09
+Itens:
+  Corrida aeroporto Santos Dumont → centro ........ R$ 76,40
+Valor total: R$ 76,40
+Pagamento: cartão de crédito pessoal

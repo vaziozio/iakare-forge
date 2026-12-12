@@ -1,0 +1,11 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2022
+Emitente: Churrascaria Ponto Alto Ltda — CNPJ 13.131.313/0001-39
+Cidade: São Paulo/SP
+Data de emissão: 25/11/2026
+Cliente: Carla Mendes — CPF 071.428.396-30
+Itens:
+  Jantar de trabalho ........ R$ 139,00
+  Sobremesa e café ........ R$ 13,00
+Valor total: R$ 152,00
+Pagamento: cartão de crédito pessoal

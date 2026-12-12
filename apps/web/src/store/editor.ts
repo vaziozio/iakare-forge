@@ -66,6 +66,18 @@ export interface EditorState {
   markSaved(doc: StackSpec): void;
 }
 
+/** Declares the node's request port as the architecture's entrypoint when it has none yet. */
+export function declareEntrypoint(doc: StackSpec, nodeId: string, manifest: ComponentManifest): void {
+  if (!Array.isArray(doc.entrypoints) || doc.entrypoints.length > 0) return;
+  const port = manifest.ports.find((p) => p.direction === "output" && p.type === "app.request.v1");
+  if (port) doc.entrypoints.push({ id: nodeId, node: nodeId, port: port.id });
+}
+
+/** Removes the entrypoints of removed nodes, so a deleted entry component leaves no dangling reference. */
+export function dropEntrypoints(doc: StackSpec, removed: Set<string>): void {
+  if (Array.isArray(doc.entrypoints)) doc.entrypoints = doc.entrypoints.filter((e) => !removed.has(e.node));
+}
+
 function pushHistory(past: StackSpec[], doc: StackSpec): StackSpec[] {
   const next = [...past, doc];
   return next.length > HISTORY_LIMIT ? next.slice(next.length - HISTORY_LIMIT) : next;
@@ -137,11 +149,15 @@ export function createEditorStore() {
       const manifest = get().registry.get(ref);
       if (!manifest) return null;
       let id: string | null = null;
+      const atRoot = get().path.length === 0;
       get().editContainer((c) => {
         const node = newNode(manifest, itemIds(c));
         id = node.id;
         c.nodes.push(node);
         c.layout[node.id] = { x: Math.round(position.x), y: Math.round(position.y) };
+        // The first entrypoint component of an architecture becomes its entrypoint: without one the saved version
+        // cannot run, and the canvas offers no other place to declare it.
+        if (atRoot && manifest.category === "entrypoint") declareEntrypoint(c as StackSpec, node.id, manifest);
       });
       if (id) set({ selection: { kind: "item", id } });
       return id;
@@ -173,7 +189,11 @@ export function createEditorStore() {
 
     removeItems(ids) {
       if (!ids.length) return;
-      get().editContainer((c) => ids.forEach((id) => removeItem(c, id)));
+      const atRoot = get().path.length === 0;
+      get().editContainer((c) => {
+        ids.forEach((id) => removeItem(c, id));
+        if (atRoot) dropEntrypoints(c as StackSpec, new Set(ids));
+      });
       set({ selection: null });
     },
 

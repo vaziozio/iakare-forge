@@ -1,0 +1,11 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2032
+Emitente: Lanchonete Capibaribe Ltda — CNPJ 17.171.717/0001-24
+Cidade: Recife/PE
+Data de emissão: 01/12/2026
+Cliente: Diego Alves — CPF 390.533.447-05
+Itens:
+  Almoço ........ R$ 41,90
+  Lanche da tarde ........ R$ 17,00
+Valor total: R$ 58,90
+Pagamento: cartão de crédito pessoal

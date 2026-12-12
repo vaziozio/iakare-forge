@@ -23,6 +23,23 @@ describe("editor store", () => {
     expect(st().dirty).toBe(true);
   });
 
+  it("declares the first entrypoint component as the architecture's entrypoint", () => {
+    const s = setup();
+    const st = () => s.getState();
+    const entry = st().addComponent("runtime.http@0.1.0", { x: 0, y: 0 })!;
+    expect(st().doc.entrypoints).toEqual([{ id: entry, node: entry, port: "request" }]);
+    // A second entry component does not replace the declared one.
+    st().addComponent("runtime.http@0.1.0", { x: 0, y: 200 });
+    expect(st().doc.entrypoints).toHaveLength(1);
+    // Other components declare nothing.
+    st().addComponent("agent.bounded@0.1.0", { x: 300, y: 0 });
+    expect(st().doc.entrypoints).toHaveLength(1);
+    st().removeItems([entry]);
+    expect(st().doc.entrypoints).toEqual([]);
+    st().undo();
+    expect(st().doc.entrypoints).toEqual([{ id: entry, node: entry, port: "request" }]);
+  });
+
   it("rejects invalid connections without touching history", () => {
     const s = setup();
     const model = s.getState().addComponent("model.gemini@0.1.0", { x: 0, y: 0 })!;

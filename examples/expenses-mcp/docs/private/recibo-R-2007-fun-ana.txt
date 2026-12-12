@@ -1,0 +1,10 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2007
+Emitente: Cine Paulista Entretenimento Ltda — CNPJ 20.202.020/0001-49
+Cidade: São Paulo/SP
+Data de emissão: 29/11/2026
+Cliente: Ana Ribeiro — CPF 529.982.247-25
+Itens:
+  2 x Ingresso de cinema ........ R$ 64,00
+Valor total: R$ 64,00
+Pagamento: cartão de crédito pessoal

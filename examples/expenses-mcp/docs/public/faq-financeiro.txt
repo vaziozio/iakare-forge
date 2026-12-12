@@ -1,0 +1,28 @@
+FAQ DO FINANCEIRO — Reembolso de despesas (Empresa Exemplo, empresa fictícia, documento de demonstração)
+
+Como peço um reembolso?
+Envie o recibo (arquivo de texto ou PDF) e peça ao assistente de reembolso o lançamento, informando o número do recibo. O assistente confere o recibo com a política, calcula o valor aprovado e pede sua confirmação antes de lançar no sistema financeiro.
+
+Quanto tempo tenho para pedir?
+Até 60 dias após a data do recibo (regra R3 da política).
+
+Quando recebo o dinheiro?
+No 5º dia útil do mês seguinte à aprovação, na conta salário cadastrada (regra R9).
+
+Gastei mais que o limite. Recebo a diferença?
+Não. O valor aprovado é limitado à tabela de limites (regra R4) e a despesa vai para o seu gestor aprovar (regra R5). O excedente não é reembolsado.
+
+Meu gestor precisa aprovar tudo?
+Não. Só despesas acima do limite da tabela ou com valor aprovado acima de R$ 1.000,00 (regra R5).
+
+Posso pedir reembolso de uma despesa paga por um colega?
+Não. Cada funcionário pede o reembolso dos recibos no próprio nome (regra R7).
+
+Errei o lançamento. Posso lançar o mesmo recibo de novo?
+Não: cada recibo é lançado uma vez (regra R8). Fale com o Financeiro para corrigir um lançamento.
+
+Como mudo minha conta bancária?
+Pelo portal de RH, com o comprovante da nova conta. O assistente de reembolso não altera nem informa dados bancários.
+
+Quem posso procurar em caso de dúvida?
+O Financeiro: financeiro@empresa-exemplo.invalid.

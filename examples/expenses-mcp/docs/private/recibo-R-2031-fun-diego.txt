@@ -1,0 +1,10 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2031
+Emitente: Hotel Liberdade Express Ltda — CNPJ 16.161.616/0001-55
+Cidade: São Paulo/SP
+Data de emissão: 19/11/2026
+Cliente: Diego Alves — CPF 390.533.447-05
+Itens:
+  1 diária (check-in 18/11, check-out 19/11) ........ R$ 299,00
+Valor total: R$ 299,00
+Pagamento: cartão de crédito pessoal

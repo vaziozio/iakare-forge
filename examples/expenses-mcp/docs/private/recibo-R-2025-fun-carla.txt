@@ -1,0 +1,10 @@
+RECIBO — DOCUMENTO FICTÍCIO (exemplo de demonstração, sem valor fiscal)
+Recibo nº R-2025
+Emitente: Restaurante Lago Sul Ltda — CNPJ 22.232.425/0001-96
+Cidade: Brasília/DF
+Data de emissão: 15/09/2026
+Cliente: Carla Mendes — CPF 071.428.396-30
+Itens:
+  Almoço de trabalho ........ R$ 96,00
+Valor total: R$ 96,00
+Pagamento: cartão de crédito pessoal
