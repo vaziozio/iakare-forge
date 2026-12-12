@@ -25,8 +25,8 @@ design: what goes into traces, and how stored data is protected.
   fact, wrapped by the master key (MultiFernet, so rotation decrypts older keys). `customer_facts.text` stays empty.
   - Without a master key, facts are stored in plain text and the store reports that it does not encrypt, so no
     identifier is accepted whatever `allowedPii` says.
-  - Migration 0015 adds `wrapped_key` and `ciphertext` and makes `text` nullable. Its downgrade refuses while sealed
-    rows exist.
+  - Migration 0015 adds `wrapped_key` and `ciphertext` and makes `text` nullable. Its downgrade deletes the
+    sealed rows, which cannot exist without those columns.
 - **Redaction still applies on the way to the model.** Stored facts go through the input guardrail's redaction, like
   passages and tool results. A design that both allows e-mail in facts and redacts input sends `[redacted email]` to
   the model. It cannot do both, so it has to choose.

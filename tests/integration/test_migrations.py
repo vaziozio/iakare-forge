@@ -56,3 +56,42 @@ def test_project_status_migrates_a_project_that_has_stacks(db_url):
         assert "status" not in {c["name"] for c in inspect(conn).get_columns("projects")}
     command.upgrade(cfg, "head")
     engine.dispose()
+
+
+def test_sealed_facts_downgrade_drops_the_sealed_rows_only(db_url):
+    """0015 down with facts in the table: sealed rows (no plain text) are deleted, plain rows stay. Refusing instead
+    broke every downgrade of a database that had sealed facts, including the PostgreSQL test teardown."""
+    cfg = alembic_config(db_url)
+    engine = make_engine(db_url)
+    now = "2026-12-12 00:00:00"
+    with engine.begin() as conn:
+        if engine.dialect.name == "postgresql":
+            conn.execute(text("SELECT set_config('iakare.tenant_id', 't-fact', true)"))
+        conn.execute(text("INSERT INTO tenants (id, name, created_at) VALUES ('t-fact', 't', :now)"), {"now": now})
+        conn.execute(
+            text("INSERT INTO projects (id, tenant_id, name, status, created_at) VALUES ('p-fact', 't-fact', 'p', 'active', :now)"),
+            {"now": now},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO stacks (id, tenant_id, project_id, name, draft, draft_version, draft_semantic_hash, "
+                "latest_revision, created_at, updated_at) VALUES ('s-fact', 't-fact', 'p-fact', 's', '{}', 1, 'h', 0, :now, :now)"
+            ),
+            {"now": now},
+        )
+        for fid, plain in (("f-plain", "'Prefere entregas à tarde.'"), ("f-sealed", "NULL")):
+            conn.execute(
+                text(
+                    "INSERT INTO customer_facts (id, tenant_id, stack_id, subject_hash, text, wrapped_key, ciphertext, "
+                    "created_at, expires_at) "
+                    f"VALUES (:id, 't-fact', 's-fact', :h, {plain}, :k, :c, :now, :now)"
+                ),
+                {"id": fid, "h": "a" * 64, "k": None if fid == "f-plain" else b"k", "c": None if fid == "f-plain" else b"c", "now": now},
+            )
+    command.downgrade(cfg, "0014")
+    with engine.begin() as conn:
+        if engine.dialect.name == "postgresql":
+            conn.execute(text("SELECT set_config('iakare.tenant_id', 't-fact', true)"))
+        assert [r[0] for r in conn.execute(text("SELECT id FROM customer_facts"))] == ["f-plain"]
+    command.upgrade(cfg, "head")
+    engine.dispose()

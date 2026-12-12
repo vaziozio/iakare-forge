@@ -1,7 +1,8 @@
 """Customer facts sealed at rest (ADR-0043): `wrapped_key` and `ciphertext`, `text` nullable
 
 Facts written with a secrets master key are sealed like secrets (a data key per fact, wrapped by the master key).
-Existing plain rows stay readable. Downgrade refuses while sealed rows exist: they would lose their text.
+Existing plain rows stay readable. Downgrade deletes the sealed rows, which cannot exist without these columns (as
+the downgrade of 0013 deletes every fact).
 
 Revision ID: 0015
 Revises: 0014
@@ -25,9 +26,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    sealed = op.get_bind().execute(sa.text("SELECT count(*) FROM customer_facts WHERE text IS NULL")).scalar()
-    if sealed:
-        raise RuntimeError(f"{sealed} sealed customer fact(s) would lose their text: erase them before downgrading")
+    op.execute("DELETE FROM customer_facts WHERE text IS NULL")
     with op.batch_alter_table("customer_facts") as batch:
         batch.alter_column("text", existing_type=sa.String(300), nullable=False)
         batch.drop_column("ciphertext")
