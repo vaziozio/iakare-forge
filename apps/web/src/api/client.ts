@@ -65,9 +65,42 @@ export interface RevisionOut {
   revision: number;
   semanticHash: string;
   contentHash: string;
+  registryVersion: string;
   message: string | null;
   createdAt: string;
   created: boolean;
+}
+
+/** Semantic diff between two versions (ADR-0035). */
+export type DiffItemKind = "architecture" | "node" | "edge" | "subgraph" | "entrypoint" | "policy" | "publicPort";
+export type DiffOp = "added" | "removed" | "changed";
+
+export interface DiffFieldChange {
+  field: string;
+  op: DiffOp;
+  before?: unknown;
+  after?: unknown;
+}
+
+export interface DiffItemChange {
+  kind: DiffItemKind;
+  op: DiffOp;
+  id: string;
+  path: string[];
+  summary: string;
+  fields: DiffFieldChange[];
+}
+
+export interface RevisionDiff {
+  identical: boolean;
+  beforeHash: string;
+  afterHash: string;
+  changes: DiffItemChange[];
+  layoutChanged: boolean;
+  provenanceChanged: boolean;
+  fromRevision: number;
+  /** null: the server draft. */
+  toRevision: number | null;
 }
 
 export type UseCase = "chat" | "docs_qa" | "support_agent";
@@ -990,6 +1023,8 @@ export const api = {
   commitRevision: (id: string, message: string | null) =>
     request<RevisionOut>(`/api/v1/stacks/${encodeURIComponent(id)}/revisions`, { method: "POST", body: json({ message }) }),
   revisions: (id: string) => request<RevisionOut[]>(`/api/v1/stacks/${encodeURIComponent(id)}/revisions`),
+  diff: (id: string, from: number, to: number | "draft") =>
+    request<RevisionDiff>(`/api/v1/stacks/${encodeURIComponent(id)}/diff?from=${from}&to=${to}`),
   importStack: (projectId: string, content: string) =>
     request<{ stack: StackOut; migrationNotes: string[]; validation: ValidationReport }>("/api/v1/stacks/import", {
       method: "POST",

@@ -35,3 +35,4 @@
 | [0032](0032-authentication-rbac-and-row-level-security.md) | Authentication (OIDC), project roles, application keys and PostgreSQL row-level security (accepted; A1 and A2 implemented, A3–A5 open) |
 | [0033](0033-parser-services-over-http.md) | Parser services over HTTP (`parser.http`, contract parse@1) and planned chunking strategies (M4) |
 | [0034](0034-hitl-actions-screen.md) | HITL actions: one screen for work that waits on a person, golden-set review first (M4) |
+| [0035](0035-revision-history-and-semantic-diff.md) | Revision history and a semantic diff between versions, matched by id, consistent with the semantic hash (M1-D4) |

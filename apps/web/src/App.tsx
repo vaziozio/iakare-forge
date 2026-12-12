@@ -10,6 +10,7 @@ import { Inspector } from "./components/Inspector";
 import { Palette } from "./components/Palette";
 import { RunPanel } from "./components/RunPanel";
 import { RunsView } from "./components/RunsView";
+import { HistoryPanel } from "./components/HistoryPanel";
 import { TopBar } from "./components/TopBar";
 import { DEMO_INPUT, DEMO_LOCAL_INPUT, Wizard } from "./components/Wizard";
 import type { StackSpec } from "./ir/types";
@@ -60,6 +61,7 @@ function Studio() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [checksOpen, setChecksOpen] = useState(false);
   const [runOpen, setRunOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false); // ADR-0035: one side panel at a time with Run
   const [runsView, setRunsView] = useState(false); // ADR-0027: the Runs view replaces the canvas
   const [wizardNoteHidden, setWizardNoteHidden] = useState(false);
   const [projectId, setProjectId] = useState<string | null>(null);
@@ -95,6 +97,7 @@ function Studio() {
     setConflict(false);
     setSettingsOpen(false);
     setRunOpen(false);
+    setHistoryOpen(false);
     setRunsView(false);
     setWizardNoteHidden(false);
     setPaletteOpen(editorStore.getState().doc.nodes.length === 0 && editorStore.getState().doc.subgraphs.length === 0);
@@ -394,7 +397,7 @@ function Studio() {
 
   const fromWizard = doc.provenance?.origin === "wizard";
   const inspectorOpen = selection !== null || settingsOpen;
-  const columns = `${paletteOpen ? "260px " : ""}1fr${inspectorOpen ? " 340px" : ""}${runOpen ? " 400px" : ""}`;
+  const columns = `${paletteOpen ? "260px " : ""}1fr${inspectorOpen ? " 340px" : ""}${runOpen || historyOpen ? " 400px" : ""}`;
 
   return (
     <div className="app">
@@ -404,7 +407,15 @@ function Studio() {
         busy={busy}
         paletteOpen={paletteOpen}
         runOpen={runOpen}
-        onToggleRun={() => setRunOpen(!runOpen)}
+        onToggleRun={() => {
+          setRunOpen(!runOpen);
+          setHistoryOpen(false);
+        }}
+        historyOpen={historyOpen}
+        onToggleHistory={() => {
+          setHistoryOpen(!historyOpen);
+          setRunOpen(false);
+        }}
         runsView={runsView}
         onToggleRunsView={() => setRunsView(!runsView)}
         onHome={goHome}
@@ -469,6 +480,14 @@ function Studio() {
               draftVersion={draftVersion}
               onSaveVersion={() => commit("Saved from the Run panel")}
             />
+          </div>
+        )}
+        {historyOpen && stackId && (
+          <div className="side">
+            <button className="side-close link" aria-label="Close history" onClick={() => setHistoryOpen(false)}>
+              ✕
+            </button>
+            <HistoryPanel stackId={stackId} latestRevision={latestRevision} draftVersion={draftVersion} unsaved={dirty} />
           </div>
         )}
       </main>

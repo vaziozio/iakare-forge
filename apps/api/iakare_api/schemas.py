@@ -8,6 +8,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from iakare_core.harness.diagnostics import ValidationReport
+from iakare_core.ir.diff import StackDiff
 
 
 class _Out(BaseModel):
@@ -70,6 +71,13 @@ class RevisionOut(BaseModel):
     createdAt: datetime
     content: dict[str, Any] | None = None
     created: bool = True
+
+
+class RevisionDiff(StackDiff):
+    """A semantic diff between two versions of one stack (ADR-0035)."""
+
+    fromRevision: int
+    toRevision: int | None  # None: the server draft
 
 
 class ImportRequest(BaseModel):

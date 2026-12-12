@@ -115,6 +115,44 @@ def test_revisions_immutable_and_idempotent(client, project):
     assert client.get(f"/api/v1/stacks/{sid}/revisions/7").status_code == 404
 
 
+def test_diff_between_revisions_and_draft(client, project):
+    sid = import_example(client, project)["stack"]["id"]
+    assert client.get(f"/api/v1/stacks/{sid}/diff").status_code == 404  # nothing saved yet
+    assert client.post(f"/api/v1/stacks/{sid}/revisions", json={"message": "first"}).status_code == 201
+
+    same = client.get(f"/api/v1/stacks/{sid}/diff").json()
+    assert same["identical"] is True and same["changes"] == []
+    assert (same["fromRevision"], same["toRevision"]) == (1, None)
+
+    doc = client.get(f"/api/v1/stacks/{sid}").json()["draft"]
+    next(n for n in doc["nodes"] if n["id"] == "retrieve")["config"]["topK"] = 9
+    doc["layout"] = {"retrieve": {"x": 1234, "y": 5}}
+    etag = client.get(f"/api/v1/stacks/{sid}").headers["ETag"]
+    assert client.put(f"/api/v1/stacks/{sid}/draft", json={"document": doc}, headers={"If-Match": etag}).status_code == 200
+
+    draft = client.get(f"/api/v1/stacks/{sid}/diff", params={"from": 1, "to": "draft"}).json()
+    assert draft["identical"] is False and draft["layoutChanged"] is True
+    assert draft["changes"] == [
+        {
+            "kind": "node",
+            "op": "changed",
+            "id": "retrieve",
+            "path": [],
+            "summary": next(n for n in doc["nodes"] if n["id"] == "retrieve")["componentRef"],
+            "fields": [{"field": "config.topK", "op": "changed", "before": 5, "after": 9}],
+        }
+    ]
+    assert client.post(f"/api/v1/stacks/{sid}/revisions", json={}).status_code == 201
+    between = client.get(f"/api/v1/stacks/{sid}/diff", params={"from": 1, "to": 2}).json()
+    assert between["changes"] == draft["changes"] and between["toRevision"] == 2
+    assert between["afterHash"] == client.get(f"/api/v1/stacks/{sid}/revisions/2").json()["semanticHash"]
+    backwards = client.get(f"/api/v1/stacks/{sid}/diff", params={"from": 2, "to": 1}).json()
+    assert backwards["changes"][0]["fields"][0]["before"] == 9
+
+    assert client.get(f"/api/v1/stacks/{sid}/diff", params={"from": 7}).status_code == 404
+    assert client.get(f"/api/v1/stacks/{sid}/diff", params={"to": "latest"}).status_code == 422
+
+
 def test_export_import_roundtrip_yaml_and_json(client, project):
     stack = import_example(client, project)["stack"]
     for fmt in ("yaml", "json"):
@@ -185,6 +223,7 @@ def test_tenant_isolation(make_client):
     assert b.get(f"/api/v1/stacks/{stack['id']}").status_code == 404
     assert b.get(f"/api/v1/projects/{proj['id']}/stacks").status_code == 404
     assert b.get(f"/api/v1/stacks/{stack['id']}/export").status_code == 404
+    assert b.get(f"/api/v1/stacks/{stack['id']}/diff").status_code == 404
     assert b.post("/api/v1/validations", json={"stackId": stack["id"]}).status_code == 404
     assert b.get("/api/v1/projects").json() == []
     v = a.post("/api/v1/validations", json={"stackId": stack["id"]}).json()

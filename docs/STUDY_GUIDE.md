@@ -35,7 +35,7 @@ Exercise: implement a new rule (e.g. "a retriever must declare `topK` ≤ 20") w
 - Where are inline secrets rejected, and why is the rejected value never echoed back?
 - What is logged per request and what is deliberately not?
 
-Exercise: add `GET /api/v1/stacks/{id}/revisions/{a}/diff/{b}` returning added/removed node IDs, with an API test.
+Exercise (the diff itself now exists: `iakare_core/ir/diff.py`, `GET /api/v1/stacks/{id}/diff`, ADR-0035): read `diff_specs` and explain why "no changes" always matches equal semantic hashes; then add a test where a node moves into a subgroup and decide how that should read.
 
 ## 5. Wizard (`planner/wizard.py`, ADR-0007)
 - Why rules before an LLM? What must an LLM planner output to be accepted?

@@ -7,6 +7,8 @@ interface Props {
   paletteOpen: boolean;
   runOpen: boolean;
   onToggleRun: () => void;
+  historyOpen: boolean;
+  onToggleHistory: () => void;
   runsView: boolean;
   onToggleRunsView: () => void;
   onHome: () => void;
@@ -58,10 +60,14 @@ export function TopBar(p: Props) {
             </button>
           </span>
         ))}
-        <span className="revision" title="Latest saved version (immutable revision)">
+        <button
+          className={p.historyOpen ? "link revision on" : "link revision"}
+          title="Latest saved version (immutable revision). Click for the history and what changed."
+          onClick={p.onToggleHistory}
+        >
           {p.latestRevision ? `v${p.latestRevision}` : "draft"}
           {dirty ? " · unsaved" : " · saved"}
-        </span>
+        </button>
       </nav>
       <div className="spacer" />
       <button className={p.paletteOpen ? "on" : ""} onClick={p.onTogglePalette} title="Show the component catalog">
@@ -93,6 +99,12 @@ export function TopBar(p: Props) {
         {menu && (
           <div className="menu-list" role="menu">
             <MenuItem label="Save as new version…" onPick={p.onCommit} hint="immutable revision" close={close} />
+            <MenuItem
+              label="Version history"
+              onPick={() => !p.historyOpen && p.onToggleHistory()}
+              hint="what changed between versions"
+              close={close}
+            />
             <MenuItem label="Export YAML" onPick={() => p.onExport("yaml")} close={close} />
             <MenuItem label="Export JSON" onPick={() => p.onExport("json")} close={close} />
             <MenuItem label="Import file…" onPick={() => fileRef.current?.click()} close={close} />

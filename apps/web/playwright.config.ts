@@ -10,6 +10,8 @@ export default defineConfig({
   timeout: 5 * 60 * 1000, // CPU-only model server in CI
   expect: { timeout: 30 * 1000 },
   retries: 0,
+  // The specs share one running stack: on an empty database both would create the default project at once (409).
+  workers: 1,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL: process.env.IAKARE_E2E_URL ?? "http://127.0.0.1:8080",

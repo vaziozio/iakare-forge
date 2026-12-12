@@ -1,5 +1,14 @@
 # Progress
 
+## 2026-12-11 — Version history with a semantic diff (M1-D4, ADR-0035)
+
+| Check | Evidence |
+|---|---|
+| Diff rules | 11 unit tests in `tests/unit/test_ir_diff.py`:<br>- shuffled nodes and edges, and a changed revision or id, give no change;<br>- a layout-only or provenance-only edit gives no change, only a flag;<br>- added, removed and changed nodes, with dotted fields (`config.topK`);<br>- a retargeted edge port;<br>- architecture fields;<br>- an empty dict counts once;<br>- changes inside subgroups carry their path, and a removed subgroup is one change;<br>- on 30 random edits, "no changes" always matches equal semantic hashes. |
+| API | Integration test: 404 before any version, then draft vs v1 (one `config.topK` change and the layout flag), v1 vs v2, v2 vs v1 reversed, 404 for an unknown version, 422 for `to=latest`. Another tenant gets 404. The route is in the permission table (`stack:read`). |
+| UI | Dev stack, example project `exemplo-politica-de-viagem`: the draft equals v2, so the panel opens on v1 → v2 and shows the judge's `config.baseUrl` change (null → the local model URL). The studio browser test on an isolated Compose stack: right after saving a version, "No changes"; then undo the added alert and save, and the panel shows 1 removed component (`alert.webhook`). Both Playwright specs pass (7.8 s and 1.4 s). |
+| Gates | ruff, ruff format, mypy (111 files), full pytest (exit 0), eslint, prettier, tsc, vitest 55/55, web build. |
+
 ## 2026-12-11 — Studio browser test (M1-D5) and version 0.2.0
 
 | Check | Evidence |

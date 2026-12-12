@@ -67,6 +67,18 @@ test("studio: import, edit, save, version and export", async ({ page }) => {
   await expect(page.getByRole("heading", { name: `Run version v${version}` })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Readiness" })).toBeVisible();
 
+  // History (ADR-0035): the draft equals the new version; removing the alert and saving shows up as one removed component.
+  await menu(page, "Version history");
+  const history = page.locator(".version-history");
+  await expect(history.getByRole("heading", { name: "History" })).toBeVisible();
+  await expect(history.locator(".diff-view")).toContainText(`No changes to the architecture from v${version} to draft`);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(nodes).toHaveCount(before);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(revision).toContainText("· saved");
+  await expect(history.locator(".diff-view")).toContainText(`v${version} → draft: 0 added · 1 removed · 0 changed`);
+  await expect(history.locator(".diff-item.removed")).toContainText(/alert\.webhook@/);
+
   await menu(page, "HITL actions");
   await expect(page.getByRole("heading", { name: "HITL actions" })).toBeVisible();
 

@@ -11,7 +11,7 @@ from iakare_api.config import Settings
 from iakare_api.deps import get_registry, get_session, get_settings_dep
 from iakare_api.errors import ProblemError
 from iakare_api.models import StackRevision
-from iakare_api.schemas import DraftUpdate, ImportRequest, ImportResult, RevisionCreate, RevisionOut, StackCreate, StackOut
+from iakare_api.schemas import DraftUpdate, ImportRequest, ImportResult, RevisionCreate, RevisionDiff, RevisionOut, StackCreate, StackOut
 from iakare_api.services import (
     audit,
     commit_revision,
@@ -26,6 +26,7 @@ from iakare_api.services import (
     update_draft,
     validate,
 )
+from iakare_core.ir.diff import diff_specs
 from iakare_core.ir.models import StackSpec
 from iakare_core.ir.yaml_io import DocumentError, dump_json, dump_yaml, load_document
 from iakare_core.registry.loader import Registry
@@ -120,6 +121,26 @@ def list_revisions(auth: StackRead, stack_id: str, session: SessionDep) -> list[
 def read_revision(auth: StackRead, stack_id: str, revision: int, session: SessionDep) -> RevisionOut:
     stack = get_stack(session, auth.tenant, stack_id)
     return revision_out(get_revision(session, stack, revision), include_content=True)
+
+
+@router.get("/{stack_id}/diff")
+def diff(
+    auth: StackRead,
+    stack_id: str,
+    session: SessionDep,
+    from_: Annotated[int | None, Query(alias="from", ge=1)] = None,
+    to: Annotated[str, Query(pattern=r"^(draft|[1-9][0-9]*)$")] = "draft",
+) -> RevisionDiff:
+    """What changed between two versions, or between a version and the server draft (ADR-0035)."""
+    stack = get_stack(session, auth.tenant, stack_id)
+    base = from_ or stack.latest_revision
+    if not base:
+        raise ProblemError(404, "No saved version", "Save a version first: there is nothing to compare the draft with.")
+    before = StackSpec.model_validate(get_revision(session, stack, base).content)
+    to_revision = None if to == "draft" else int(to)
+    after = StackSpec.model_validate(get_revision(session, stack, to_revision).content if to_revision else stack.draft)
+    result = diff_specs(before, after)
+    return RevisionDiff(**result.model_dump(), fromRevision=base, toRevision=to_revision)
 
 
 @router.get("/{stack_id}/export")

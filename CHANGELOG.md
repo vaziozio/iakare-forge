@@ -4,6 +4,18 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added
+- Version history with a semantic diff (M1-D4, ADR-0035). The editor's version chip, or *More → Version history*,
+  opens a History panel. It lists the saved versions and compares any two, or a version with the draft. Changes are
+  matched by id and grouped into components, connections, subgroups, entry points, policies and architecture, with
+  each field's value before and after. Order and layout do not count, the same rule as the semantic hash.
+- `GET /api/v1/stacks/{id}/diff?from=<revision>&to=<revision|draft>` (permission `stack:read`).
+- The studio browser test also opens the History panel and checks a removed component.
+
+### Changed
+- Playwright runs one spec at a time: the specs share one running stack, and on an empty database two of them
+  created the default project at once.
+
 ## [0.2.0] — 2026-12-11 — Runtime, agents with tools, evaluation, release plans, tenancy and roles
 
 ### Added

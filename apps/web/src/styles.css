@@ -1949,3 +1949,91 @@ span.self-judged.small {
   border-top: 1px solid var(--border);
   background: var(--bg);
 }
+
+/* History panel and semantic diff (ADR-0035) */
+.breadcrumb button.revision {
+  color: var(--muted) !important;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.breadcrumb button.revision.on {
+  color: #bcd3ff !important;
+}
+.history-pick {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.history-pick label {
+  display: grid;
+  gap: 2px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.history-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.diff-group h4 {
+  margin: 12px 0 4px;
+}
+.diff-group ul,
+.diff-fields {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.diff-item {
+  border-left: 2px solid var(--border);
+  padding: 4px 0 4px 8px;
+  margin-bottom: 6px;
+}
+.diff-item.added {
+  border-left-color: var(--ok);
+}
+.diff-item.removed {
+  border-left-color: var(--bad);
+}
+.diff-item.changed {
+  border-left-color: var(--warn);
+}
+.diff-op {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+.diff-op.added {
+  color: var(--ok);
+}
+.diff-op.removed {
+  color: var(--bad);
+}
+.diff-op.changed {
+  color: var(--warn);
+}
+.diff-fields li {
+  margin-top: 4px;
+}
+.diff-fields code {
+  font-size: 11.5px;
+}
+.diff-value {
+  padding-left: 10px;
+  overflow-wrap: anywhere;
+}
+.diff-value.before .diff-text {
+  color: #fca5a5;
+}
+.diff-value.after .diff-text {
+  color: #86efac;
+}
+.inspector.version-history {
+  border-left: 1px solid var(--border);
+}
+.version-history h3 {
+  margin: 0 0 8px;
+}

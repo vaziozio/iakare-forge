@@ -9,7 +9,7 @@ Every item needs tests, docs and evidence before it is marked done (AGENTS.md De
 | M1-D1 | Generate TS IR types from `packages/schemas` (or OpenAPI) instead of hand-written `types.ts` | P1 | — | CI fails on drift |
 | M1-D2 | Edit subgraph public ports and parameter bindings in the UI (today: view only; editable via YAML) | P1 | — | Add/remove/remap a public port; validator agrees |
 | M1-D3 | Inline group expansion (show internal nodes in place) in addition to drill-down | P2 | — | Expand/collapse keeps semantic hash |
-| M1-D4 | Revision history panel with semantic diff between revisions | P1 | — | Diff lists node/edge/config changes |
+| M1-D4 ✅ | Revision history panel with semantic diff between revisions | P1 | — | Diff lists node/edge/config changes. Done 2026-12-11 (ADR-0035): `diff_specs` in the core, `GET /stacks/{id}/diff`, History panel; restoring an old version into the draft is not part of it |
 | M1-D5 ✅ | Playwright E2E smoke (create → edit → validate → save → export → import) | P0 for M2 | — | `e2e/studio.spec.ts`, no model, about 2 s, run on demand before a push (`npm run e2e:studio`). Not a CI gate yet: CI would have to build and start Compose |
 | M1-D6 | Idempotency-Key support on mutating endpoints | P1 | — | Replayed POST returns the same result |
 | M1-D7 | Canvas performance baseline at 100/500 nodes (spec 08) | P1 | M1-D5 | Measured numbers recorded with hardware |
@@ -17,6 +17,7 @@ Every item needs tests, docs and evidence before it is marked done (AGENTS.md De
 | M1-D9 | Upgrade @xyflow/react 12 → 13 | P2 | — | All canvas behaviour unchanged |
 | M1-D10 | Autosave conflict UX: show diff between local and server draft | P2 | M1-D4 | |
 | M1-D11 | Template upgrade (re-apply newer template version to an instance with diff) | P2 | M1-D4 | |
+| M1-D12 | Shorter CI (idea from the project owner, 2026-12-11): measure the slowest tests (`pytest --durations`), then split the Python job into parallel jobs (SQLite and PostgreSQL). Today a push takes about 4 to 4.5 min, set by the Python job (about 3 min at `fc56245`, about 4 min 10 s since the A2 tests) | P2 | — | Same tests and gates, no test removed; total CI time recorded before and after (target about 2.5 min) |
 
 ## M2 — Runtime, model gateway, RAG
 | ID | Item | Priority | Acceptance |
