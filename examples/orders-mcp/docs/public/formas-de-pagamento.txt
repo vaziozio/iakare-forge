@@ -1,0 +1,8 @@
+Loja Exemplo (empresa fictícia, documento de demonstração).
+
+Formas de pagamento
+
+Cartão de crédito: em até 10 vezes sem juros para compras acima de R$ 500,00, com parcela mínima de R$ 50,00.
+Pix: 5% de desconto sobre o valor dos produtos; o código Pix expira em 30 minutos.
+Boleto bancário: à vista, vencimento em 3 dias úteis.
+Não aceitamos cheque nem pagamento na entrega.

@@ -405,3 +405,40 @@ def test_label_based_retrieval_metrics_through_an_evaluation(rt):
     summary = next(iter(run["report"]["targets"].values()))
     assert summary["recallAtK"] == {"value": 0.5, "measured": 2} and summary["exactMatch"] == {"value": 0.0, "measured": 1}
     assert run["report"]["gate"]["status"] == "pass"
+
+
+class _PoolWatch(FakeProvider):
+    """TEST-ONLY: records how many database connections the API holds while a model or embedding call is in flight."""
+
+    def __init__(self, pool: Any) -> None:
+        super().__init__()
+        self.pool = pool
+        self.held: list[int] = []
+
+    async def generate(self, request: Any) -> Any:
+        self.held.append(self.pool.checkedout())
+        return await super().generate(request)
+
+    async def embed(self, model: str, texts: list[str], *, dimensions: int | None, timeout_s: float) -> list[list[float]]:
+        self.held.append(self.pool.checkedout())
+        return await super().embed(model, texts, dimensions=dimensions, timeout_s=timeout_s)
+
+
+def test_no_database_connection_is_held_during_a_model_call(rt):
+    """A run used to keep the request's connection for its whole length, model calls included: with the pool's 15
+    connections, the 16th simultaneous conversation waited 30 s and failed. Network calls now hold none."""
+    client, _, _, drain = rt
+    client.put("/api/v1/secrets", json={"ref": KEY_REF, "value": SECRET_VALUE})
+    sid = _stack(client, memory=True)
+    assert _upload(client, sid, "policy.txt", b"Refunds are processed within 5 business days.").status_code == 201
+    drain()
+    watch = _PoolWatch(client.app.state.db.engine.pool)  # type: ignore[attr-defined]
+    client.app.state.runtime.provider_factory = lambda kind, config, refs, secrets: watch  # type: ignore[attr-defined]
+    for _ in range(2):  # the second turn reads the conversation's memory
+        r = client.post(
+            f"/runtime/v1/apps/{sid}/invoke",
+            json={"question": "How long do refunds take?", "sessionId": "conversation-0001"},
+            headers={"X-Iakare-Principal": "alice"},
+        )
+        assert r.status_code == 200, r.text
+    assert watch.held and set(watch.held) == {0}, watch.held

@@ -15,7 +15,7 @@ PLAN_VERSION = "deploy-v1"
 APPROVAL_TTL_S = 3600
 ENVIRONMENTS = ("local",)
 
-DependencyKind = Literal["model", "embedding", "vector_index", "toolkit"]
+DependencyKind = Literal["model", "embedding", "vector_index", "toolkit", "reranker"]
 
 
 @dataclass(frozen=True)
@@ -50,6 +50,8 @@ def _probes(dep: Dependency) -> list[str]:
         return ["provider lists its models (free call)", f"model {dep.detail.get('modelId') or '(default)'} is listed"]
     if dep.kind == "vector_index":
         return ["vector store answers its health check"]
+    if dep.kind == "reranker":
+        return ["reranker answers /info (free call)", f"it serves {dep.detail.get('modelId')} as a re-ranker"]
     return ["MCP server lists its tools", "every allowed tool is offered with its pinned schema"]
 
 

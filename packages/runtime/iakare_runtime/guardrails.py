@@ -156,14 +156,28 @@ _PII: tuple[tuple[str, re.Pattern[str], Any], ...] = (
 )
 
 
-def redact_pii(text: str) -> tuple[str, dict[str, int]]:
+def _allow_key(value: str) -> str:
+    """How an allowed value is compared: e-mail addresses ignoring case, phone numbers by their digits."""
+    return value.strip().lower() if "@" in value else _digits(value)
+
+
+def allowed_values(config: dict[str, Any]) -> frozenset[str]:
+    """The `piiAllow` values of a guardrail's config, normalized for comparison."""
+    return frozenset(k for k in (_allow_key(str(v)) for v in config.get("piiAllow") or ()) if k)
+
+
+def redact_pii(text: str, allow: frozenset[str] = frozenset()) -> tuple[str, dict[str, int]]:
     """Replace e-mail addresses, phone numbers, payment cards (Luhn), CPF (check digits) and US SSNs with
-    `[redacted <kind>]`. Pattern-based: it reduces exposure, it does not prove the text is free of personal data."""
+    `[redacted <kind>]`. Pattern-based: it reduces exposure, it does not prove the text is free of personal data.
+    `allow` (from `allowed_values`) keeps exact public values, such as a company's support address, as they are;
+    only e-mail addresses and phone numbers can be allowed."""
     counts: dict[str, int] = {}
     for kind, pattern, valid in _PII:
 
         def sub(m: re.Match[str], kind: str = kind, valid: Any = valid) -> str:
             if valid is not None and not valid(m.group(0)):
+                return m.group(0)
+            if allow and kind in ("email", "phone") and _allow_key(m.group(0)) in allow:
                 return m.group(0)
             counts[kind] = counts.get(kind, 0) + 1
             return f"[redacted {kind.replace('_', ' ')}]"
@@ -192,7 +206,7 @@ def check_output(answer: str, config: dict[str, Any], *, grounded: bool, exempt:
             return OutputCheck("withheld", messages.text("withheld", language), reason="no valid citation and no successful tool call")
         return OutputCheck("allowed", answer, reason="clarifying question with no factual claim")
     if config.get("redactPii"):
-        redacted, counts = redact_pii(answer)
+        redacted, counts = redact_pii(answer, allowed_values(config))
         if counts:
             return OutputCheck("redacted", redacted, counts)
     return OutputCheck("allowed", answer)

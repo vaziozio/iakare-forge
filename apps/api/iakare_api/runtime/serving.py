@@ -11,9 +11,10 @@ from typing import Any, Literal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from iakare_api.db import release
 from iakare_api.errors import ProblemError
 from iakare_api.models import Document, Release, Run, Stack, StackRevision
-from iakare_api.runtime import knowledge, sessions, telemetry
+from iakare_api.runtime import facts, knowledge, sessions, telemetry
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_api.runtime.secret_store import make_lookup, stored_refs
 from iakare_core import pricing
@@ -246,12 +247,13 @@ async def run(
             if session_values
             else sessions.load_values(session, stack, session_id)
         )
-    actions = sessions.DbActions(session, stack, row.revision) if session_id and plan.toolkits else None
+    actions = sessions.DbActions(session, stack, row.revision) if session_id and (plan.toolkits or plan.longterm) else None
 
     tracer = Tracer()
     started = time.perf_counter()
     started_ns = time.time_ns()
     lookup = make_lookup(session, stack.tenant_id, deps.cipher)
+    release(session)  # the reads above are done: no connection is held while the run waits on the network
     run_row = Run(
         tenant_id=stack.tenant_id,
         stack_id=stack.id,
@@ -263,10 +265,14 @@ async def run(
     )
     try:
         model_provider = deps.provider_factory(model_kind(plan.model.component), plan.model.config, plan.model.credential_refs, lookup)
+        fallback_providers = [deps.provider_factory(model_kind(m.component), m.config, m.credential_refs, lookup) for m in plan.fallbacks]
         embed_provider = None
         if plan.embedder is not None:
             cfg = plan.embedder.config
             embed_provider = deps.provider_factory(embedding_kind(cfg), cfg, plan.embedder.credential_refs, lookup)
+        reranker = None
+        if plan.reranker is not None:
+            reranker = deps.reranker_factory(plan.reranker.config, plan.reranker.credential_refs, lookup)
         async with AsyncExitStack() as stack_ctx:
             # One MCP session per toolkit for this request, closed when it ends (success or failure).
             toolkits = [
@@ -282,6 +288,9 @@ async def run(
                 retriever=deps.index if plan.retrieval else None,
                 knowledge=knowledge.DbKnowledge(session, stack),
                 memory=knowledge.DbMemory(session, stack) if plan.memory else None,
+                facts=facts.DbFacts(session, stack, deps.session_key, facts.EVAL if source == "eval" else facts.LIVE)
+                if plan.longterm
+                else None,
                 toolkits=list(toolkits),
                 tracer=tracer,
                 on_delta=on_delta,
@@ -291,6 +300,8 @@ async def run(
                 decision=decision,
                 clock=clock,
                 execute_writes=execute_writes,
+                reranker=reranker,
+                fallback_providers=fallback_providers,
             )
     except RuntimeFailure as exc:
         run_row.status, run_row.error_code = "failed", exc.code.value
@@ -301,7 +312,7 @@ async def run(
         session.rollback()
         session.add(run_row)
         session.commit()
-        _trace(deps, run_row, plan, started_ns)
+        _trace(deps, run_row, plan, started_ns, session_id, question, None)
         log.info(
             "invoke failed stack=%s revision=%d code=%s provider_status=%s provider_code=%s provider_request_id=%s provider_message=%r",
             stack.id,
@@ -324,7 +335,7 @@ async def run(
     _cost(run_row, plan)
     session.add(run_row)
     session.commit()
-    _trace(deps, run_row, plan, started_ns)
+    _trace(deps, run_row, plan, started_ns, session_id, question, result.answer)
     if source == "request" and plan.evaluation is not None and deps.online is not None:
         try:  # off the response path: a scoring problem never fails or changes the request
             deps.online.offer(session, stack, run_row, plan.evaluation, result)
@@ -348,10 +359,15 @@ def cost_out(run_row: Run) -> dict[str, Any]:
     return pricing.Estimate(run_row.cost_usd, run_row.cost_note or "not estimated").out()
 
 
-def _trace(deps: RuntimeDeps, run_row: Run, plan: ServingPlan, started_ns: int) -> None:
-    """Export the finished run as an OpenTelemetry trace when the operator configured an endpoint (ADR-0019)."""
+def _trace(
+    deps: RuntimeDeps, run_row: Run, plan: ServingPlan, started_ns: int, session_id: str | None, question: str, answer: str | None
+) -> None:
+    """Export the finished run as an OpenTelemetry trace when the operator configured an endpoint (ADR-0019). A
+    Langfuse exporter also gets a session pseudonym and, if the operator opted in, the redacted content (ADR-0040)."""
     if deps.traces is None:
         return
+    pseudonym = telemetry.session_pseudonym(deps.session_key, run_row.stack_id, session_id) if deps.session_key and session_id else None
+    content = telemetry.redacted_content(question, answer) if deps.settings.langfuse_content == "redacted" else None
     try:
         kind: str | None = model_kind(plan.model.component)
     except RuntimeFailure:
@@ -365,4 +381,6 @@ def _trace(deps: RuntimeDeps, run_row: Run, plan: ServingPlan, started_ns: int) 
         agent=plan.agent.qid,
         correlation=telemetry.correlation_id.get(),
         embed_provider=embed,
+        session=pseudonym,
+        content=content,
     )

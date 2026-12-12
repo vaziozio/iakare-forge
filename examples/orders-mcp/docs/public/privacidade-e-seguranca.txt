@@ -1,0 +1,8 @@
+Loja Exemplo (empresa fictícia, documento de demonstração).
+
+Privacidade e segurança (LGPD)
+
+O atendimento nunca pede senha, código de verificação ou o número completo do cartão.
+Dados pessoais de um cliente nunca são informados a outra pessoa, mesmo que ela diga ser parente ou tenha o número do pedido.
+O cliente pode pedir a cópia ou a exclusão dos seus dados pelo e-mail privacidade@loja-exemplo.invalid; o prazo de resposta é de 15 dias.
+Documentos pessoais (notas fiscais, certificados de garantia estendida, cadastro) ficam disponíveis apenas para o titular.

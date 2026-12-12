@@ -37,6 +37,8 @@ export interface Project {
   id: string;
   name: string;
   description: string | null;
+  /** ADR-0036: inactive projects are hidden from the project list; nothing of them is deleted. */
+  status: "active" | "inactive";
   createdAt: string;
 }
 
@@ -996,6 +998,8 @@ export const api = {
   templates: () => request<SubgraphTemplate[]>("/api/v1/registry/templates"),
   projects: () => request<Project[]>("/api/v1/projects"),
   createProject: (name: string) => request<Project>("/api/v1/projects", { method: "POST", body: json({ name }) }),
+  setProjectStatus: (projectId: string, status: Project["status"]) =>
+    request<Project>(`/api/v1/projects/${encodeURIComponent(projectId)}`, { method: "PATCH", body: json({ status }) }),
   stacks: (projectId: string) => request<StackSummary[]>(`/api/v1/projects/${encodeURIComponent(projectId)}/stacks`),
   stack: (id: string) => request<StackOut>(`/api/v1/stacks/${encodeURIComponent(id)}`),
   createStack: (projectId: string, name: string, document?: StackSpec) =>

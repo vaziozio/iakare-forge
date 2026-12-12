@@ -34,6 +34,7 @@ from mcp_types import REQUEST_TIMEOUT, CallToolResult, TextContent, Tool
 from iakare_core.plugins.contracts import ErrorCode
 from iakare_runtime.errors import RuntimeFailure
 from iakare_runtime.providers.base import ToolCall, ToolDef
+from iakare_runtime.tls import client_tls
 
 log = logging.getLogger("iakare.tools")
 
@@ -190,6 +191,7 @@ class McpToolkit:
                         timeout=httpx2.Timeout(self._timeout_s),
                         follow_redirects=False,
                         event_hooks={"response": [self._watch]},
+                        verify=client_tls(),
                     )
                 )
                 server: Any = streamable_http_client(self._target, http_client=http)

@@ -1,0 +1,115 @@
+{
+  "id": "retrieval.hybrid",
+  "version": "0.1.0",
+  "category": "retriever",
+  "displayName": "Hybrid retriever",
+  "description": "ACL-filtered retrieval that fuses dense (embedding) and lexical (BM25) candidates by reciprocal rank (RRF, in Qdrant), optionally reranks them with a cross-encoder on its reranker port, and optionally diversifies the result with maximal marginal relevance (MMR). Needs an index built with lexical vectors (any index built since ADR-0038; older ones ask for a reindex).",
+  "documentationUrl": null,
+  "capabilities": [
+    "retrieval.dense",
+    "retrieval.lexical",
+    "retrieval.hybrid",
+    "retrieval.rerank",
+    "retrieval.mmr",
+    "retrieval.citations",
+    "security.acl"
+  ],
+  "ports": [
+    {
+      "id": "index",
+      "direction": "input",
+      "type": "vector.store.v1",
+      "kind": "dependency",
+      "cardinality": "one",
+      "required": true
+    },
+    {
+      "id": "embedder",
+      "direction": "input",
+      "type": "embedding.service.v1",
+      "kind": "dependency",
+      "cardinality": "one",
+      "required": true
+    },
+    {
+      "id": "reranker",
+      "direction": "input",
+      "type": "rerank.service.v1",
+      "kind": "dependency",
+      "cardinality": "one",
+      "required": false
+    },
+    {
+      "id": "retriever",
+      "direction": "output",
+      "type": "retrieval.service.v1",
+      "kind": "dependency",
+      "cardinality": "many",
+      "required": false
+    },
+    {
+      "id": "telemetry",
+      "direction": "output",
+      "type": "trace.span.v1",
+      "kind": "telemetry",
+      "cardinality": "many",
+      "required": false,
+      "protocol": "async"
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "topK": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100,
+        "default": 5
+      },
+      "aclRequired": {
+        "type": "boolean",
+        "default": true
+      },
+      "tokenBudget": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "candidates": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100,
+        "default": 20,
+        "description": "Candidates taken from each side (dense and lexical) before fusion, and the pool that reranking and MMR choose topK from."
+      },
+      "mmr": {
+        "type": "boolean",
+        "default": false,
+        "description": "Diversify the topK with maximal marginal relevance (drops near-duplicate passages)."
+      },
+      "mmrLambda": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1,
+        "default": 0.7,
+        "description": "With mmr: weight of relevance against diversity (1 = relevance only)."
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "deploymentModes": [
+    "local"
+  ],
+  "targetMilestone": "M3",
+  "license": "Apache-2.0",
+  "status": "experimental",
+  "executable": true,
+  "compatibilityVersion": "v2alpha1"
+}

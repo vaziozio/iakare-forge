@@ -3,11 +3,13 @@
   "version": "0.1.0",
   "category": "agent",
   "displayName": "Bounded agent",
-  "description": "Typed single agent with a bounded tool loop: retrieval, then model calls that may request tools from its toolkits, stopped by steps, tool calls and the deadline (maxTokens bounds each model call). The agent is told the current date and time in its time zone.",
+  "description": "Typed single agent with a bounded tool loop: retrieval, then model calls that may request tools from its toolkits, stopped by steps, tool calls and the deadline (maxTokens bounds each model call). The agent is told the current date and time in its time zone. Optional fallback models take over, in order, when a model call times out, is rate limited or the provider is unavailable.",
   "documentationUrl": null,
   "capabilities": [
     "agent.tool_loop",
-    "agent.bounded"
+    "agent.bounded",
+    "agent.model_fallback",
+    "agent.longterm_memory"
   ],
   "ports": [
     {
@@ -35,6 +37,14 @@
       "required": true
     },
     {
+      "id": "fallback",
+      "direction": "input",
+      "type": "inference.service.v1",
+      "kind": "dependency",
+      "cardinality": "many",
+      "required": false
+    },
+    {
       "id": "toolkit",
       "direction": "input",
       "type": "toolkit.service.v1",
@@ -46,6 +56,14 @@
       "id": "memory",
       "direction": "input",
       "type": "memory.store.v1",
+      "kind": "dependency",
+      "cardinality": "one",
+      "required": false
+    },
+    {
+      "id": "longterm",
+      "direction": "input",
+      "type": "memory.longterm.v1",
       "kind": "dependency",
       "cardinality": "one",
       "required": false
@@ -157,6 +175,35 @@
         "type": "boolean",
         "default": true,
         "description": "A reply that is exactly a yes or a no (for example 'sim', 'yes', 'não') decides the only pending action. Off: only an explicit decision from the client (a Confirm button) does."
+      },
+      "fallbackOrder": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "maxItems": 3,
+        "uniqueItems": true,
+        "description": "Model nodes on the fallback port, in the order they are tried after the main model fails (ADR-0039). Required when more than one is connected. Give the main model a timeoutMs shorter than deadlineMs, or a timeout leaves no time for a fallback (none starts with less than 1 s left)."
+      },
+      "fallbackOn": {
+        "type": "array",
+        "items": {
+          "enum": [
+            "timeout",
+            "rate_limited",
+            "unavailable"
+          ]
+        },
+        "minItems": 1,
+        "uniqueItems": true,
+        "default": [
+          "timeout",
+          "rate_limited",
+          "unavailable"
+        ],
+        "description": "Failures of a model call that move to the next model: timeout, rate_limited (HTTP 429) and unavailable (HTTP 5xx, connection). Anything else (invalid request, refused credentials, the agent's deadline) fails the run. Once a fallback answers, it serves the rest of the run."
       }
     }
   },

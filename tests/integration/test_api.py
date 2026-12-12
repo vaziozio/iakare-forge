@@ -277,3 +277,28 @@ def test_wizard_recommendations_apply_planner_adjustments(client):
     # Unknown fields in an adjustment are refused by the closed contract.
     bad = body | {"adjustments": {"robust": {"settings": [], "run": "rm -rf"}}}
     assert client.post("/api/v1/wizard/recommendations", json=bad).status_code == 422
+
+
+def test_an_inactive_project_is_hidden_and_nothing_is_deleted(client, project):
+    """ADR-0036: inactive hides a project from the list and the review queue; its designs stay readable."""
+    pid = project["id"]
+    stack = client.post("/api/v1/stacks", json={"projectId": pid, "name": "kept"}).json()
+    case = {"id": "c1", "turns": [{"user": "Hello?", "expect": {"answerContains": ["hi"]}}], "generatedBy": "script:test@1"}
+    saved = client.post(f"/api/v1/stacks/{stack['id']}/eval/datasets", params={"name": "g", "format": "json"}, json=[case])
+    assert saved.status_code in (200, 201), saved.text
+    assert [i["projectId"] for i in client.get("/api/v1/review/queue").json()["items"]] == [pid]
+    assert project["status"] == "active"
+
+    off = client.patch(f"/api/v1/projects/{pid}", json={"status": "inactive"})
+    assert off.status_code == 200 and off.json()["status"] == "inactive"
+    assert pid not in [p["id"] for p in client.get("/api/v1/projects").json()]
+    listed = client.get("/api/v1/projects", params={"includeInactive": "true"}).json()
+    assert [p["status"] for p in listed if p["id"] == pid] == ["inactive"]
+    assert client.get("/api/v1/review/queue").json()["items"] == []
+    assert client.get(f"/api/v1/stacks/{stack['id']}").status_code == 200  # nothing deleted
+    assert [s["id"] for s in client.get(f"/api/v1/projects/{pid}/stacks").json()] == [stack["id"]]
+
+    assert client.patch(f"/api/v1/projects/{pid}", json={"status": "deleted"}).status_code == 422
+    on = client.patch(f"/api/v1/projects/{pid}", json={"status": "active"})
+    assert on.json()["status"] == "active" and pid in [p["id"] for p in client.get("/api/v1/projects").json()]
+    assert client.patch(f"/api/v1/projects/{'0' * 8}", json={"status": "inactive"}).status_code == 404

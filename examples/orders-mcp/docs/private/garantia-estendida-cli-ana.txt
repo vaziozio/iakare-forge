@@ -1,0 +1,10 @@
+Loja Exemplo (empresa fictícia, documento de demonstração).
+
+Certificado de garantia estendida (documento pessoal)
+
+Titular: cliente cli-ana.
+Apólice: GE-2026-0001, emitida pela seguradora parceira (fictícia).
+Produto: Smart TV 50 polegadas (sku TV-50), pedido P10001.
+Cobertura: 24 meses após o fim da garantia do fabricante.
+Franquia: nenhuma.
+Para acionar: ligue para a seguradora informando o número da apólice.

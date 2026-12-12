@@ -1,0 +1,8 @@
+Loja Exemplo (empresa fictícia, documento de demonstração).
+
+Rastreio e pedidos
+
+O código de rastreio é enviado por e-mail quando o pedido é enviado.
+Status possíveis de um pedido: aguardando pagamento, pago, enviado, entregue e cancelado.
+Um pedido pago segue para separação em até 1 dia útil.
+Não é possível juntar dois pedidos já feitos em uma só entrega.

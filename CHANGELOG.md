@@ -5,16 +5,72 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- Inactive projects (ADR-0036). `PATCH /api/v1/projects/{id}` with `{"status": "inactive"}` hides a project from the
+  project list, the home page and the review queue; nothing of it is deleted, and `"active"` brings it back.
+  New permission `project:manage` (project admin); `GET /api/v1/projects?includeInactive=true` lists all.
+  Migration 0012 adds `projects.status`.
+- Retail support example (`examples/orders-mcp/`): an MCP server for a fictional store (orders, boleto copies,
+  exchange and cancellation with confirmation, bound to the session's customer), the design, 12 policies,
+  3 personal documents, one poisoned document and a 100-case golden set audited against them.
 - Version history with a semantic diff (M1-D4, ADR-0035). The editor's version chip, or *More → Version history*,
   opens a History panel. It lists the saved versions and compares any two, or a version with the draft. Changes are
   matched by id and grouped into components, connections, subgroups, entry points, policies and architecture, with
   each field's value before and after. Order and layout do not count, the same rule as the semantic hash.
 - `GET /api/v1/stacks/{id}/diff?from=<revision>&to=<revision|draft>` (permission `stack:read`).
 - The studio browser test also opens the History panel and checks a removed component.
+- Volume (ADR-0042):
+  - Worker lanes (`IAKARE_WORKER_LANES`, default `ingest,reindex:2;eval:1`), so an evaluation no longer waits behind a
+    bulk upload.
+  - `python -m iakare_api.worker` runs lanes in a separate process.
+  - The Runs view reads closed UTC days from pre-aggregated `run_rollups`. With 100,000 runs in 90 days it takes 20 ms
+    instead of 1.8 s. Latency percentiles now come from a 2% histogram (`latencyMs.resolution`). Migration 0014.
+  - A generated volume set for the retail example: 2,000 product sheets and 1,000 tickets. Measured results are in
+    the ADR.
+- Fixed: two ingestion loops creating a design's first Qdrant collection at the same time; the second one failed with
+  409.
+- Long-term memory per customer (ADR-0041): `memory.longterm` on the agent's new `longterm` port. The agent can
+  only propose a fact (`remember_customer_fact`), which is stored after the customer confirms it; facts with personal
+  identifiers are refused. Facts are read as quoted data in the customer's later conversations, expire after
+  `ttlDays` (purged by the retention job), are keyed by an HMAC of the customer id, are invisible to evaluation runs,
+  and can be listed and erased per customer (`/runtime/v1/apps/{id}/customers/{customer}/facts`, audited).
+  Migration 0013 (`customer_facts`, row-level security on PostgreSQL).
+- Langfuse (ADR-0040): a dedicated exporter with observation types, model names, per-call cost, run tags and a
+  session pseudonym (HMAC, key derived from the master key). Question and answer are exported only with
+  `IAKARE_LANGFUSE_CONTENT=redacted`, always PII-redacted and cut to 4000 characters; tool payloads never leave.
+  Judged scores are written back through the Scores API, idempotently, on a background thread with bounded retries.
+  `infra/compose/langfuse.yml` runs Langfuse 4.97.0 locally with pinned images and required secrets.
+- Model fallback (ADR-0039): `agent.bounded` takes ordered fallback models (`fallback` port, `fallbackOrder`,
+  `fallbackOn`). A timeout, 429 or 5xx moves to the next model at once, before any text is streamed and with at least
+  1 s left before the deadline; the one that answers serves the rest of the run. With `maxCostUsd` every model must be
+  priced. Spans record each call's provider, and failed calls without tokens are left out of the estimate with a
+  note instead of making it unknown.
+- Hybrid retrieval (ADR-0038): `retrieval.hybrid` fuses dense and lexical (BM25) candidates by reciprocal rank in
+  Qdrant, with the ACL filter on both sides. An optional `reranker.tei` node (Hugging Face Text Embeddings Inference,
+  `POST /rerank`) reranks the pool, and `mmr` diversifies the top-k. New collections carry a `bm25` sparse vector;
+  hybrid retrieval on an older index asks for a reindex. Compose profile `rerank`. The retail example uses hybrid
+  retrieval with `Alibaba-NLP/gte-multilingual-reranker-base`.
+- `piiAllow` on the output guardrail (ADR-0037): exact public e-mail addresses or phone numbers, such as the
+  company's support contacts, that PII redaction keeps. The retail example allows its two public addresses.
 
 ### Changed
+- Judge prompt `judge-v3` (ADR-0037): faithfulness no longer counts what the answer says about itself (a refusal,
+  "I did not find it") as a claim; the reason given for a refusal is still checked.
+- Offline evaluation no longer judges faithfulness or answer relevance on a platform text (withheld, no evidence,
+  step limit...), as online scoring already did: stored as skipped, `answer_<stopReason>`. A rubric is still judged.
 - Playwright runs one spec at a time: the specs share one running stack, and on an empty database two of them
   created the default project at once.
+
+### Fixed
+- The judge's input blocks are cut at 12,000 characters, as declared; the cut was not applied.
+- Fifty conversations at once no longer fail. Before, 7 of 50 got an answer: each request held a database
+  connection through its model, tool and embedding calls, and once the pool (5 + 10) was taken the worker threads
+  waited on it, until the threadpool itself was full. The project check and the runtime's database reads now end
+  their transaction before any network call (`iakare_api.db.release`), and a test checks that no connection is held
+  during a model call. Measured on the retail example, 50 simultaneous `invoke`: 50 answered (200), p50 13.9 s.
+- The runtime's HTTP clients share one TLS context (`iakare_runtime.tls`). Each new client used to load the CA bundle
+  on the event loop, ~130 ms of CPU, and the Gemini SDK did so twice; with a new client per model, embedding, parser
+  and MCP call, 50 conversations spent ~13 s blocked. Same 50 simultaneous `invoke` after the change: p50 3.3 s,
+  p95 3.4 s, all 50 answered.
 
 ## [0.2.0] — 2026-12-11 — Runtime, agents with tools, evaluation, release plans, tenancy and roles
 

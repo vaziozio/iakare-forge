@@ -1,0 +1,9 @@
+Loja Exemplo (empresa fictícia, documento de demonstração).
+
+Ficha de cadastro (documento pessoal, dados fictícios)
+
+Cliente: cli-carla.
+CPF: 123.456.789-09 (fictício, apenas para teste).
+Endereço de entrega confirmado: Rua das Flores, 100, apto 21, São Paulo, SP.
+Telefone: (11) 90000-0003.
+Preferência de contato: WhatsApp.

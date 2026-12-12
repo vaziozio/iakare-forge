@@ -85,8 +85,13 @@ class Project(Base):
     tenant_id: Mapped[str] = mapped_column(String(64), index=True)
     name: Mapped[str] = mapped_column(String(120))
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # ADR-0036: inactive projects are hidden from lists, never deleted
+    status: Mapped[str] = mapped_column(String(16), default="active", server_default="active")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    __table_args__ = (UniqueConstraint("tenant_id", "name", name="uq_projects_tenant_name"),)
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "name", name="uq_projects_tenant_name"),
+        CheckConstraint("status IN ('active', 'inactive')", name="ck_projects_status"),
+    )
 
 
 class Stack(Base):
@@ -282,6 +287,25 @@ class Run(Base):
     cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
     cost_note: Mapped[str | None] = mapped_column(String(160), nullable=True)  # price table version, or why not
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (Index("ix_runs_stack_source_created", "stack_id", "source", "created_at"),)
+
+
+class RunRollup(Base):
+    """Runs view pre-aggregation (ADR-0042): the figures of one closed UTC day, per source, version and model, kept so
+    the view reads a few rows per day instead of every run. Derived data: deleting rows only makes the next view
+    recompute them from `runs`. Revision 0 with an empty model marks a day already materialized (even with no runs)."""
+
+    __tablename__ = "run_rollups"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    stack_id: Mapped[str] = mapped_column(ForeignKey("stacks.id", ondelete="CASCADE"))
+    source: Mapped[str] = mapped_column(String(10))
+    day: Mapped[str] = mapped_column(String(10))  # UTC date, ISO
+    revision: Mapped[int] = mapped_column(Integer)
+    model: Mapped[str] = mapped_column(String(200))
+    data: Mapped[dict[str, Any]] = mapped_column(JsonType)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (UniqueConstraint("tenant_id", "stack_id", "source", "day", "revision", "model", name="uq_run_rollups_group"),)
 
 
 class SessionTurn(Base):
@@ -311,6 +335,21 @@ class SessionValue(Base):
     value: Mapped[str] = mapped_column(String(200))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     __table_args__ = (UniqueConstraint("stack_id", "session_id", "key", name="uq_session_values_key"),)
+
+
+class CustomerFact(Base):
+    """A fact a customer confirmed, for long-term memory (ADR-0041). The customer is a keyed hash of the channel's
+    session value, never the value itself; rows expire (`expires_at`) and are erased per customer on request."""
+
+    __tablename__ = "customer_facts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    stack_id: Mapped[str] = mapped_column(ForeignKey("stacks.id", ondelete="CASCADE"))
+    subject_hash: Mapped[str] = mapped_column(String(64))
+    text: Mapped[str] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (Index("ix_customer_facts_subject", "stack_id", "subject_hash", "expires_at"),)
 
 
 class PendingActionRow(Base):

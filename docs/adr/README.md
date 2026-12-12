@@ -36,3 +36,10 @@
 | [0033](0033-parser-services-over-http.md) | Parser services over HTTP (`parser.http`, contract parse@1) and planned chunking strategies (M4) |
 | [0034](0034-hitl-actions-screen.md) | HITL actions: one screen for work that waits on a person, golden-set review first (M4) |
 | [0035](0035-revision-history-and-semantic-diff.md) | Revision history and a semantic diff between versions, matched by id, consistent with the semantic hash (M1-D4) |
+| [0036](0036-inactive-projects.md) | Inactive projects: hidden from lists and the review queue, never deleted, reversible |
+| [0037](0037-faithfulness-on-what-the-model-wrote.md) | Faithfulness on what the model wrote: platform texts skipped offline, `judge-v3`, `piiAllow` for public contacts |
+| [0038](0038-hybrid-retrieval-reranking-mmr.md) | Hybrid retrieval (dense + BM25 sparse, RRF in Qdrant), `reranker.tei` cross-encoder, MMR; old indexes ask for a reindex |
+| [0039](0039-model-fallback.md) | Model fallback on the bounded agent: ordered list, timeout/429/5xx, within deadline and budget, `raw` never crosses providers |
+| [0040](0040-langfuse-export-and-scores.md) | Langfuse exporter: observation types, cost, session pseudonym, opt-in redacted content, scores via the Scores API; local instance |
+| [0041](0041-long-term-customer-memory.md) | Long-term memory per customer: proposed by the agent, stored after the customer confirms, no identifiers, TTL, access and erasure (LGPD) |
+| [0042](0042-volume-worker-lanes-and-runs-rollups.md) | Volume: worker lanes and a separate worker process, concurrent collection creation, pre-aggregated Runs view, generated volume set |

@@ -1,0 +1,8 @@
+Loja Exemplo (empresa fictícia, documento de demonstração).
+
+Canais de atendimento
+
+Chat no site e no aplicativo: todos os dias, das 8h às 22h.
+WhatsApp: todos os dias, das 8h às 22h.
+E-mail: atendimento@loja-exemplo.invalid, resposta em até 24 horas.
+O mesmo atendimento vale para todos os canais: o histórico do pedido é o mesmo no chat, no e-mail e no WhatsApp.

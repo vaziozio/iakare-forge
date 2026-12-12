@@ -1,0 +1,8 @@
+Loja Exemplo (empresa fictícia, documento de demonstração).
+
+Programa de pontos
+
+Cada R$ 1,00 em compras gera 1 ponto, creditado após a entrega.
+Os pontos valem por 12 meses a partir do crédito.
+100 pontos valem R$ 5,00 de desconto em uma próxima compra; o desconto máximo por pedido é de 20% do valor.
+Pedidos cancelados ou devolvidos perdem os pontos gerados.

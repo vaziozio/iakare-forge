@@ -12,16 +12,17 @@ ignore = ["PLR0913", "PLR2004", "PLR0912", "PLR0915", "PLR0911", "PLR0917", "S10
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S", "PLR", "B"]
 "apps/api/iakare_api/migrations/**" = ["I"]
+"examples/orders-mcp/eval/**" = ["E501"]  # a table of evaluation cases: one case per line reads best
 
 [tool.ruff.lint.isort]
-known-first-party = ["iakare_core", "iakare_runtime", "iakare_api", "iakare_mcp_demo", "iakare_booking_demo", "iakare_imdb_parser"]
+known-first-party = ["iakare_core", "iakare_runtime", "iakare_api", "iakare_mcp_demo", "iakare_booking_demo", "iakare_orders_demo", "iakare_imdb_parser"]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
-packages = ["iakare_core", "iakare_runtime", "iakare_api", "iakare_mcp_demo", "iakare_booking_demo", "iakare_imdb_parser"]
-mypy_path = ["packages/core", "packages/runtime", "apps/api", "apps/mcp-demo", "examples/booking-mcp", "examples/imdb-parser"]
+packages = ["iakare_core", "iakare_runtime", "iakare_api", "iakare_mcp_demo", "iakare_booking_demo", "iakare_orders_demo", "iakare_imdb_parser"]
+mypy_path = ["packages/core", "packages/runtime", "apps/api", "apps/mcp-demo", "examples/booking-mcp", "examples/orders-mcp", "examples/imdb-parser"]
 exclude = ["migrations/"]
 
 [[tool.mypy.overrides]]

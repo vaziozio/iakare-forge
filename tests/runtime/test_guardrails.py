@@ -259,3 +259,17 @@ def test_clarifying_questions_pass_only_when_allowed_and_claim_free():
         "Which one? " + "x" * 400 + "?",
     ):
         assert check_output(claim, chatty, grounded=False, exempt=False).outcome == "withheld", claim
+
+
+def test_allowed_public_contacts_are_kept_and_everything_else_is_still_redacted():
+    """piiAllow keeps exact public values (a company's support contacts); other addresses and numbers, and other kinds
+    of personal data, are still redacted."""
+    allow = guardrails.allowed_values({"piiAllow": ["Atendimento@Loja.example", "(11) 4000-1234", "not a contact"]})
+    assert allow == frozenset({"atendimento@loja.example", "1140001234", ""}) - {""}
+    text = "Escreva para atendimento@loja.example ou ligue 11 4000-1234; a cliente usa ana@mail.example e 11 98888-7777."
+    out, counts = redact_pii(text, allow)
+    assert "atendimento@loja.example" in out and "11 4000-1234" in out
+    assert "ana@mail.example" not in out and "98888-7777" not in out and counts == {"email": 1, "phone": 1}
+    assert redact_pii(text)[1] == {"email": 2, "phone": 2}  # nothing allowed by default
+    checked = check_output(text + " [1]", {"redactPii": True, "piiAllow": ["atendimento@loja.example"]}, grounded=True, exempt=False)
+    assert checked.outcome == "redacted" and "atendimento@loja.example" in checked.answer

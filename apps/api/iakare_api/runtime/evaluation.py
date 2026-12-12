@@ -30,6 +30,7 @@ from iakare_runtime.actions import Decision
 from iakare_runtime.errors import RuntimeFailure
 from iakare_runtime.executor import Clock, PlanNode
 from iakare_runtime.factory import model_kind
+from iakare_runtime.judging import Judged
 
 log = logging.getLogger("iakare.eval")
 
@@ -453,7 +454,13 @@ async def _judge_turn(
     eval_run_id: str | None,
     self_judged: bool = False,
 ) -> list[dict[str, Any]]:
-    outcomes = await scoring.judge_all(session, deps, stack.tenant_id, node, metrics, scoring.judge_input(result, rubric))
+    # A platform text (withheld, no evidence, step limit...) is not the model's answer: faithfulness and relevance are
+    # not judged on it, as online (ADR-0037). A rubric still is: it may ask for exactly that outcome.
+    fixed = [m for m in metrics if m != "task_success"] if result.stop_reason in scoring.FIXED_ANSWERS else []
+    asked = [m for m in metrics if m not in fixed]
+    judged = await scoring.judge_all(session, deps, stack.tenant_id, node, asked, scoring.judge_input(result, rubric)) if asked else []
+    by_metric = {j.outcome.metric: j for j in judged}
+    outcomes = [by_metric.get(m) or Judged(judging.Outcome(m, "skipped", reason=f"answer_{result.stop_reason}"), 0) for m in metrics]
     rows = []
     for j in outcomes:
         row = EvalScore(

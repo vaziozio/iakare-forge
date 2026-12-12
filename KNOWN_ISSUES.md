@@ -61,8 +61,8 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
   prompts, tool arguments or results (an opt-in debug capture is BACKLOG M4-4).
 - **Offline evaluation (ADR-0018)** checks behaviour deterministically; task success judged by a model (rubrics), CSV
   import and editing cases in the studio are not available yet (M4-1/M4-2), and the `dataset.*`, `evaluator.*` and
-  `ci.gate` design nodes are still design-only. It runs in the single in-process worker, so a long evaluation delays
-  document ingestion. Each turn is a real provider request (cost); an evaluation of a slow model can hit the agent's
+  `ci.gate` design nodes are still design-only. Evaluations run in their own worker lane (ADR-0042), one at a time by
+  default (`IAKARE_WORKER_LANES`). Each turn is a real provider request (cost); an evaluation of a slow model can hit the agent's
   run deadline, reported as `agentTimeoutRate`, apart from provider errors (M4-11). Without a declared sandbox, confirmed writes are simulated
   and the model is told so, which can change what it says next.
 - **Local release (ADR-0028).** Only the `local` environment exists, and the only change applied is which saved
@@ -151,9 +151,10 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
 - Semantic hash does not inject schema defaults: `{}` and `{"x": <default>}` hash differently (ADR-0002).
 - `window.prompt`/`confirm` are used for revision message and new-stack name.
 - Auto-layout is a simple layered layout; large graphs place many sources in one column.
-- Job worker is single-node and in-process (ADR-0011): conditional claims prevent double execution, but there is no
-  sharding or priority. Uploads are stored in the database (`document_blobs`); fine for a local studio, not for large
-  corpora.
+- Job worker (ADR-0011, ADR-0042): lanes per job kind, in the API process or in separate `python -m iakare_api.worker`
+  processes; conditional claims prevent double execution, but there is no priority within a lane and no per-tenant
+  fairness. Uploads are stored in the database (`document_blobs`): 2,000 small sheets are fine (ADR-0042), large
+  corpora are not.
 - API endpoints use synchronous SQLAlchemy sessions inside async handlers for runtime calls (short blocking DB calls on
   the event loop). Acceptable locally; revisit with an async driver before load tests.
 

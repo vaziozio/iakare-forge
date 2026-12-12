@@ -1,7 +1,9 @@
 """In-process job worker over the jobs table (ADR-0011): conditional-update claim, bounded retries with backoff.
 
-Single node by design in M2: one worker task per API process. Claims are conditional updates, so two processes would
-not run the same job twice, but there is no fairness or sharding (KNOWN_ISSUES).
+Lanes (ADR-0042): each worker claims only the job kinds of its lane (by default ingestion and re-indexing in one lane
+with two loops, evaluations in another), so a bulk upload does not queue evaluations behind it. Claims are conditional
+updates, so several loops and processes never run the same job twice. `python -m iakare_api.worker` runs the lanes
+in a process of their own, with the API started with `IAKARE_WORKER_ENABLED=false`.
 
 Tenants (ADR-0032): the claim runs in the worker scope, which may read and update `jobs` and read `tenants` only; the
 job then runs in a session of its own tenant, like a request.
@@ -13,6 +15,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
@@ -21,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from iakare_api.db import Database
 from iakare_api.models import Job, Tenant, utcnow
-from iakare_api.runtime import evaluation, knowledge, sessions
+from iakare_api.runtime import evaluation, facts, knowledge, sessions
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_core.plugins.contracts import ErrorCode
 from iakare_core.registry.loader import Registry
@@ -35,22 +38,49 @@ BACKOFF_S = (5, 30, 120)
 PURGE_EVERY_S = 3600
 
 
+@dataclass(frozen=True)
+class Lane:
+    kinds: frozenset[str]
+    concurrency: int
+
+
+def parse_lanes(spec: str) -> list[Lane]:
+    """`ingest,reindex:2;eval:1` → lanes. Every handled job kind must be in exactly one lane."""
+    lanes: list[Lane] = []
+    for part in (p.strip() for p in spec.split(";") if p.strip()):
+        kinds_part, _, n = part.partition(":")
+        kinds = frozenset(k.strip() for k in kinds_part.split(",") if k.strip())
+        unknown = kinds - set(HANDLERS)
+        if not kinds or unknown:
+            raise ValueError(f"worker lane {part!r}: unknown job kinds {sorted(unknown)}; known: {sorted(HANDLERS)}")
+        concurrency = int(n or 1)
+        if not 1 <= concurrency <= 16:
+            raise ValueError(f"worker lane {part!r}: concurrency must be 1-16")
+        lanes.append(Lane(kinds, concurrency))
+    seen = [k for lane in lanes for k in lane.kinds]
+    if len(seen) != len(set(seen)) or set(seen) != set(HANDLERS):
+        raise ValueError(f"worker lanes must list every job kind exactly once: {sorted(HANDLERS)}")
+    return lanes
+
+
 class Worker:
-    def __init__(self, db: Database, deps: RuntimeDeps, registry: Registry) -> None:
+    def __init__(
+        self, db: Database, deps: RuntimeDeps, registry: Registry, kinds: frozenset[str] | None = None, *, purge: bool = True
+    ) -> None:
         self.db = db
         self.deps = deps
         self.registry = registry
+        self.kinds = kinds  # None: every kind (tests, single loop)
+        self.purge = purge  # one loop per process runs the retention purge
         self._stop = asyncio.Event()
 
     def _claim(self, session: Session) -> Job | None:
         now = utcnow()
         stale = now - timedelta(seconds=self.deps.settings.job_lease_seconds)
-        candidates = session.scalars(
-            select(Job.id)
-            .where(or_(Job.status == "queued", (Job.status == "running") & (Job.locked_at < stale)), Job.run_after <= now)
-            .order_by(Job.created_at)
-            .limit(5)
-        ).all()
+        query = select(Job.id).where(or_(Job.status == "queued", (Job.status == "running") & (Job.locked_at < stale)), Job.run_after <= now)
+        if self.kinds is not None:
+            query = query.where(Job.kind.in_(sorted(self.kinds)))
+        candidates = session.scalars(query.order_by(Job.created_at).limit(5)).all()
         for job_id in candidates:
             claimed = session.execute(
                 update(Job)
@@ -116,10 +146,11 @@ class Worker:
         One transaction per tenant, in that tenant's context."""
         with self.db.worker() as s:
             tenants = list(s.scalars(select(Tenant.id)))
-        counts = {"turns": 0, "values": 0, "actions": 0}
+        counts = {"turns": 0, "values": 0, "actions": 0, "facts": 0}
         for tenant in tenants:
             with self.db.tenant(tenant) as session:
                 done = sessions.purge(session, tenant, retention=timedelta(hours=self.deps.settings.session_retention_hours))
+                done["facts"] = facts.purge(session, tenant)  # long-term memory past its TTL (ADR-0041)
             counts = {k: counts[k] + done[k] for k in counts}
         if any(counts.values()):
             log.info("session retention purge deleted %s", counts)
@@ -130,7 +161,7 @@ class Worker:
         next_purge = 0.0
         while not self._stop.is_set():
             now = asyncio.get_running_loop().time()
-            if now >= next_purge:
+            if self.purge and now >= next_purge:
                 next_purge = now + PURGE_EVERY_S
                 try:
                     self.purge_sessions()
@@ -147,3 +178,25 @@ class Worker:
 
     def stop(self) -> None:
         self._stop.set()
+
+
+class WorkerPool:
+    """The loops of every lane in one process."""
+
+    def __init__(self, db: Database, deps: RuntimeDeps, registry: Registry, lanes: list[Lane]) -> None:
+        self.workers = [
+            Worker(db, deps, registry, lane.kinds, purge=(i == 0 and j == 0))
+            for i, lane in enumerate(lanes)
+            for j in range(lane.concurrency)
+        ]
+        self._tasks: list[asyncio.Task[None]] = []
+
+    def start(self) -> None:
+        for i, w in enumerate(self.workers):
+            name = "+".join(sorted(w.kinds or ())) or "all"
+            self._tasks.append(asyncio.create_task(w.loop(), name=f"iakare-worker-{name}-{i}"))
+
+    async def stop(self) -> None:
+        for w in self.workers:
+            w.stop()
+        await asyncio.gather(*self._tasks, return_exceptions=True)

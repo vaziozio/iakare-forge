@@ -181,7 +181,7 @@ answers tends to favour them, so the judge should be another model, preferably f
 | `task_success@1` | does the exchange meet the turn's `rubric`? | pass 1, fail 0 with a reason from a closed list |
 
 The judge receives what the flow handled (after the design's redaction, if any), inside delimiters, with the
-instruction that it is data; it replies in JSON (prompt `judge-v2`, [ADR-0025](adr/0025-judge-sees-the-previous-turn-and-why-a-rubric-failed.md)).
+instruction that it is data; it replies in JSON (prompt `judge-v3`, [ADR-0025](adr/0025-judge-sees-the-previous-turn-and-why-a-rubric-failed.md), [ADR-0037](adr/0037-faithfulness-on-what-the-model-wrote.md)).
 With a memory node, the previous exchange of the session is given as context (`CONVERSATION BEFORE`), so a short "no"
 to a proposal is judged against that proposal; it is never stored. A failed rubric gives one reason from
 `missing_information`, `incorrect_information`, `wrong_action`, `missing_action`, `off_topic`, `not_verifiable`

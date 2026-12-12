@@ -1,0 +1,9 @@
+Loja Exemplo (empresa fictícia, documento de demonstração).
+
+Boleto bancário e segunda via
+
+O boleto vence em 3 dias úteis após a emissão.
+A segunda via pode ser pedida pelo atendimento informando o número do pedido; ela mantém o mesmo valor e não gera novo pedido.
+Só pedidos aguardando pagamento têm boleto em aberto. Pedidos pagos com cartão ou Pix não têm boleto.
+A compensação do boleto leva até 3 dias úteis após o pagamento. Só depois da compensação o pedido passa a pago e segue para separação.
+Se o boleto não for pago, o pedido é cancelado automaticamente 5 dias corridos após a emissão.

@@ -56,6 +56,14 @@ def _set_context(session: Session, _transaction: object, connection: Connection)
         )
 
 
+def release(session: Session) -> None:
+    """End the session's transaction, so its connection goes back to the pool before a network call (a model, an
+    embedding, a tool). Loaded objects stay usable: sessions are made with `expire_on_commit=False`. A run used to hold
+    its connection for its whole length, and the pool's size became the limit on simultaneous conversations."""
+    if session.in_transaction():
+        session.commit()
+
+
 class Database:
     def __init__(self, url: str, busy_timeout_s: float = 30.0) -> None:
         self.engine = make_engine(url, busy_timeout_s)

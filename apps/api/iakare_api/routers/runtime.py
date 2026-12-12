@@ -21,7 +21,7 @@ from iakare_api.config import Settings
 from iakare_api.deps import get_registry, get_session, get_settings_dep
 from iakare_api.errors import ProblemError
 from iakare_api.models import Document, EvalScore, Job, Run
-from iakare_api.runtime import dashboard, knowledge, scoring, serving, sessions
+from iakare_api.runtime import dashboard, facts, knowledge, scoring, serving, sessions
 from iakare_api.runtime.deps import RuntimeDeps, get_runtime
 from iakare_api.runtime.local_models import local_info
 from iakare_api.runtime.secret_store import delete_secret, list_refs, make_lookup, put_secret
@@ -436,6 +436,46 @@ def delete_app_session(auth: StackRun, stack_id: str, session_id: str, session: 
     """Delete a conversation: its memory, session values and actions (pending or decided)."""
     stack = get_stack(session, auth.tenant, stack_id)
     return {"sessionId": session_id, "deleted": sessions.delete_session(session, stack, session_id)}
+
+
+CustomerId = Annotated[str, StringConstraints(min_length=1, max_length=200)]
+
+
+def _fact_out(row: Any) -> dict[str, Any]:
+    return {"id": row.id, "text": row.text, "createdAt": row.created_at.isoformat(), "expiresAt": row.expires_at.isoformat()}
+
+
+@runtime.get("/apps/{stack_id}/customers/{customer_id}/facts")
+def customer_facts(auth: StackRun, stack_id: str, customer_id: CustomerId, session: SessionDep, deps: RuntimeDep) -> dict[str, Any]:
+    """What long-term memory holds about one customer (ADR-0041; the data subject's access right, LGPD art. 18 II)."""
+    stack = get_stack(session, auth.tenant, stack_id)
+    rows = facts.list_for(session, stack, deps.session_key, customer_id)
+    return {"items": [_fact_out(r) for r in rows]}
+
+
+@runtime.delete("/apps/{stack_id}/customers/{customer_id}/facts")
+def erase_customer_facts(auth: StackRun, stack_id: str, customer_id: CustomerId, session: SessionDep, deps: RuntimeDep) -> dict[str, Any]:
+    """Erase every fact about one customer in this design (LGPD art. 18 VI). Audited without the customer id."""
+    stack = get_stack(session, auth.tenant, stack_id)
+    n = facts.erase(session, stack, deps.session_key, customer_id)
+    subject = facts.subject_hash(deps.session_key, stack.id, customer_id)[:16]
+    audit(session, stack.tenant_id, stack.project_id, "memory.erase", "customer_facts", subject, {"deleted": n})
+    session.commit()
+    return {"deleted": n}
+
+
+@runtime.delete("/apps/{stack_id}/customers/{customer_id}/facts/{fact_id}")
+def erase_customer_fact(
+    auth: StackRun, stack_id: str, customer_id: CustomerId, fact_id: str, session: SessionDep, deps: RuntimeDep
+) -> dict[str, Any]:
+    """Erase one fact; it must belong to this customer."""
+    stack = get_stack(session, auth.tenant, stack_id)
+    if fact_id not in {r.id for r in facts.list_for(session, stack, deps.session_key, customer_id)}:
+        raise ProblemError(404, "Fact not found", "this customer has no such fact in this design")
+    n = facts.erase_one(session, stack, fact_id)
+    audit(session, stack.tenant_id, stack.project_id, "memory.erase", "customer_facts", fact_id, {"deleted": n})
+    session.commit()
+    return {"deleted": n}
 
 
 STREAM_HEARTBEAT_S = 10.0

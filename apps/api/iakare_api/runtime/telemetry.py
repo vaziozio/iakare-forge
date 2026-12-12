@@ -3,17 +3,28 @@
 Built after a run ends from its recorded steps (`Run.spans`), so the trace has exactly the steps the Run panel shows.
 The trace id is the run id. Attributes come from an allowlist of counts, names, statuses and codes: no question,
 answer, prompt, tool argument or result, session id, principal or provider message is ever exported.
+
+Langfuse (ADR-0040) gets the same trace plus its own attributes (observation types, model names, per-call cost), a
+pseudonymous session id, and only when the operator opts in (`IAKARE_LANGFUSE_CONTENT=redacted`) the question and the
+answer, PII-redacted and cut. Scores go to its Scores API, idempotently. Tool arguments and results, retrieved
+passages and prompts are never exported.
 """
 
 from __future__ import annotations
 
 import contextvars
 import hashlib
+import hmac
+import json
 import logging
+import time
 import uuid
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from typing import Any
 
+import httpx
 from opentelemetry import trace
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
@@ -21,6 +32,10 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from opentelemetry.sdk.trace.id_generator import RandomIdGenerator
 from opentelemetry.semconv._incubating.attributes import gen_ai_attributes as gen_ai
 from opentelemetry.trace import SpanKind, Status, StatusCode
+
+from iakare_core import pricing
+from iakare_runtime import guardrails
+from iakare_runtime.tls import client_tls
 
 log = logging.getLogger("iakare.telemetry")
 
@@ -85,6 +100,46 @@ _COUNTS = {"redactions"}  # {kind: count} -> iakare.redactions.<kind>
 _SAFE_KEY = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_")
 
 
+# Platform step -> Langfuse observation type (langfuse.observation.type, checked 2026-12-12 against
+# https://langfuse.com/integrations/native/opentelemetry). The root is the agent.
+LANGFUSE_TYPES = {
+    "model.generate": "generation",
+    "tool.call": "tool",
+    "action.execute": "tool",
+    "retrieve": "retriever",
+    "rerank": "retriever",
+    "embed.query": "embedding",
+    "guardrail.input": "guardrail",
+    "guardrail.output": "guardrail",
+}
+CONTENT_MAX_CHARS = 4000
+_NOT_ERRORS = ("pending", "blocked", "withheld", "simulated")
+
+
+@dataclass(frozen=True)
+class RunContent:
+    """What a Langfuse trace may show of a run when the operator opted in: built by `redacted_content`."""
+
+    question: str
+    answer: str | None
+
+
+def redacted_content(question: str, answer: str | None) -> RunContent:
+    """PII-redacted (e-mail, phone, CPF, card… as the output guardrail detects them) and cut, whatever the design's
+    own guardrails do: an observability backend is a third party for the run's content."""
+
+    def clean(text: str) -> str:
+        return guardrails.redact_pii(text)[0][:CONTENT_MAX_CHARS]
+
+    return RunContent(clean(question), clean(answer) if answer is not None else None)
+
+
+def session_pseudonym(key: bytes, stack_id: str, session_id: str) -> str:
+    """Groups a conversation's runs without exporting its id: a channel may use a phone number as the session id, so a
+    plain hash could be reversed. HMAC with a key the backend never sees."""
+    return hmac.new(key, f"langfuse-session:{stack_id}:{session_id}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
 class RunIdGenerator(RandomIdGenerator):
     """The trace id of a run's root span is the run id (a UUID4: 128 random bits), and the root's span id is derived
     from it, so scores computed later can be children of the root (ADR-0021). Other span ids stay random."""
@@ -142,10 +197,28 @@ def attributes(step: Mapping[str, Any]) -> dict[str, Any]:
 class RunTraces:
     """Exports finished runs. One provider per API process; export runs in a background thread (batch processor)."""
 
-    def __init__(self, processor: SpanProcessor, service_name: str = "iakare-runtime") -> None:
+    def __init__(
+        self,
+        processor: SpanProcessor,
+        service_name: str = "iakare-runtime",
+        *,
+        langfuse: bool = False,
+        scores: LangfuseScores | None = None,
+    ) -> None:
         self.provider = TracerProvider(resource=Resource.create({"service.name": service_name}), id_generator=RunIdGenerator())
         self.provider.add_span_processor(processor)
         self.tracer = self.provider.get_tracer("iakare.runtime", "0.2.0")
+        self.langfuse = langfuse  # adds Langfuse's attributes, and the content when it is given
+        self.scores = scores  # scores go to Langfuse's Scores API instead of OTel spans
+
+    @classmethod
+    def langfuse_otlp(cls, base_url: str, public_key: str, secret_key: str, service_name: str) -> RunTraces:
+        """Langfuse's OTLP endpoint (HTTP/protobuf; gRPC is not supported) with its project key pair."""
+        from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+
+        headers = {"Authorization": basic_auth(public_key, secret_key), "x-langfuse-ingestion-version": "4"}
+        exporter = OTLPSpanExporter(endpoint=base_url.rstrip("/") + "/api/public/otel/v1/traces", headers=headers, timeout=10)
+        return cls(BatchSpanProcessor(exporter), service_name, langfuse=True, scores=LangfuseScores(base_url, public_key, secret_key))
 
     @classmethod
     def otlp(cls, endpoint: str, headers: str | None, service_name: str) -> RunTraces:
@@ -164,12 +237,15 @@ class RunTraces:
         agent: str | None,
         correlation: str | None = None,
         embed_provider: str | None = None,
+        session: str | None = None,
+        content: RunContent | None = None,
     ) -> str:
         """Emit one trace for a finished run; returns its trace id (hex). Never raises. `provider` is the chat model's
-        vendor and `embed_provider` the embedding model's (they can differ)."""
+        vendor and `embed_provider` the embedding model's (they can differ). `session` (a pseudonym) and `content`
+        are used by a Langfuse exporter only."""
         token = _trace_id.set(uuid.UUID(run.id).int)
         try:
-            return self._export(run, steps, started_ns, provider, agent, correlation, embed_provider)
+            return self._export(run, steps, started_ns, provider, agent, correlation, embed_provider, session, content)
         except Exception:
             log.exception("trace export failed run=%s", run.id)
             return trace_id_of(run.id)
@@ -185,6 +261,8 @@ class RunTraces:
         agent: str | None,
         correlation: str | None,
         embed_provider: str | None = None,
+        session: str | None = None,
+        content: RunContent | None = None,
     ) -> str:
         end_ns = started_ns + int(float(run.latency_ms or 0) * 1_000_000)
         root_attrs: dict[str, Any] = {
@@ -209,6 +287,8 @@ class RunTraces:
             root_attrs["iakare.correlation_id"] = correlation
         if run.error_code:
             root_attrs["error.type"] = run.error_code
+        if self.langfuse:
+            root_attrs |= _langfuse_root(run, agent, session, content)
         _span_id.set(root_span_id(run.id))
         try:
             root = self.tracer.start_span(
@@ -231,6 +311,8 @@ class RunTraces:
                 vendor = embed_provider if operation == "embeddings" else provider if operation == "chat" else None
                 if vendor in PROVIDER_NAMES:
                     attrs[gen_ai.GEN_AI_PROVIDER_NAME] = PROVIDER_NAMES[vendor]
+            if self.langfuse:
+                attrs |= _langfuse_step(step, provider)
             suffix = attrs.get(gen_ai.GEN_AI_REQUEST_MODEL) if operation == "chat" else attrs.get(gen_ai.GEN_AI_TOOL_NAME)
             start = started_ns + int(float(step.get("start_ms") or 0) * 1_000_000)
             span = self.tracer.start_span(
@@ -253,7 +335,11 @@ class RunTraces:
 
     def export_scores(self, run_id: str, scores: list[dict[str, Any]]) -> None:
         """One span `evaluation {metric}` per score, a child of the run's root span, carrying the GenAI event
-        `gen_ai.evaluation.result` (no explanation: it could quote the run's content). Never raises."""
+        `gen_ai.evaluation.result` (no explanation: it could quote the run's content). Never raises. A Langfuse exporter
+        sends them to its Scores API instead (ADR-0040)."""
+        if self.scores is not None:
+            self.scores.submit(run_id, scores)
+            return
         try:
             parent = trace.NonRecordingSpan(
                 trace.SpanContext(uuid.UUID(run_id).int, root_span_id(run_id), is_remote=True, trace_flags=trace.TraceFlags(1))
@@ -292,6 +378,139 @@ class RunTraces:
 
     def shutdown(self) -> None:
         self.provider.shutdown()
+        if self.scores is not None:
+            self.scores.shutdown()
+
+
+class TraceSinks:
+    """Several exporters (e.g. Jaeger and Langfuse) behind the one interface the runtime calls."""
+
+    def __init__(self, sinks: list[RunTraces]) -> None:
+        self.sinks = sinks
+
+    def export(self, run: Any, steps: list[dict[str, Any]], **kw: Any) -> str:
+        ids = [sink.export(run, steps, **kw) for sink in self.sinks]
+        return ids[0]
+
+    def export_scores(self, run_id: str, scores: list[dict[str, Any]]) -> None:
+        for sink in self.sinks:
+            sink.export_scores(run_id, scores)
+
+    def shutdown(self) -> None:
+        for sink in self.sinks:
+            sink.shutdown()
+
+
+def _langfuse_root(run: Any, agent: str | None, session: str | None, content: RunContent | None) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "langfuse.observation.type": "agent",
+        "langfuse.trace.name": f"invoke_agent {agent}" if agent else "invoke_agent",
+        "langfuse.trace.tags": [f"stack:{run.stack_id}", f"revision:{int(run.revision)}", f"source:{run.source}"],
+        "langfuse.trace.metadata.stack_id": run.stack_id,
+        "langfuse.trace.metadata.revision": int(run.revision),
+        "langfuse.trace.metadata.status": run.status,
+    }
+    if session:
+        out["langfuse.session.id"] = session
+    if run.status != "succeeded":
+        out["langfuse.observation.level"] = "ERROR"
+    if content is not None:
+        out["langfuse.observation.input"] = json.dumps(content.question, ensure_ascii=False)
+        if content.answer is not None:
+            out["langfuse.observation.output"] = json.dumps(content.answer, ensure_ascii=False)
+    return out
+
+
+def _langfuse_step(step: Mapping[str, Any], provider: str | None) -> dict[str, Any]:
+    name = str(step.get("name") or "")
+    raw = step.get("attributes") or {}
+    out: dict[str, Any] = {"langfuse.observation.type": LANGFUSE_TYPES.get(name, "span")}
+    status = str(step.get("status") or "ok")
+    if status != "ok":
+        out["langfuse.observation.level"] = "WARNING" if status in _NOT_ERRORS else "ERROR"
+        out["langfuse.observation.status_message"] = status[:40]
+    if name == "model.generate" and raw.get("model"):
+        out["langfuse.observation.model.name"] = str(raw["model"])[:200]
+        vendor = raw.get("provider") or provider  # a fallback call names its own provider (ADR-0039)
+        cost = pricing.call_cost(vendor, str(raw["model"]), raw.get("inputTokens"), raw.get("outputTokens"))
+        if cost.usd is not None:
+            out["langfuse.observation.cost_details"] = json.dumps({"total": cost.usd})
+    return out
+
+
+def basic_auth(public_key: str, secret_key: str) -> str:
+    import base64
+
+    return "Basic " + base64.b64encode(f"{public_key}:{secret_key}".encode()).decode()
+
+
+SCORE_NAMESPACE = uuid.UUID("5d7c3f0e-4a4b-4f43-9c55-8f6e0b7a2c11")
+
+
+class LangfuseScores:
+    """Writes evaluation scores back to Langfuse (`POST /api/public/scores`), on the run's trace and root observation.
+    Off the request path (one background thread), bounded retries on 429/5xx/connection errors, never raises. The
+    score id is derived from run, metric, source and evaluation run, so a resend overwrites instead of duplicating."""
+
+    ATTEMPTS = 3
+
+    def __init__(self, base_url: str, public_key: str, secret_key: str, *, client: httpx.Client | None = None) -> None:
+        self._client = client or httpx.Client(base_url=base_url.rstrip("/"), timeout=10, verify=client_tls())
+        self._headers = {"Authorization": basic_auth(public_key, secret_key)}
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="langfuse-scores")
+
+    def __repr__(self) -> str:
+        return "LangfuseScores(<keys redacted>)"
+
+    @staticmethod
+    def bodies(run_id: str, scores: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Only scored metrics: a skipped or failed score has no value (its reason stays in the platform)."""
+        out = []
+        for s in scores:
+            if s.get("status") != "evaluated" or s.get("score") is None:
+                continue
+            key = f"{run_id}:{s['metric']}:{s['source']}:{s.get('evalRunId') or ''}"
+            note = [s["source"], f"judge {s['judgeModel']}" if s.get("judgeModel") else None, s.get("promptVersion"), s.get("label")]
+            out.append(
+                {
+                    "id": str(uuid.uuid5(SCORE_NAMESPACE, key)),
+                    "traceId": trace_id_of(run_id),
+                    "observationId": format(root_span_id(run_id), "016x"),
+                    "name": str(s["metric"]),
+                    "value": float(s["score"]),
+                    "dataType": "NUMERIC",
+                    "comment": "; ".join(str(n) for n in note if n)[:500],
+                }
+            )
+        return out
+
+    def submit(self, run_id: str, scores: list[dict[str, Any]]) -> None:
+        try:
+            for body in self.bodies(run_id, scores):
+                self._pool.submit(self._post, body)
+        except Exception:
+            log.exception("langfuse score export failed run=%s", run_id)
+
+    def _post(self, body: dict[str, Any]) -> bool:
+        for attempt in range(self.ATTEMPTS):
+            try:
+                resp = self._client.post("/api/public/scores", json=body, headers=self._headers)
+            except Exception as exc:  # noqa: BLE001 - a background write never takes anything down; logged below
+                status, reason = None, type(exc).__name__
+            else:
+                if resp.status_code < 300:
+                    return True
+                status, reason = resp.status_code, "http"
+                if status != 429 and status < 500:
+                    break
+            if attempt < self.ATTEMPTS - 1:
+                time.sleep(2**attempt)
+        log.warning("langfuse score not written score=%s name=%s status=%s reason=%s", body["id"], body["name"], status, reason)
+        return False
+
+    def shutdown(self) -> None:
+        self._pool.shutdown(wait=True)
+        self._client.close()
 
 
 def parse_headers(text: str | None) -> dict[str, str]:

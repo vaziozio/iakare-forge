@@ -22,6 +22,7 @@ from iakare_core.plugins.contracts import ErrorCode
 from iakare_runtime.errors import RuntimeFailure, sanitize_provider_message
 from iakare_runtime.ingest.parse import Page, Parsed, normalize
 from iakare_runtime.netguard import DEFAULT_ALLOWED_PORTS, Resolver, check_endpoint, system_resolver
+from iakare_runtime.tls import client_tls
 
 CONTRACT = "parse@1"
 DEFAULT_TIMEOUT_MS = 30_000
@@ -96,7 +97,7 @@ class HttpParser:
         started = time.monotonic()
         try:
             async with (
-                httpx.AsyncClient(transport=self._transport, timeout=self.timeout_s, follow_redirects=False) as client,
+                httpx.AsyncClient(transport=self._transport, timeout=self.timeout_s, follow_redirects=False, verify=client_tls()) as client,
                 client.stream("POST", url, content=data, headers=headers) as response,
             ):
                 body = await self._read(response)

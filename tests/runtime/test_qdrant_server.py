@@ -41,3 +41,19 @@ def test_acl_filter_alias_swap_and_cleanup_on_server():
             await index.close()
 
     asyncio.run(scenario())
+
+
+def test_concurrent_ingestion_loops_create_the_collection_once():
+    """ADR-0042: two worker loops ingesting the first documents of a design race to create its collection; the loser
+    gets 409 from Qdrant and must carry on (found by the 2,000-document volume run)."""
+
+    async def scenario() -> None:
+        index = QdrantIndex(URL or "")
+        name = collection_name("t" + uuid.uuid4().hex[:10], 1)
+        try:
+            await asyncio.gather(*(index.ensure_collection(name, 4) for _ in range(8)))
+            assert await index.has_lexical(name)
+        finally:
+            await index.drop(name)
+
+    asyncio.run(scenario())

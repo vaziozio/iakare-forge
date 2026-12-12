@@ -156,6 +156,20 @@ services:
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
 
+  # ---- profile "rerank": a cross-encoder reranker (ADR-0038), Hugging Face Text Embeddings Inference (Apache-2.0).
+  # CPU image by default; set IAKARE_TEI_IMAGE to the tag for your GPU (for example 89-1.10 for RTX 40xx,
+  # 120-1.10 for RTX 50xx, see the TEI README) and add a GPU reservation. Point a reranker.tei node at
+  # http://reranker (from the api container) or http://127.0.0.1:8093 (from the host).
+  reranker:
+    profiles: ["rerank"]
+    image: ghcr.io/huggingface/text-embeddings-inference:${IAKARE_TEI_IMAGE:-cpu-1.10}
+    command: ["--model-id", "${IAKARE_RERANK_MODEL:-Alibaba-NLP/gte-multilingual-reranker-base}"]
+    volumes:
+      - tei_models:/data
+    ports:
+      - "127.0.0.1:${IAKARE_RERANK_PORT:-8093}:80"
+    security_opt: ["no-new-privileges:true"]
+
   # ---- profile "tracing": Jaeger (Apache-2.0) to look at run traces locally. UI on 127.0.0.1:16686.
   jaeger:
     profiles: ["tracing"]
@@ -177,3 +191,4 @@ volumes:
   qdrant_data:
   ollama_models:
   booking-data:
+  tei_models:

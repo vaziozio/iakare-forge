@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -100,6 +101,38 @@ def assemble(candidates: list[Source], token_budget: int | None) -> list[Source]
         used += len(s.text)
         out.append(Source(len(out) + 1, s.chunk_id, s.document_id, s.filename, s.page, s.score, s.text))
     return out
+
+
+def _cosine(a: list[float], b: list[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b, strict=False))
+    na = math.sqrt(sum(x * x for x in a))
+    nb = math.sqrt(sum(y * y for y in b))
+    return dot / (na * nb) if na and nb else 0.0
+
+
+def mmr(relevance: list[float], vectors: list[list[float] | None], k: int, lam: float) -> list[int]:
+    """Maximal marginal relevance (Carbonell & Goldstein, 1998): pick k candidates, each time the one with the best
+    lam * relevance - (1 - lam) * (max cosine to those already picked). Relevance is min-max scaled to [0, 1], so RRF,
+    cosine and reranker scores mix with cosine the same way. A candidate without a vector counts as unlike the others.
+    Returns indices in pick order; lam = 1 keeps the relevance order."""
+    n = len(relevance)
+    if n == 0 or k <= 0:
+        return []
+    lo, hi = min(relevance), max(relevance)
+    rel = [(r - lo) / (hi - lo) if hi > lo else 1.0 for r in relevance]
+    picked: list[int] = []
+    left = list(range(n))
+    while left and len(picked) < k:
+
+        def gain(i: int) -> float:
+            vi = vectors[i]
+            similar = max((_cosine(vi, vj) for j in picked if vi is not None and (vj := vectors[j]) is not None), default=0.0)
+            return lam * rel[i] - (1 - lam) * similar
+
+        best = max(left, key=lambda i: (gain(i), -i))  # ties keep the earlier (better ranked) candidate
+        picked.append(best)
+        left.remove(best)
+    return picked
 
 
 def user_message(question: str, sources: list[Source]) -> str:

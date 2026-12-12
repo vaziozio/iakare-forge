@@ -1,0 +1,11 @@
+Loja Exemplo (empresa fictícia, documento de demonstração).
+
+Política de cancelamento
+
+1. Quando cancelar. Um pedido pode ser cancelado pelo atendimento enquanto não foi enviado (status aguardando pagamento ou pago).
+2. Pedido já enviado. Depois do envio o pedido não pode ser cancelado; nesse caso vale a devolução por arrependimento ou a troca.
+3. Estorno no cartão de crédito. O estorno aparece em até 2 faturas, conforme a operadora do cartão.
+4. Estorno no Pix. O valor volta para a conta de origem em até 2 dias úteis.
+5. Boleto pago. O reembolso é feito por transferência para uma conta do titular em até 5 dias úteis.
+6. Boleto não pago. Um pedido com boleto não pago é cancelado automaticamente 5 dias corridos após a emissão.
+7. Confirmação. O atendimento só cancela depois que o cliente confirma o cancelamento daquele pedido.

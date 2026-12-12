@@ -4,7 +4,7 @@ import { newestFirst } from "./homeFormat";
 
 const stack = (id: string, updatedAt: string) => ({ id, projectId: "p", name: id, draftVersion: 1, latestRevision: 1, updatedAt });
 const group = (name: string, stacks: ReturnType<typeof stack>[]): ProjectStacks => ({
-  project: { id: name, name, description: null, createdAt: "2026-12-01T00:00:00Z" },
+  project: { id: name, name, description: null, status: "active", createdAt: "2026-12-01T00:00:00Z" },
   stacks,
 });
 

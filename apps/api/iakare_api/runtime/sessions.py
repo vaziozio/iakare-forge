@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
+from iakare_api.db import release
 from iakare_api.models import PendingActionRow, SessionTurn, SessionValue, Stack, utcnow
 from iakare_runtime.actions import PendingAction
 
@@ -88,7 +89,9 @@ class DbActions:
             )
             .order_by(PendingActionRow.created_at)
         ).all()
-        return [_action(r) for r in rows]
+        out = [_action(r) for r in rows]
+        release(self.session)
+        return out
 
     def claim(self, action_id: str, session_id: str, now: datetime, *, approve: bool) -> PendingAction | str:
         done = self.session.execute(

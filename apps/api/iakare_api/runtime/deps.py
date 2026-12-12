@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -11,12 +12,13 @@ from urllib.parse import urlsplit
 from fastapi import Request
 
 from iakare_api.config import Settings
-from iakare_api.runtime.telemetry import RunTraces
-from iakare_runtime.factory import SecretLookup, parser_for, provider_for, toolkit_for
+from iakare_api.runtime.telemetry import RunTraces, TraceSinks
+from iakare_runtime.factory import SecretLookup, parser_for, provider_for, reranker_for, toolkit_for
 from iakare_runtime.ingest.remote import HttpParser
 from iakare_runtime.netguard import DEFAULT_ALLOWED_PORTS
 from iakare_runtime.planner import PlannerGate
 from iakare_runtime.providers.base import Provider
+from iakare_runtime.rerank import TeiReranker
 from iakare_runtime.secrets import SecretBackendUnavailable, SecretCipher
 from iakare_runtime.tools.mcp_toolkit import McpToolkit
 from iakare_runtime.vector import QdrantIndex
@@ -27,6 +29,7 @@ if TYPE_CHECKING:
 ProviderFactory = Callable[[str, dict[str, Any], dict[str, str], SecretLookup], Provider]
 ToolkitFactory = Callable[[str, dict[str, Any], dict[str, str], SecretLookup], McpToolkit]
 ParserFactory = Callable[[dict[str, Any], dict[str, str], SecretLookup], HttpParser]
+RerankerFactory = Callable[[dict[str, Any], dict[str, str], SecretLookup], TeiReranker]
 
 
 @dataclass
@@ -38,8 +41,10 @@ class RuntimeDeps:
     index_factory: Callable[[], QdrantIndex]
     toolkit_factory: ToolkitFactory
     parser_factory: ParserFactory
+    reranker_factory: RerankerFactory
     planner_gate: PlannerGate = field(default_factory=PlannerGate, repr=False)
-    traces: RunTraces | None = field(default=None, repr=False)  # OTLP export of finished runs (ADR-0019)
+    traces: RunTraces | TraceSinks | None = field(default=None, repr=False)  # OTLP export of finished runs (ADR-0019, 0040)
+    session_key: bytes | None = field(default=None, repr=False)  # HMAC key of exported session pseudonyms (ADR-0040)
     online: OnlineScorer | None = field(default=None, repr=False)  # judged online scores (ADR-0021), set at startup
     _index: QdrantIndex | None = field(default=None, repr=False)
 
@@ -90,17 +95,30 @@ def build_runtime(settings: Settings) -> RuntimeDeps:
     def parsers(config: dict[str, Any], refs: dict[str, str], secrets: SecretLookup) -> HttpParser:
         return parser_for(config, refs, secrets, allow_private_endpoints=settings.allow_private_endpoints, allowed_ports=ports)
 
+    def rerankers(config: dict[str, Any], refs: dict[str, str], secrets: SecretLookup) -> TeiReranker:
+        return reranker_for(config, refs, secrets, allow_private_endpoints=settings.allow_private_endpoints, allowed_ports=ports)
+
     gate = PlannerGate(
         ttl_s=settings.planner_cache_ttl_seconds,
         max_entries=settings.planner_cache_entries,
         calls_per_minute=settings.planner_calls_per_minute,
         daily_tokens=settings.planner_daily_tokens,
     )
-    traces = None
+    sinks: list[RunTraces] = []
     if settings.otel_endpoint:
         headers = settings.otel_headers.get_secret_value() if settings.otel_headers else None
-        traces = RunTraces.otlp(settings.otel_endpoint, headers, settings.otel_service_name)
-    return RuntimeDeps(settings, cipher, error, providers, index, toolkits, parsers, gate, traces=traces)
+        sinks.append(RunTraces.otlp(settings.otel_endpoint, headers, settings.otel_service_name))
+    if settings.langfuse_url and settings.langfuse_public_key and settings.langfuse_secret_key:
+        secret = settings.langfuse_secret_key.get_secret_value()
+        sinks.append(RunTraces.langfuse_otlp(settings.langfuse_url, settings.langfuse_public_key, secret, settings.otel_service_name))
+    traces: RunTraces | TraceSinks | None = sinks[0] if len(sinks) == 1 else TraceSinks(sinks) if sinks else None
+    session_key = None
+    if settings.secrets_master_key:  # derived, never the master key itself; no key: no session id is exported
+        master = settings.secrets_master_key.get_secret_value().split(",")[0].strip()
+        session_key = hashlib.sha256(f"iakare-langfuse-session:{master}".encode()).digest()
+    return RuntimeDeps(
+        settings, cipher, error, providers, index, toolkits, parsers, rerankers, gate, traces=traces, session_key=session_key
+    )
 
 
 def get_runtime(request: Request) -> RuntimeDeps:

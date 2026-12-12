@@ -14,6 +14,7 @@ from google.genai import errors, types
 from iakare_core.plugins.contracts import ErrorCode
 from iakare_runtime.errors import RuntimeFailure, from_http_status
 from iakare_runtime.providers.base import ChatMessage, ChatRequest, Completion, ModelInfo, ToolCall
+from iakare_runtime.tls import client_tls
 
 NAME = "gemini"
 MIN_SERVER_TIMEOUT_S = 10
@@ -38,6 +39,10 @@ class GeminiProvider:
             headers={"X-Server-Timeout": str(max(MIN_SERVER_TIMEOUT_S, math.ceil(timeout_s)))},
             retry_options=types.HttpRetryOptions(attempts=1),
             httpx_async_client=self._http_client,
+            # The shared TLS context (iakare_runtime.tls): the SDK otherwise loads the CA bundle for its HTTP client
+            # and again for websockets (`ssl`) on every client, ~220 ms of CPU per call.
+            client_args={"verify": client_tls()},
+            async_client_args={"verify": client_tls(), "ssl": client_tls()},
         )
         return genai.Client(api_key=self._api_key, http_options=options)
 

@@ -1,0 +1,78 @@
+{
+  "id": "reranker.tei",
+  "version": "0.1.0",
+  "category": "reranker",
+  "displayName": "Reranker (TEI)",
+  "description": "Cross-encoder reranking through a Hugging Face Text Embeddings Inference server you run (POST {baseUrl}/rerank), for example with Alibaba-NLP/gte-multilingual-reranker-base. The question and the candidate passages go to that service; the endpoint passes the SSRF guard. Connect it to a hybrid retriever's reranker port.",
+  "documentationUrl": "https://github.com/huggingface/text-embeddings-inference",
+  "capabilities": [
+    "retrieval.rerank"
+  ],
+  "ports": [
+    {
+      "id": "reranker",
+      "direction": "output",
+      "type": "rerank.service.v1",
+      "kind": "dependency",
+      "cardinality": "many",
+      "required": false
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "baseUrl",
+      "modelId"
+    ],
+    "properties": {
+      "baseUrl": {
+        "type": "string",
+        "format": "uri",
+        "description": "The TEI server's base URL; the platform calls {baseUrl}/rerank."
+      },
+      "modelId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "description": "The model the server was started with (recorded in traces; the server decides which model runs)."
+      },
+      "timeoutMs": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 60000,
+        "default": 5000
+      },
+      "maxPassageChars": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 20000,
+        "default": 2000,
+        "description": "Each passage is cut to this many characters before it is sent."
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "api": {
+        "type": "string",
+        "description": "secret:// reference to a bearer token (optional)"
+      }
+    }
+  },
+  "deploymentModes": [
+    "local",
+    "existing"
+  ],
+  "targetMilestone": "M3",
+  "license": "Apache-2.0",
+  "status": "experimental",
+  "executable": true,
+  "compatibilityVersion": "v2alpha1",
+  "dataHandling": {
+    "egress": "configurable"
+  }
+}

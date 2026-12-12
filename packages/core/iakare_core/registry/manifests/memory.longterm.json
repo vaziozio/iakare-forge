@@ -1,0 +1,65 @@
+{
+  "id": "memory.longterm",
+  "version": "0.1.0",
+  "category": "memory",
+  "displayName": "Long-term customer memory",
+  "description": "Short facts a customer confirmed, kept across conversations for that customer only. The agent can only propose a fact; it is saved after the customer confirms it, expires after ttlDays, never holds personal identifiers, and can be erased per customer (LGPD).",
+  "documentationUrl": null,
+  "capabilities": [
+    "memory.longterm",
+    "memory.confirmed_writes",
+    "memory.ttl",
+    "memory.erasure"
+  ],
+  "ports": [
+    {
+      "id": "longterm",
+      "direction": "output",
+      "type": "memory.longterm.v1",
+      "kind": "dependency",
+      "cardinality": "many",
+      "required": false
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+      "subjectKey": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_]{1,40}$",
+        "default": "customer_id",
+        "description": "The session value (given by the channel, never by the model) that identifies the customer. Without it in a conversation, the memory is not used."
+      },
+      "ttlDays": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 730,
+        "default": 180,
+        "description": "A fact is no longer read after this many days and is then deleted by the retention job."
+      },
+      "maxFacts": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100,
+        "default": 20,
+        "description": "Facts kept per customer; a proposal beyond it is refused."
+      }
+    }
+  },
+  "credentialSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {}
+  },
+  "deploymentModes": [
+    "local"
+  ],
+  "targetMilestone": "M3",
+  "license": "Apache-2.0",
+  "status": "experimental",
+  "executable": true,
+  "compatibilityVersion": "v2alpha1"
+}

@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     max_upload_bytes: int = 20_000_000
     worker_enabled: bool = True
     worker_poll_seconds: float = 1.0
+    # Worker lanes (ADR-0042): `kinds:concurrency` groups separated by `;`. Each lane claims only its job kinds, so a
+    # bulk ingestion never delays an evaluation, and the other way round. Every job kind must be in exactly one lane.
+    worker_lanes: str = "ingest,reindex:2;eval:1"
     # Conversations (memory turns, session values, pending and decided actions) are deleted after this many hours.
     session_retention_hours: int = 168
     job_lease_seconds: int = 600
@@ -54,6 +57,12 @@ class Settings(BaseSettings):
     otel_endpoint: str | None = None
     otel_headers: SecretStr | None = None  # "Authorization=Basic …,x-langfuse-ingestion-version=4"; never logged
     otel_service_name: str = "iakare-runtime"
+    # Langfuse (ADR-0040): traces over its OTLP endpoint and scores through its Scores API, with the project's key pair.
+    # Content (question and answer) only with langfuse_content="redacted": PII-redacted and cut to 4000 characters.
+    langfuse_url: str | None = None  # e.g. http://127.0.0.1:3300 (infra/compose/langfuse.yml) or https://cloud.langfuse.com
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None  # never logged
+    langfuse_content: Literal["none", "redacted"] = "none"
     # Link from a run to its trace in the studio (ADR-0027): a URL template with {traceId}, e.g. Jaeger's
     # http://127.0.0.1:16686/trace/{traceId}. Unset: the trace id is shown as text.
     trace_ui_url: str | None = None

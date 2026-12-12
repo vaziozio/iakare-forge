@@ -14,6 +14,7 @@ from iakare_runtime.netguard import DEFAULT_ALLOWED_PORTS, check_endpoint
 from iakare_runtime.providers.base import Provider
 from iakare_runtime.providers.gemini import GeminiProvider
 from iakare_runtime.providers.http_providers import OPENAI_BASE, AnthropicProvider, OpenAIProvider
+from iakare_runtime.rerank import DEFAULT_MAX_PASSAGE_CHARS, DEFAULT_TIMEOUT_MS, TeiReranker
 from iakare_runtime.tools.mcp_toolkit import McpToolkit
 
 SecretLookup = Callable[[str], str]  # secret:// ref -> value; raises RuntimeFailure(unauthenticated) when missing
@@ -96,6 +97,31 @@ def parser_for(
         allowed_ports=allowed_ports,
         transport=transport,
         **parser_settings(config),
+    )
+
+
+def reranker_for(
+    config: dict[str, Any],
+    credential_refs: dict[str, str],
+    secrets: SecretLookup,
+    *,
+    allow_private_endpoints: bool,
+    allowed_ports: frozenset[int] = DEFAULT_ALLOWED_PORTS,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> TeiReranker:
+    """A TEI reranking service (ADR-0038). The endpoint passes the SSRF guard here and again before every request."""
+    base = config.get("baseUrl")
+    if not base:
+        raise RuntimeFailure(ErrorCode.invalid_input, "baseUrl is required for a reranker")
+    url = check_endpoint(str(base), allow_private=allow_private_endpoints, allowed_ports=allowed_ports)
+    return TeiReranker(
+        url,
+        token=_credential(credential_refs, secrets, required=False),
+        timeout_ms=int(config.get("timeoutMs") or DEFAULT_TIMEOUT_MS),
+        max_passage_chars=int(config.get("maxPassageChars") or DEFAULT_MAX_PASSAGE_CHARS),
+        allow_private_endpoints=allow_private_endpoints,
+        allowed_ports=allowed_ports,
+        transport=transport,
     )
 
 

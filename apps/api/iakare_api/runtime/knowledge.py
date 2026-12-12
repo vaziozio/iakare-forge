@@ -16,6 +16,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from iakare_api.db import release
 from iakare_api.errors import ProblemError
 from iakare_api.models import (
     ChunkRow,
@@ -216,6 +217,7 @@ class DbKnowledge:
     def active_index(self, vector_qid: str) -> ActiveIndex | None:
         kb = get_kb(self.session, self.stack, vector_qid, create=False)
         version = active_version(self.session, kb) if kb else None
+        release(self.session)  # the vector search comes next
         if kb is None or version is None or version.dimensions is None:
             return None
         return ActiveIndex(alias_name(kb.kb_key), version.fingerprint, version.dimensions)
@@ -223,12 +225,14 @@ class DbKnowledge:
     def chunks(self, vector_qid: str, ids: list[str], principal: str) -> dict[str, ChunkRecord]:
         kb = get_kb(self.session, self.stack, vector_qid, create=False)
         if kb is None or not ids:
+            release(self.session)
             return {}
         rows = self.session.execute(
             select(ChunkRow, Document)
             .join(Document, Document.id == ChunkRow.document_id)
             .where(ChunkRow.id.in_(ids), ChunkRow.kb_id == kb.id, Document.status == "indexed")
         ).all()
+        release(self.session)  # the model call comes next
         out: dict[str, ChunkRecord] = {}
         for chunk, doc in rows:
             if EVERYONE in doc.acl or principal in doc.acl:
@@ -251,6 +255,7 @@ class DbMemory:
                 .limit(max_messages)
             )
         )
+        release(self.session)
         return [ChatMessage("assistant" if r.role == "assistant" else "user", r.content) for r in reversed(rows)]
 
     def append(self, session_id: str, messages: list[ChatMessage]) -> None:
@@ -408,7 +413,8 @@ async def run_ingest(session: Session, deps: RuntimeDeps, registry: Registry, pa
     )
     collection = version.collection if version else collection_name(kb.kb_key, number)
     await deps.index.ensure_collection(collection, dimensions)
-    await deps.index.upsert(collection, [(r.id, v, _payload(doc, kb, r)) for r, v in zip(rows, vectors, strict=True)])
+    points = [(r.id, v, _payload(doc, kb, r)) for r, v in zip(rows, vectors, strict=True)]
+    await deps.index.upsert(collection, points, texts=[r.text for r in rows])
     publish = version is None or version.status == "building"
     if publish:
         await deps.index.publish(alias_name(kb.kb_key), collection)
@@ -490,7 +496,8 @@ async def run_reindex(session: Session, deps: RuntimeDeps, registry: Registry, p
             vectors = await _embed_all(deps, session, stack.tenant_id, plan, [c.text for c, _ in pairs])
             dimensions = len(vectors[0])
             await deps.index.ensure_collection(new.collection, dimensions)
-            await deps.index.upsert(new.collection, [(c.id, v, _payload(d, kb, c)) for (c, d), v in zip(pairs, vectors, strict=True)])
+            points = [(c.id, v, _payload(d, kb, c)) for (c, d), v in zip(pairs, vectors, strict=True)]
+            await deps.index.upsert(new.collection, points, texts=[c.text for c, _ in pairs])
         session.expire_all()  # read the documents again: none may have changed while this ran (drops unflushed edits)
         now = {d.id: (d.status, tuple(d.acl)) for d in session.scalars(select(Document).where(Document.id.in_(snapshot)))}
         if now != snapshot:

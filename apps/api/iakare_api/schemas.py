@@ -24,7 +24,12 @@ class ProjectOut(_Out):
     id: str
     name: str
     description: str | None
+    status: Literal["active", "inactive"]
     createdAt: datetime
+
+
+class ProjectStatusUpdate(BaseModel):
+    status: Literal["active", "inactive"]
 
 
 class StackCreate(BaseModel):

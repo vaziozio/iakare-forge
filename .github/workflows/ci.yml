@@ -37,7 +37,7 @@ jobs:
           python-version: "3.13"
       - run: pip install -r requirements-dev.txt
       - name: Lint
-        run: ruff check packages apps/api apps/mcp-demo examples/booking-mcp examples/imdb-parser tests && ruff format --check packages apps/api apps/mcp-demo examples/booking-mcp examples/imdb-parser tests
+        run: ruff check packages apps/api apps/mcp-demo examples/booking-mcp examples/orders-mcp examples/imdb-parser tests && ruff format --check packages apps/api apps/mcp-demo examples/booking-mcp examples/orders-mcp examples/imdb-parser tests
       - name: Type check
         run: mypy
       - name: Tests (SQLite)

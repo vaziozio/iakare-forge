@@ -1,0 +1,9 @@
+Loja Exemplo (empresa fictícia, documento de demonstração).
+
+Nota fiscal eletrônica (documento pessoal, dados fictícios)
+
+Destinatário: cliente cli-bruno.
+Pedido: P10004.
+Produto: Notebook 14 polegadas (sku NOTE-14), quantidade 1, valor R$ 3.899,00.
+Número da nota: 000.123.456, série 1.
+Chave de acesso: 3526 1200 0000 0000 0000 5500 1000 1234 5610 0000 0010 (fictícia).

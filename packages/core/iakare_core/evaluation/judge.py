@@ -13,7 +13,9 @@ import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
-PROMPT_VERSION = "judge-v2"  # v2 (ADR-0025): previous turn as context, DID for faithfulness, rubric fail reason
+# v2 (ADR-0025): previous turn as context, DID for faithfulness, rubric fail reason.
+# v3 (ADR-0037): faithfulness skips the answer's statements about itself (a refusal, "I did not find it").
+PROMPT_VERSION = "judge-v3"
 # Why a rubric was not met: a closed list, so the reason can be stored without any content (ADR-0025).
 RUBRIC_FAIL_REASONS = (
     "missing_information",
@@ -53,7 +55,9 @@ _COMMON = (
 
 SYSTEM: dict[str, str] = {
     "faithfulness": _COMMON + " Task: list the factual claims the ANSWER makes (statements that could be true or false; skip greetings, "
-    "questions to the user and offers of help). For each claim, say whether the EVIDENCE supports it. A claim is "
+    "questions to the user, offers of help, and what the answer says about itself: that it cannot or will not do "
+    "something, or did not find something; a reason it gives for that is a claim). "
+    "For each claim, say whether the EVIDENCE supports it. A claim is "
     'supported only if the EVIDENCE or what the agent DID states or directly implies it. Shape: {"claims": [{"claim": "...", '
     '"supported": true}]}. An answer with no factual claim gives {"claims": []}.',
     "answer_relevance": _COMMON + " Task: judge whether the ANSWER addresses the QUESTION, regardless of whether it is correct. "
@@ -99,7 +103,7 @@ class Outcome:
 
 
 def _block(name: str, text: str) -> str:
-    clean = text.replace("<<<", "<< <").replace(">>>", "> >>")  # content cannot close a block[:MAX_FIELD_CHARS]
+    clean = text[:MAX_FIELD_CHARS].replace("<<<", "<< <").replace(">>>", "> >>")  # content cannot close a block
     return f"<<<BEGIN {name}>>>\n{clean}\n<<<END {name}>>>"
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from iakare_api.db import release
 from iakare_api.models import SecretRow, utcnow
 from iakare_core.plugins.contracts import ErrorCode
 from iakare_runtime.errors import RuntimeFailure
@@ -49,6 +50,7 @@ def make_lookup(session: Session, tenant: str, cipher: SecretCipher | None) -> S
         if cipher is None:
             raise RuntimeFailure(ErrorCode.unavailable, "secret backend is not configured (IAKARE_SECRETS_MASTER_KEY)", retryable=False)
         row = session.scalar(select(SecretRow).where(SecretRow.tenant_id == tenant, SecretRow.ref == ref))
+        release(session)
         if row is None:
             raise RuntimeFailure(ErrorCode.unauthenticated, f"credential {ref} is not set: add it in the Run panel")
         return cipher.open(SealedSecret(row.wrapped_key, row.ciphertext))

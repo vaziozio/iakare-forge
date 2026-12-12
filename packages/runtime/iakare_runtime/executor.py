@@ -24,7 +24,7 @@ from iakare_core.evaluation import judge as judging
 from iakare_core.ir.models import EdgeKind, StackSpec, parse_component_ref
 from iakare_core.plugins.contracts import ErrorCode
 from iakare_core.registry.loader import Registry
-from iakare_runtime import guardrails, rag
+from iakare_runtime import guardrails, longterm, rag
 from iakare_runtime import messages as replies
 from iakare_runtime.actions import (
     DEFAULT_TTL_SECONDS,
@@ -83,6 +83,9 @@ class ServingPlan:
     evaluation: EvaluationPlan | None = None
     # runtime.maxDailyEvaluationCostUsd of the design (ADR-0026): None means no money budget for evaluations.
     eval_budget_usd: float | None = None
+    reranker: PlanNode | None = None  # on a hybrid retriever's reranker port (ADR-0038)
+    fallbacks: tuple[PlanNode, ...] = ()  # the agent's fallback models, in the order they are tried (ADR-0039)
+    longterm: PlanNode | None = None  # long-term memory per customer (ADR-0041)
 
 
 @dataclass(frozen=True)
@@ -166,7 +169,10 @@ SERVING_COMPONENTS = (
     "agent.bounded",
     "runtime.response",
     "memory.session",
+    "memory.longterm",
     "retrieval.dense",
+    "retrieval.hybrid",
+    "reranker.tei",
     "vector.qdrant",
     "embedding.provider",
     "toolkit.mcp-http",
@@ -264,25 +270,33 @@ def compile_serving(stack: StackSpec, registry: Registry) -> ServingPlan:
             )
     agent = g.require(agents[0] if agents else None, ("agent.bounded",), "agent")
     response = g.require(path[-1] if len(path) > 1 else None, ("runtime.response",), "response")
-    model = retrieval = vector = embedder = memory = None
+    model = retrieval = vector = embedder = memory = reranker = longterm = None
     toolkits: list[PlanNode] = []
+    fallbacks: list[PlanNode] = []
     if agents:
         a = agents[0]
         model = g.require(g.dependency(a, "model"), MODEL_COMPONENTS, "model")
+        fallbacks = _fallbacks(g, a, model)
         for t in g.dependencies(a, "toolkit"):
             if (tk := g.require(t, ("toolkit.mcp-http",), "toolkit")) is not None:
                 toolkits.append(tk)
         if (r := g.dependency(a, "retrieval")) is not None:
-            retrieval = g.require(r, ("retrieval.dense",), "retriever")
+            retrieval = g.require(r, ("retrieval.dense", "retrieval.hybrid"), "retriever")
             vector = g.require(g.dependency(r, "index"), ("vector.qdrant",), "vector index")
             embedder = g.require(g.dependency(r, "embedder"), ("embedding.provider",), "embedder")
+            if (rr := g.dependency(r, "reranker")) is not None:
+                reranker = g.require(rr, ("reranker.tei",), "reranker")
         if (m := g.dependency(a, "memory")) is not None:
             memory = g.require(m, ("memory.session",), "memory")
+        if (lt := g.dependency(a, "longterm")) is not None:
+            longterm = g.require(lt, ("memory.longterm",), "long-term memory")
     if agent is not None:
         _check_agent(g, agent)
-    _check_config(g, model, ("modelId", "baseUrl") if model and model.component == "model.openai-compatible" else ("modelId",))
+    for llm in (model, *fallbacks):
+        _check_config(g, llm, ("modelId", "baseUrl") if llm and llm.component == "model.openai-compatible" else ("modelId",))
     _check_config(g, embedder, _embedder_keys(embedder))
     _check_config(g, vector, ("collection",))
+    _check_config(g, reranker, ("baseUrl", "modelId"))
     for tk in toolkits:
         _check_config(g, tk, ("baseUrl",))
         if not tk.config.get("allowedTools"):
@@ -300,7 +314,8 @@ def compile_serving(stack: StackSpec, registry: Registry) -> ServingPlan:
     if g.reasons or not (entry and agent and response and model):
         raise NotRunnable(g.reasons or [{"node": "", "reason": "incomplete serving path"}])
 
-    used = {p.qid for p in (entry, agent, response, model, retrieval, vector, embedder, memory, input_guard, output_guard, *toolkits) if p}
+    path_nodes = (entry, agent, response, model, retrieval, vector, embedder, memory, reranker, input_guard, output_guard)
+    used = {p.qid for p in (*path_nodes, *toolkits, *fallbacks, longterm) if p}
     budget = _eval_budget(stack)
     evaluation = _evaluation(g, model)
     if evaluation is not None:
@@ -332,7 +347,31 @@ def compile_serving(stack: StackSpec, registry: Registry) -> ServingPlan:
         output_guard,
         evaluation,
         budget,
+        reranker,
+        tuple(fallbacks),
+        longterm,
     )
+
+
+def _fallbacks(g: _Graph, agent_qid: str, model: PlanNode | None) -> list[PlanNode]:
+    """The models on the agent's fallback port, in `fallbackOrder` (ADR-0039). Edges have no order, so with more than
+    one the order must be given; a list that does not match the connected models blocks instead of guessing."""
+    found: list[PlanNode] = []
+    for qid in dict.fromkeys(g.dependencies(agent_qid, "fallback")):
+        if (node := g.require(qid, MODEL_COMPONENTS, "fallback model")) is not None:
+            found.append(node)
+    if model is not None and any(n.qid == model.qid for n in found):
+        g.reasons.append({"node": agent_qid, "reason": f"'{model.qid}' is the agent's model and its fallback: connect another model"})
+    order = [str(q) for q in (g.node(agent_qid).node.config.get("fallbackOrder") or [])]
+    if len(found) < 2 and not order:
+        return found
+    by_qid = {n.qid: n for n in found}
+    if sorted(order) != sorted(by_qid):
+        connected = ", ".join(sorted(by_qid)) or "none"
+        why = f"'{agent_qid}': fallbackOrder must list each model on the fallback port once ({connected})"
+        g.reasons.append({"node": agent_qid, "reason": why})
+        return found
+    return [by_qid[q] for q in order]
 
 
 def _eval_budget(stack: StackSpec) -> float | None:
@@ -505,6 +544,14 @@ class Toolkit(Protocol):
 class Retriever(Protocol):
     async def query(self, alias: str, vector: list[float], *, top_k: int, principal: str) -> list[Any]: ...
 
+    async def query_hybrid(
+        self, alias: str, vector: list[float], text: str, *, limit: int, principal: str, with_vectors: bool = False
+    ) -> list[Any]: ...
+
+
+class Reranker(Protocol):
+    async def rerank(self, query: str, texts: list[str], *, timeout_s: float | None = None) -> list[float]: ...
+
 
 @dataclass
 class Span:
@@ -570,7 +617,7 @@ _DEADLINE_SLACK_S = 0.05
 
 def _spent(tracer: Tracer, kind: str | None) -> float | None:
     """Estimated cost of the run's model calls so far (ADR-0026); None when a call cannot be priced."""
-    spans = [{"name": s.name, "attributes": s.attributes} for s in tracer.spans]
+    spans = [{"name": s.name, "status": s.status, "attributes": s.attributes} for s in tracer.spans]
     return pricing.run_cost(kind, spans).usd
 
 
@@ -587,6 +634,64 @@ STEP_LIMIT_ANSWER = replies.text("step_limit")  # English; the agent's language 
 
 
 MODEL_RETRY_DELAY_S = 1.5
+FALLBACK_TRIGGERS = ("timeout", "rate_limited", "unavailable")
+FALLBACK_MIN_S = 1.0  # a fallback model is not started with less time than this left before the deadline
+
+
+@dataclass(frozen=True)
+class _Link:
+    """One model the agent may call: the main one first, then its fallbacks (ADR-0039)."""
+
+    node: PlanNode
+    provider: Provider
+    kind: str | None
+
+
+def _model_chain(ctx: _Context) -> list[_Link]:
+    nodes = (ctx.plan.model, *ctx.plan.fallbacks)
+    providers = (ctx.model_provider, *ctx.fallback_providers)
+    return [_Link(n, p, MODEL_KINDS.get(component_id(n.component))) for n, p in zip(nodes, providers, strict=True)]
+
+
+async def _generate_with_fallback(
+    chain: list[_Link],
+    start: int,
+    build: Callable[[_Link], ChatRequest],
+    on_delta: OnDelta | None,
+    deadline: float,
+    tracer: Tracer,
+    triggers: frozenset[str],
+    **attrs: Any,
+) -> tuple[Completion, int]:
+    """Call the model at `start`; on a failure in `triggers`, before any text was streamed and with time left, call
+    the next one. Each call is its own `model.generate` span on its own node, with the provider that priced it. The
+    last model keeps the single retry of `_generate_once_more`; earlier ones hand over at once, which is faster."""
+    i = start
+    while True:
+        link, last = chain[i], i == len(chain) - 1
+        request = build(link)
+        sent: list[str] = []
+
+        async def sink(text: str, out: list[str] = sent) -> None:
+            out.append(text)
+            if on_delta is not None:
+                await on_delta(text)
+
+        def call(link: _Link = link, request: ChatRequest = request, last: bool = last) -> Awaitable[Completion]:
+            if last:
+                return _generate_once_more(link.provider, request, on_delta, deadline, tracer)
+            return _generate(link.provider, request, sink if on_delta else None)
+
+        extra = {"fallbackFrom": chain[i - 1].node.qid} if i > start else {}
+        try:
+            completion = await tracer.span("model.generate", link.node.qid, call, model=request.model, provider=link.kind, **attrs, **extra)
+            return completion, i
+        except RuntimeFailure as exc:
+            left = deadline - time.monotonic()
+            if last or sent or exc.agent_deadline or exc.code.value not in triggers or left < FALLBACK_MIN_S:
+                raise
+            tracer.spans[-1].attributes["fallbackTo"] = chain[i + 1].node.qid
+            i += 1
 
 
 async def _generate_once_more(
@@ -665,6 +770,9 @@ async def invoke(
     session_values: dict[str, str] | None = None,
     decision: Decision | None = None,
     execute_writes: bool = True,
+    reranker: Reranker | None = None,
+    fallback_providers: list[Provider] | None = None,
+    facts: longterm.FactStore | None = None,
 ) -> InvokeResult:
     """Run one request. With on_delta, answer text is pushed as it is generated (streaming providers) or once;
     on_tool receives one event per tool call (name, status, duration; never arguments or results).
@@ -687,7 +795,12 @@ async def invoke(
         actions,
         dict(session_values or {}),
         execute_writes,
+        reranker=reranker,
+        fallback_providers=tuple(fallback_providers or ()),
+        facts=facts,
     )
+    if len(ctx.fallback_providers) != len(plan.fallbacks):
+        raise RuntimeFailure(ErrorCode.unavailable, "the design has fallback models but they were not provided", retryable=False)
     try:
         async with asyncio.timeout(deadline_ms / 1000):
             return await _run(ctx, question, toolkits or [], tracer, deadline, on_delta, on_tool, decision)
@@ -717,6 +830,11 @@ class _Context:
     observed: list[dict[str, Any]] = field(default_factory=list)  # see InvokeResult.observed_calls
     # The verified passages in rank order (document id, file name): for label-based retrieval metrics. In memory only.
     retrieved: list[dict[str, Any]] = field(default_factory=list)
+    reranker: Reranker | None = None
+    fallback_providers: tuple[Provider, ...] = ()  # one per plan.fallbacks, same order (ADR-0039)
+    facts: longterm.FactStore | None = None  # long-term memory store (ADR-0041)
+    # Scrubs text before it leaves for a provider when the input guard redacts (set by _run); identity otherwise.
+    scrub: Callable[[str], str] = field(default=lambda text: text)
 
 
 def _values(ctx: _Context, action_id: str | None = None) -> dict[str, str | None]:
@@ -870,21 +988,85 @@ async def _retrieve(ctx: _Context, question: str, tracer: Tracer, deadline: floa
     )[0]
     if len(qvec) != active.dimensions:
         raise RuntimeFailure(ErrorCode.invalid_input, "query and index dimensions differ: reindex the knowledge base")
-    top_k = int(plan.retrieval.config.get("topK") or 5)
-    hits = await tracer.span(
-        "retrieve", plan.retrieval.qid, lambda: retriever.query(active.alias, qvec, top_k=top_k, principal=ctx.principal), topK=top_k
-    )
+    cfg = plan.retrieval.config
+    top_k = int(cfg.get("topK") or 5)
+    hybrid = plan.retrieval.component == "retrieval.hybrid"
+    use_mmr = hybrid and bool(cfg.get("mmr"))
+    if hybrid:
+        pool = max(int(cfg.get("candidates") or 20), top_k)
+        hits = await tracer.span(
+            "retrieve",
+            plan.retrieval.qid,
+            lambda: retriever.query_hybrid(active.alias, qvec, question, limit=pool, principal=ctx.principal, with_vectors=use_mmr),
+            topK=top_k,
+            mode="hybrid",
+            candidates=pool,
+        )
+    else:
+        hits = await tracer.span(
+            "retrieve", plan.retrieval.qid, lambda: retriever.query(active.alias, qvec, top_k=top_k, principal=ctx.principal), topK=top_k
+        )
+    retrieve_span = tracer.spans[-1]
     # Verify against the database: only chunks of active documents this principal may read (defence in depth).
     records = knowledge.chunks(plan.vector.qid, [h.id for h in hits], ctx.principal)
+    verified = [h for h in hits if h.id in records]
     candidates = [
         rag.Source(0, h.id, records[h.id].document_id, records[h.id].filename, records[h.id].page, h.score, records[h.id].text)
-        for h in hits
-        if h.id in records
+        for h in verified
     ]
+    if hybrid and candidates:
+        vectors = [getattr(h, "vector", None) for h in verified]
+        candidates = await _rerank_and_diversify(ctx, question, candidates, vectors, tracer, deadline)
     ctx.retrieved[:] = [{"documentId": c.document_id, "filename": c.filename} for c in candidates]
     sources = rag.assemble(candidates, plan.retrieval.config.get("tokenBudget"))
-    tracer.spans[-1].attributes.update(hits=len(hits), verified=len(candidates), used=len(sources))
+    retrieve_span.attributes.update(hits=len(hits), verified=len(verified), used=len(sources))
     return sources
+
+
+async def _rerank_and_diversify(
+    ctx: _Context, question: str, candidates: list[rag.Source], vectors: list[list[float] | None], tracer: Tracer, deadline: float
+) -> list[rag.Source]:
+    """Hybrid retrieval after fusion (ADR-0038): rerank the pool with the cross-encoder when one is connected, then
+    keep topK by relevance, or by maximal marginal relevance when mmr is on."""
+    plan = ctx.plan
+    assert plan.retrieval is not None
+    cfg = plan.retrieval.config
+    top_k = int(cfg.get("topK") or 5)
+    relevance = [c.score for c in candidates]
+    if plan.reranker is not None and ctx.reranker is not None:
+        node, reranker = plan.reranker, ctx.reranker
+        texts = [ctx.scrub(c.text) for c in candidates]
+        relevance = await tracer.span(
+            "rerank",
+            node.qid,
+            lambda: reranker.rerank(question, texts, timeout_s=_timeout_s(node, deadline)),
+            model=str(node.config.get("modelId") or ""),
+            passages=len(texts),
+        )
+    elif plan.reranker is not None:
+        raise RuntimeFailure(ErrorCode.unavailable, "the reranker is not available")
+    if cfg.get("mmr"):
+        order = rag.mmr(relevance, vectors, top_k, float(cfg.get("mmrLambda", 0.7)))
+    else:
+        order = sorted(range(len(candidates)), key=lambda i: (-relevance[i], i))[:top_k]
+    return [replace(candidates[i], score=float(relevance[i])) for i in order]
+
+
+async def _longterm(ctx: _Context, tracer: Tracer) -> tuple[Toolkit | None, list[longterm.Fact]]:
+    """The customer's confirmed facts and the tool to propose a new one (ADR-0041). Without a customer in the
+    session values the memory is not used: never someone else's facts, never a guess."""
+    node, store = ctx.plan.longterm, ctx.facts
+    if node is None:
+        return None, []
+    if store is None:
+        raise RuntimeFailure(ErrorCode.unavailable, "long-term memory is in the design but its store is not available")
+    subject = longterm.subject_of(node.config, ctx.session_values)
+    if subject is None or not ctx.session_id:
+        await tracer.span("memory.longterm", node.qid, lambda: _now(None), used=False)
+        return None, []
+    known = await tracer.span("memory.longterm", node.qid, lambda: _now(store.facts(subject, ctx.now)), used=True)
+    tracer.spans[-1].attributes["facts"] = len(known)
+    return longterm.MemoryToolkit(node.qid, store, subject, node.config, ctx.now), known
 
 
 async def _offer_tools(toolkits: list[Toolkit], tracer: Tracer) -> tuple[list[ToolDef], dict[str, Toolkit]]:
@@ -983,6 +1165,7 @@ async def _run(
             input_span.attributes["redactions"] = dict(egress)
         return clean
 
+    ctx = replace(ctx, scrub=scrub)  # passages sent to a reranker are scrubbed like everything else that leaves
     question = scrub(question)
     history: list[ChatMessage] = []
     if plan.memory and ctx.memory and ctx.session_id:
@@ -992,6 +1175,7 @@ async def _run(
         )
 
     previous = _previous(history)
+    memory_tk, known = await _longterm(ctx, tracer)
 
     def remember(answer: str) -> None:
         # Only the question and the final answer are kept; tool calls and their results are never stored.
@@ -1024,6 +1208,8 @@ async def _run(
             retrieved=list(ctx.retrieved),
         )
 
+    if memory_tk is not None:
+        toolkits = [*toolkits, memory_tk]
     tool_defs, owner = await _offer_tools(toolkits, tracer) if toolkits else ([], {})
     tool_log: list[dict[str, Any]] = []
     note: str | None = None
@@ -1079,6 +1265,8 @@ async def _run(
         instructions=instructions,
         now=ctx.now,
     )
+    if known:
+        system += "\n\n" + longterm.prompt_block(known)
     prompt_hash = rag.instructions_hash(instructions)
     prompt_sources = [replace(src, text=scrub(src.text)) for src in sources] if redact_egress else sources
     content = rag.user_message(question, prompt_sources) if plan.retrieval else question
@@ -1087,7 +1275,6 @@ async def _run(
         content += f"\n\n[Platform note, not written by the user: {note}]"
         evidence.append(f"platform note: {note}")
     messages: list[ChatMessage] = [*history, ChatMessage("user", content)]
-    max_out = int(plan.model.config.get("maxOutputTokens") or plan.agent.config.get("maxTokens") or 1024)
     max_steps = int(plan.agent.config.get("maxSteps") or 6)
     configured_calls = plan.agent.config.get("maxToolCalls")
     max_calls = 3 if configured_calls is None else int(configured_calls)
@@ -1095,13 +1282,18 @@ async def _run(
     # ADR-0026: the run's budget is checked after each model call from the dated price table; unpriced fails closed.
     max_cost = plan.agent.config.get("maxCostUsd")
     kind = MODEL_KINDS.get(component_id(plan.model.component))
-    if max_cost is not None and not pricing.has_price(kind, str(plan.model.config["modelId"])):
-        raise RuntimeFailure(
-            ErrorCode.unsupported,
-            f"maxCostUsd is set but {kind}/{plan.model.config['modelId']} has no price in table "
-            f"{pricing.table().version}: remove the limit or use a priced model",
-            retryable=False,
-        )
+    chain = _model_chain(ctx)
+    for link in chain if max_cost is not None else ():
+        if not pricing.has_price(link.kind, str(link.node.config["modelId"])):
+            raise RuntimeFailure(
+                ErrorCode.unsupported,
+                f"maxCostUsd is set but {link.kind}/{link.node.config['modelId']} has no price in table "
+                f"{pricing.table().version}: remove the limit or use a priced model",
+                retryable=False,
+            )
+    triggers = frozenset(plan.agent.config.get("fallbackOn") or FALLBACK_TRIGGERS)
+    current = 0  # once a fallback answers it serves the rest of the run
+    raw_kind = chain[0].kind  # `raw` in the history is echoed only to the provider kind that wrote it
     calls_made = 0
     proposed: PendingAction | None = None
     final: Completion | None = None
@@ -1112,29 +1304,34 @@ async def _run(
         # Tools are offered while budget remains and this is not the last step: the last step must answer.
         # After a write is proposed the model only answers: it has to ask the user, not keep acting.
         offer = tuple(tool_defs) if tool_defs and calls_made < max_calls and step < max_steps and proposed is None else ()
-        request = ChatRequest(
-            model=str(plan.model.config["modelId"]),
-            system=system,
-            messages=list(messages),
-            max_output_tokens=max_out,
-            temperature=plan.model.config.get("temperature"),
-            timeout_s=_timeout_s(plan.model, deadline),
-            reasoning_effort=plan.model.config.get("reasoningEffort"),
-            tools=offer,
-        )
+
+        def build(
+            link: _Link, offer: tuple[ToolDef, ...] = offer, messages: list[ChatMessage] = messages, raw_kind: str | None = raw_kind
+        ) -> ChatRequest:
+            node = link.node
+            history = messages if link.kind == raw_kind else [replace(m, raw=None) for m in messages]
+            return ChatRequest(
+                model=str(node.config["modelId"]),
+                system=system,
+                messages=list(history),
+                max_output_tokens=int(node.config.get("maxOutputTokens") or plan.agent.config.get("maxTokens") or 1024),
+                temperature=node.config.get("temperature"),
+                timeout_s=_timeout_s(node, deadline),
+                reasoning_effort=node.config.get("reasoningEffort"),
+                tools=offer,
+            )
+
         # With tools on offer the text may precede a tool call, so it is only streamed once it is known to be final;
         # with an output check it is only sent once checked.
         stream_now = on_delta if not offer and not plan.output_guard else None
-        completion = await tracer.span(
-            "model.generate",
-            plan.model.qid,
-            lambda req=request, sink=stream_now: _generate_once_more(ctx.model_provider, req, sink, deadline, tracer),  # type: ignore[misc]
-            model=request.model,
-            step=step,
-            instructionsHash=prompt_hash,
+        completion, current = await _generate_with_fallback(
+            chain, current, build, stream_now, deadline, tracer, triggers, step=step, instructionsHash=prompt_hash
         )
+        if chain[current].kind != raw_kind:
+            messages = [replace(m, raw=None) for m in messages]
+            raw_kind = chain[current].kind
         tracer.spans[-1].attributes.update(
-            streamed=bool(stream_now and isinstance(ctx.model_provider, StreamingProvider)),
+            streamed=bool(stream_now and isinstance(chain[current].provider, StreamingProvider)),
             inputTokens=completion.input_tokens,
             outputTokens=completion.output_tokens,
             toolsOffered=len(offer),
@@ -1205,6 +1402,7 @@ async def _run(
             stop_reason = "max_steps"
     used, invalid = rag.cited(answer, sources)
     redact_sources = False
+    allow: frozenset[str] = frozenset()
     if plan.output_guard:
         cfg = plan.output_guard.config
         exempt = stop_reason in ("max_steps", "cost_limit") or replies.is_no_evidence(answer)
@@ -1216,9 +1414,10 @@ async def _run(
         if out.outcome == "withheld":
             stop_reason, used, invalid = "withheld", [], []
         redact_sources = bool(cfg.get("redactPii")) and out.outcome != "withheld"
+        allow = guardrails.allowed_values(cfg)
         if redact_sources:
             for s in used:
-                for kind, n in guardrails.redact_pii(s.text)[1].items():
+                for kind, n in guardrails.redact_pii(s.text, allow)[1].items():
                     record["redactions"][kind] = record["redactions"].get(kind, 0) + n
             if record["redactions"] and record["outcome"] == "allowed":
                 record["outcome"] = "redacted"
@@ -1245,7 +1444,7 @@ async def _run(
             "filename": s.filename,
             "page": s.page,
             "score": round(s.score, 4),
-            "text": guardrails.redact_pii(s.text)[0] if redact_sources else s.text,
+            "text": guardrails.redact_pii(s.text, allow)[0] if redact_sources else s.text,
         }
         for s in used
     ]
@@ -1257,7 +1456,7 @@ async def _run(
         citations,
         invalid,
         no_evidence,
-        str(plan.model.config["modelId"]),
+        str(chain[current].node.config["modelId"]),
         usage.input_tokens,
         usage.output_tokens,
         tracer.spans,

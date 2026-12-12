@@ -51,11 +51,14 @@ def _model_dep(kind: str, node: PlanNode, target: str) -> deploy.Dependency:
 
 
 def dependencies(plan: ServingPlan) -> list[deploy.Dependency]:
-    deps = [_model_dep(model_kind(plan.model.component), plan.model, "model")]
+    deps = [_model_dep(model_kind(m.component), m, "model") for m in (plan.model, *plan.fallbacks)]
     if plan.embedder is not None:
         deps.append(_model_dep(embedding_kind(plan.embedder.config), plan.embedder, "embedding"))
     if plan.vector is not None:
         deps.append(deploy.Dependency("vector_index", plan.vector.qid, plan.vector.component, {"store": "qdrant (operator's)"}))
+    if (rr := plan.reranker) is not None:
+        detail = {"baseUrl": rr.config.get("baseUrl"), "modelId": rr.config.get("modelId")}
+        deps.append(deploy.Dependency("reranker", rr.qid, rr.component, detail, tuple(sorted(set(rr.credential_refs.values())))))
     for t in plan.toolkits:
         c = t.config
         detail = {
@@ -82,6 +85,8 @@ def plan_input(session: Session, stack: Stack, registry: Registry, settings: Set
         if d.kind in ("model", "embedding"):
             provider = str(d.detail.get("provider"))
             sent.add(HOSTED.get(provider, f"custom endpoint {d.detail.get('baseUrl') or provider}"))
+        elif d.kind == "reranker":  # it receives the question and the candidate passages (ADR-0038)
+            sent.add(f"reranker endpoint {d.detail.get('baseUrl')}")
     agent = plan.agent.config
     limits = {k: agent[k] for k in ("deadlineMs", "maxSteps", "maxToolCalls", "maxCostUsd") if agent.get(k) is not None}
     if plan.eval_budget_usd is not None:
@@ -170,7 +175,7 @@ def approve(
 
 def _nodes(session: Session, stack: Stack, registry: Registry, revision: int) -> dict[str, PlanNode]:
     _, plan = serving.preflight(session, stack, registry, revision)
-    nodes = [plan.model, *plan.toolkits] + [n for n in (plan.embedder, plan.vector) if n is not None]
+    nodes = [plan.model, *plan.fallbacks, *plan.toolkits] + [n for n in (plan.embedder, plan.vector, plan.reranker) if n is not None]
     return {n.qid: n for n in nodes}
 
 
@@ -193,6 +198,15 @@ async def _probe(session: Session, stack: Stack, deps: RuntimeDeps, op: dict[str
                 out |= {"status": "warning", "detail": f"the provider answered, but does not list {model}"}
             else:
                 out |= {"status": "ok", "detail": f"provider answered ({len(listed)} models listed)"}
+        elif op["target"] == "reranker":
+            info = await deps.reranker_factory(node.config, node.credential_refs, lookup).info(timeout_s=15)
+            want = detail.get("modelId")
+            if not info["reranker"]:
+                out |= {"status": "failed", "detail": f"the endpoint serves {info['modelId']}, which is not a re-ranker"}
+            elif want and info["modelId"] != want:
+                out |= {"status": "warning", "detail": f"the endpoint answered, but serves {info['modelId']}, not {want}"}
+            else:
+                out |= {"status": "ok", "detail": f"reranker answered ({info['modelId']})"}
         elif op["target"] == "vector_index":
             healthy = await deps.index.healthy()
             out |= {"status": "ok" if healthy else "failed", "detail": "vector store answered" if healthy else "vector store not reachable"}

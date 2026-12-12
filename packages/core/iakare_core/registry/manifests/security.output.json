@@ -50,6 +50,18 @@
         "default": false,
         "description": "Redact personal data patterns in the answer and in returned citation text."
       },
+      "piiAllow": {
+        "type": "array",
+        "maxItems": 50,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "default": [],
+        "description": "With redactPii: public e-mail addresses or phone numbers kept as they are, such as the company's own support contacts. Exact values (e-mail ignoring case, phone by its digits); no patterns."
+      },
       "allowClarifyingQuestions": {
         "type": "boolean",
         "default": false,

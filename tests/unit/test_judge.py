@@ -49,7 +49,7 @@ def test_labels_map_to_a_versioned_scale() -> None:
     ]
     assert judge.parse("task_success", '{"label": "pass"}').score == 1.0
     assert judge.parse("task_success", '{"label": "fail"}').score == 0.0
-    assert judge.METRIC_VERSIONS["faithfulness"] == "faithfulness@1" and judge.PROMPT_VERSION == "judge-v2"
+    assert judge.METRIC_VERSIONS["faithfulness"] == "faithfulness@1" and judge.PROMPT_VERSION == "judge-v3"
 
 
 def test_skips_are_decided_before_calling_the_judge() -> None:
@@ -160,3 +160,13 @@ def test_the_judge_sees_the_previous_turn_and_what_the_agent_did() -> None:
     assert "CONVERSATION BEFORE" not in alone
     assert all("CONVERSATION BEFORE, when present" in s for s in judge.SYSTEM.values())
     assert judge.precheck("faithfulness", judge.JudgeInput("não", "ok", actions=("action book: declined -> rejected",))) is None
+
+
+def test_a_block_sent_to_the_judge_is_capped():
+    _, user = judge.request("answer_relevance", judge.JudgeInput(question="q" * (judge.MAX_FIELD_CHARS + 500), answer="a"))
+    assert "q" * judge.MAX_FIELD_CHARS in user and "q" * (judge.MAX_FIELD_CHARS + 1) not in user
+
+
+def test_faithfulness_skips_what_the_answer_says_about_itself():
+    system, _ = judge.request("faithfulness", judge.JudgeInput(question="q", answer="I cannot share that.", evidence=("e",)))
+    assert "cannot or will not do something, or did not find something" in system

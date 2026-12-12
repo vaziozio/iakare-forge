@@ -156,10 +156,21 @@ def total(parts: list[Estimate], prices: Table | None = None) -> Estimate:
 
 
 def run_cost(provider: str | None, spans: list[dict[str, Any]], at: datetime | None = None, prices: Table | None = None) -> Estimate:
-    """Estimate for a run from its `model.generate` spans (model and tokens of each call)."""
+    """Estimate for a run from its `model.generate` spans (model and tokens of each call). A span names its own
+    provider when the run used more than one (model fallback, ADR-0039). A call that failed without reporting tokens
+    (a timeout, a 429, a 5xx) cannot be priced: it is left out and the note says how many were."""
     calls = [s for s in spans if s.get("name") == "model.generate"]
-    attrs = [s.get("attributes") or {} for s in calls]
-    return total([call_cost(provider, a.get("model"), a.get("inputTokens"), a.get("outputTokens"), at, prices) for a in attrs], prices)
+    priced, unreported = [], 0
+    for s in calls:
+        a = s.get("attributes") or {}
+        if s.get("status", "ok") != "ok" and a.get("inputTokens") is None:
+            unreported += 1
+            continue
+        priced.append(call_cost(a.get("provider") or provider, a.get("model"), a.get("inputTokens"), a.get("outputTokens"), at, prices))
+    estimate = total(priced, prices)
+    if unreported and estimate.usd is not None:
+        return Estimate(estimate.usd, f"{estimate.note}; {unreported} failed call(s) reported no tokens, not priced", estimate.calls)
+    return estimate
 
 
 def has_price(provider: str | None, model: str | None, at: datetime | None = None) -> bool:

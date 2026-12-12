@@ -25,6 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from iakare_api.db import release
 from iakare_api.errors import ProblemError
 from iakare_api.models import EvalDataset, Membership, User
 from iakare_api.services import get_project, get_stack
@@ -41,6 +42,7 @@ Permission = Literal[
     "tenant:read",  # any role, anywhere in the tenant: catalog, project list (filtered), validation results
     "tenant:design",  # editor somewhere: wizard, validation, connection checks, secret names, new designs
     "project:create",  # editor or admin of every project
+    "project:manage",  # admin in the project: make it inactive (hidden from lists) or active again
     "secrets:manage",  # admin of every project
     "stack:read",  # any role in the stack's project
     "stack:edit",  # editor in the project: designs, documents, datasets, evaluations, Ask as
@@ -53,6 +55,7 @@ PERMISSIONS: dict[str, tuple[Literal["tenant", "tenant-wide", "project"], frozen
     "tenant:read": ("tenant", ANY),
     "tenant:design": ("tenant", EDIT),
     "project:create": ("tenant-wide", EDIT),
+    "project:manage": ("project", frozenset({"admin"})),
     "secrets:manage": ("tenant-wide", frozenset({"admin"})),
     "stack:read": ("project", ANY),
     "stack:edit": ("project", EDIT),
@@ -315,6 +318,9 @@ def require(permission: Permission) -> Callable[..., Principal]:
 
         def project_dependency(request: Request, principal: CurrentPrincipal, session: SessionDep) -> Principal:
             project_id, not_found = project_of(request.path_params, session, principal.tenant)
+            # Back to the pool at once: dependencies run in threads, and a connection held here until the route body
+            # starts made threads wait for connections while the routes holding them waited for threads.
+            release(session)
             principal.check(permission, project_id, not_found)
             return principal
 
@@ -333,6 +339,7 @@ def require(permission: Permission) -> Callable[..., Principal]:
 TenantRead = Annotated[Principal, Depends(require("tenant:read"))]
 TenantDesign = Annotated[Principal, Depends(require("tenant:design"))]
 NewProject = Annotated[Principal, Depends(require("project:create"))]
+ProjectManage = Annotated[Principal, Depends(require("project:manage"))]
 SecretsManage = Annotated[Principal, Depends(require("secrets:manage"))]
 StackRead = Annotated[Principal, Depends(require("stack:read"))]
 StackEdit = Annotated[Principal, Depends(require("stack:edit"))]

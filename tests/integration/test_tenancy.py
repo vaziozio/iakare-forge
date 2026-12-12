@@ -36,7 +36,7 @@ from tests.runtime.fakes import FakeProvider
 
 VERSIONS = Path(__file__).resolve().parents[2] / "apps/api/iakare_api/migrations/versions"
 # Migrations that put tables under row-level security: 0010 (A1), 0011 (memberships, A2).
-RLS_MIGRATIONS = ("0010_tenancy_rls.py", "0011_users_memberships.py")
+RLS_MIGRATIONS = ("0010_tenancy_rls.py", "0011_users_memberships.py", "0013_customer_facts.py", "0014_run_rollups.py")
 APP_ROLE, APP_PASSWORD = "iakare_app_test", "app-role-test-password"
 # Unique constraints without tenant_id are allowed only on ids the platform generates (random UUIDs or keys built
 # from them), which a user cannot choose to probe another tenant's rows (ADR-0032, covert channels).

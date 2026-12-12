@@ -11,6 +11,7 @@ import httpx
 from iakare_core.plugins.contracts import ErrorCode
 from iakare_runtime.errors import RuntimeFailure, from_http_status
 from iakare_runtime.providers.base import ChatMessage, ChatRequest, Completion, ModelInfo, ToolCall
+from iakare_runtime.tls import client_tls
 
 OPENAI_BASE = "https://api.openai.com/v1"
 ANTHROPIC_BASE = "https://api.anthropic.com/v1"
@@ -29,12 +30,15 @@ class _HttpProvider:
     def __repr__(self) -> str:
         return f"{type(self).__name__}({self._base!r}, <key redacted>)"
 
+    def _client(self, timeout_s: float) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=self._transport, timeout=timeout_s, follow_redirects=False, verify=client_tls())
+
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self._key}"} if self._key else {}
 
     async def _request(self, method: str, path: str, *, timeout_s: float, json: dict[str, Any] | None = None) -> dict[str, Any]:
         try:
-            async with httpx.AsyncClient(transport=self._transport, timeout=timeout_s, follow_redirects=False) as client:
+            async with self._client(timeout_s) as client:
                 resp = await client.request(method, f"{self._base}{path}", headers=self._headers(), json=json)
         except httpx.TimeoutException:
             raise RuntimeFailure(ErrorCode.timeout, f"{self.name}: request timed out") from None
@@ -59,7 +63,7 @@ class _HttpProvider:
         received = 0
         try:
             async with (
-                httpx.AsyncClient(transport=self._transport, timeout=timeout_s, follow_redirects=False) as client,
+                self._client(timeout_s) as client,
                 client.stream("POST", f"{self._base}{path}", headers=self._headers(), json=json) as resp,
             ):
                 if resp.status_code >= 300:

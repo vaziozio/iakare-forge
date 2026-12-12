@@ -43,6 +43,7 @@ EXPECTED: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/projects"): "project:create",
     ("GET", "/api/v1/projects"): "tenant:read",
     ("GET", "/api/v1/projects/{project_id}/stacks"): "stack:read",
+    ("PATCH", "/api/v1/projects/{project_id}"): "project:manage",
     ("POST", "/api/v1/stacks"): "tenant:design",
     ("POST", "/api/v1/stacks/import"): "tenant:design",
     ("GET", "/api/v1/stacks/{stack_id}"): "stack:read",
@@ -76,6 +77,9 @@ EXPECTED: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/stacks/{stack_id}/runs"): "stack:read",
     ("POST", "/runtime/v1/apps/{stack_id}/invoke"): "stack:run",
     ("DELETE", "/runtime/v1/apps/{stack_id}/sessions/{session_id}"): "stack:run",
+    ("GET", "/runtime/v1/apps/{stack_id}/customers/{customer_id}/facts"): "stack:run",
+    ("DELETE", "/runtime/v1/apps/{stack_id}/customers/{customer_id}/facts"): "stack:run",
+    ("DELETE", "/runtime/v1/apps/{stack_id}/customers/{customer_id}/facts/{fact_id}"): "stack:run",
     ("POST", "/runtime/v1/apps/{stack_id}/invoke/stream"): "stack:run",
     ("POST", "/api/v1/stacks/{stack_id}/eval/datasets"): "stack:edit",
     ("POST", "/api/v1/stacks/{stack_id}/eval/datasets/preview"): "stack:edit",
@@ -250,7 +254,7 @@ def test_tokens_through_the_api(oidc):
 
 @pg_only
 def test_a_project_you_have_no_role_in_does_not_exist_for_you(oidc):
-    swept = _sweep(oidc, "outsider", {"stack:read", "stack:edit", "stack:run", "deploy"})
+    swept = _sweep(oidc, "outsider", {"stack:read", "stack:edit", "stack:run", "deploy", "project:manage"})
     assert set(swept.values()) == {404}, {k: v for k, v in swept.items() if v != 404}
     client, issuer = oidc["client"], oidc["issuer"]
     names = [p["name"] for p in client.get("/api/v1/projects", headers=issuer.bearer("outsider")).json()]
@@ -264,9 +268,9 @@ def test_a_project_you_have_no_role_in_does_not_exist_for_you(oidc):
 @pytest.mark.parametrize(
     ("sub", "refused"),
     [
-        ("viewer", {"stack:edit", "stack:run", "deploy", "tenant:design", "project:create", "secrets:manage"}),
-        ("editor", {"deploy", "project:create", "secrets:manage"}),
-        ("operator", {"stack:edit", "stack:run", "tenant:design", "project:create", "secrets:manage"}),
+        ("viewer", {"stack:edit", "stack:run", "deploy", "tenant:design", "project:create", "project:manage", "secrets:manage"}),
+        ("editor", {"deploy", "project:create", "project:manage", "secrets:manage"}),
+        ("operator", {"stack:edit", "stack:run", "tenant:design", "project:create", "project:manage", "secrets:manage"}),
     ],
 )
 def test_each_role_is_refused_what_it_does_not_grant(oidc, sub, refused):

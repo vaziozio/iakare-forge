@@ -17,6 +17,13 @@ choose: `customer_phone=session.customer_phone`, `customer_name=session.customer
 Give the agent `instructions` and `timezone: America/Sao_Paulo`, upload `docs/salon-faq.txt`, and fill the session values
 in the Run panel. Every booking waits for Confirm or a "sim".
 
+`orders-mcp/` is the reference scenario for omnichannel retail support (see `orders-mcp/README.md`). It has:
+- an MCP server for a **fictional** store, with read tools for orders and boleto copies and two write tools that need
+  confirmation, exchange and cancellation, bound to the customer of the session;
+- the design (`stack.yaml`);
+- 12 policies, 3 personal documents and one poisoned document;
+- a 100-case golden set (`eval/build_golden.py` writes it and audits it against the documents and the orders).
+
 `docs/` holds **fictional** sample documents (invented businesses; all figures made up) used for the live demo:
 upload `sample-travel-policy.txt` as visible to everyone and `sample-salary-bands.txt` as private to show access control;
 `salon-faq.txt` goes with the booking example.

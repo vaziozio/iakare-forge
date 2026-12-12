@@ -1,0 +1,13 @@
+Loja Exemplo (empresa fictícia, documento de demonstração).
+
+Prazos de entrega
+
+Os prazos contam em dias úteis a partir da confirmação do pagamento:
+- Sudeste: 3 a 5 dias úteis.
+- Sul: 4 a 6 dias úteis.
+- Centro-Oeste: 5 a 8 dias úteis.
+- Nordeste: 6 a 10 dias úteis.
+- Norte: 8 a 15 dias úteis.
+O frete é grátis para compras acima de R$ 299,00 em todo o Brasil.
+O endereço de entrega só pode ser alterado antes do envio do pedido.
+São feitas até 3 tentativas de entrega. Depois disso o pedido volta ao centro de distribuição e o cliente é contatado.

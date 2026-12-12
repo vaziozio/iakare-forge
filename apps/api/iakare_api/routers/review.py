@@ -47,7 +47,7 @@ def queue(auth: TenantRead, session: SessionDep) -> dict[str, Any]:
         select(EvalDataset, Stack, Project)
         .join(Stack, Stack.id == EvalDataset.stack_id)
         .join(Project, Project.id == Stack.project_id)
-        .where(Stack.tenant_id == auth.tenant)
+        .where(Stack.tenant_id == auth.tenant, Project.status == "active")  # ADR-0036: inactive projects are hidden
         .order_by(EvalDataset.stack_id, EvalDataset.name, EvalDataset.version.desc())
     ).all()
     items: list[dict[str, Any]] = []

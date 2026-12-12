@@ -24,7 +24,7 @@ from iakare_api.routers import runtime as runtime_routes
 from iakare_api.runtime import telemetry
 from iakare_api.runtime.deps import build_runtime
 from iakare_api.runtime.scoring import OnlineScorer
-from iakare_api.runtime.worker import Worker
+from iakare_api.runtime.worker import WorkerPool, parse_lanes
 from iakare_core import __version__
 from iakare_core.registry.loader import Registry, load_builtin_registry
 
@@ -58,7 +58,7 @@ def create_app(settings: Settings | None = None, registry: Registry | None = Non
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        task: asyncio.Task[None] | None = None
+        pool: WorkerPool | None = None
         if settings.auth_mode == "oidc" and app.state.verifier is None:
             # Fail closed: without the issuer's keys no token can be checked, so the API does not start.
             app.state.verifier = await asyncio.to_thread(discover, str(settings.oidc_issuer), str(settings.oidc_audience))
@@ -68,14 +68,14 @@ def create_app(settings: Settings | None = None, registry: Registry | None = Non
         scorer.start()  # scores still queued by a previous process are marked interrupted
         app.state.runtime.online = scorer
         if settings.worker_enabled:
-            app.state.worker = Worker(app.state.db, app.state.runtime, app.state.registry)
-            task = asyncio.create_task(app.state.worker.loop(), name="iakare-worker")
+            pool = WorkerPool(app.state.db, app.state.runtime, app.state.registry, parse_lanes(settings.worker_lanes))
+            pool.start()
+            app.state.worker = pool
         try:
             yield
         finally:
-            if task is not None:
-                app.state.worker.stop()
-                await task
+            if pool is not None:
+                await pool.stop()
             await scorer.stop()
             app.state.runtime.online = None
             await app.state.runtime.close()

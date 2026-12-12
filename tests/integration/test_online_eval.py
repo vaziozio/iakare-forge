@@ -33,7 +33,7 @@ from tests.integration.loopback import LOOPBACK
 from tests.integration.test_actions_api import PROPOSE
 from tests.integration.test_runtime_api import KEY_REF, SECRET_VALUE
 from tests.runtime.fakes import ScriptedProvider
-from tests.runtime.test_agent_actions import NOW, VALUES, booking_stack
+from tests.runtime.test_agent_actions import LIST, NOW, VALUES, booking_stack
 
 QUESTION = "amanhã 10h com a Ana"
 CONTENT_WORDS = (QUESTION, "Confirma?", VALUES["customer_phone"], VALUES["customer_name"], "2026-12-09T10:00")
@@ -140,7 +140,7 @@ def test_a_sampled_run_is_scored_after_the_response_with_no_content_stored(onlin
     f, r = scores["faithfulness"], scores["answer_relevance"]
     assert (f["status"], f["score"], f["label"]) == ("evaluated", 0.6667, "2/3 supported")
     assert (r["status"], r["score"], r["label"]) == ("evaluated", 1.0, "relevant")
-    assert f["judgeModel"] == "fake-judge" and f["judgeComponent"] == "model.gemini" and f["promptVersion"] == "judge-v2"
+    assert f["judgeModel"] == "fake-judge" and f["judgeComponent"] == "model.gemini" and f["promptVersion"] == "judge-v3"
     assert f["inclusionProbability"] == 1.0 and f["metricVersion"] == "faithfulness@1" and f["source"] == "online"
 
     # The judge saw what the model received: the question and the tool step, inside delimiters.
@@ -230,7 +230,7 @@ def test_offline_rubric_and_judged_metrics_are_gated(online):
         json={"datasetId": ds["id"], "targets": [{}], "judgedMetrics": ["faithfulness"], "policies": policies},
     )
     assert run.status_code == 202, run.text
-    assert run.json()["judge"]["model"] == "fake-judge" and run.json()["judge"]["promptVersion"] == "judge-v2"
+    assert run.json()["judge"]["model"] == "fake-judge" and run.json()["judge"]["promptVersion"] == "judge-v3"
     asyncio.run(Worker(app.state.db, app.state.runtime, app.state.registry).run_until_idle())
     report = client.get(f"/api/v1/stacks/{sid}/eval/runs/{run.json()['id']}").json()["report"]
     turn = report["results"][0]["turns"][0]
@@ -244,6 +244,30 @@ def test_offline_rubric_and_judged_metrics_are_gated(online):
     assert client.get(f"/api/v1/stacks/{sid}/eval/online").json()["runs"]["total"] == 0
     scores = client.get(f"/api/v1/stacks/{sid}/runs/{turn['runId']}").json()["scores"]
     assert {s["source"] for s in scores} == {"offline"}
+
+
+def test_offline_faithfulness_is_not_judged_on_a_platform_text(online):
+    """The step-limit reply is the platform's text, not the model's: faithfulness is skipped as online, and the rubric,
+    which may ask for that outcome, is still judged (ADR-0037)."""
+    client, state, sid, _, app = online()
+    state["provider"] = ScriptedProvider([Completion("", "fake-chat", 9, 3, tool_calls=(LIST,))])  # never stops calling
+    case = {"id": "free", "sessionValues": VALUES, "turns": [{"user": QUESTION, "expect": {"rubric": "The agent confirms first."}}]}
+    ds = client.post(
+        f"/api/v1/stacks/{sid}/eval/datasets",
+        params={"name": "step-limit"},
+        content=json.dumps(case) + "\n",
+        headers={"Content-Type": "application/x-ndjson"},
+    ).json()
+    run = client.post(f"/api/v1/stacks/{sid}/eval/runs", json={"datasetId": ds["id"], "targets": [{}], "judgedMetrics": ["faithfulness"]})
+    assert run.status_code == 202, run.text
+    asyncio.run(Worker(app.state.db, app.state.runtime, app.state.registry).run_until_idle())
+    report = client.get(f"/api/v1/stacks/{sid}/eval/runs/{run.json()['id']}").json()["report"]
+    turn = report["results"][0]["turns"][0]
+    assert turn["stopReason"] == "max_steps"
+    judged = {j["metric"]: (j["status"], j["reason"]) for j in turn["judged"]}
+    assert judged == {"faithfulness": ("skipped", "answer_max_steps"), "task_success": ("evaluated", None)}
+    assert len(state["judge"].requests) == 1 and "RUBRIC" in state["judge"].requests[0].system
+    assert report["targets"]["r1"]["faithfulness"]["scored"] == 0
 
 
 def test_a_run_that_needs_a_judge_without_one_is_refused(online):
