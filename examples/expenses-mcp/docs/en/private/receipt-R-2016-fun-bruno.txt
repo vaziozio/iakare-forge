@@ -1,0 +1,10 @@
+RECEIPT — FICTIONAL DOCUMENT (demo example, no tax value)
+Receipt no. R-2016
+Issuer: Fictional Detran (traffic department) — payment slip — CNPJ 21.212.121/0001-18
+City: Rio de Janeiro/RJ
+Issue date: 2026-12-02
+Customer: Bruno Costa — CPF 168.995.350-09
+Items:
+  Traffic fine (speeding) with a rental car ........ R$ 195.23
+Total: R$ 195.23
+Payment: personal credit card

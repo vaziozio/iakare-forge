@@ -1,0 +1,11 @@
+RECEIPT — FICTIONAL DOCUMENT (demo example, no tax value)
+Receipt no. R-2032
+Issuer: Lanchonete Capibaribe Ltda — CNPJ 17.171.717/0001-24
+City: Recife/PE
+Issue date: 2026-12-01
+Customer: Diego Alves — CPF 390.533.447-05
+Items:
+  Lunch ........ R$ 41.90
+  Afternoon snack ........ R$ 17.00
+Total: R$ 58.90
+Payment: personal credit card

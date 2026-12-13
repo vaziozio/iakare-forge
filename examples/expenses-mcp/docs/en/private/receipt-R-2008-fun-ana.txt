@@ -1,0 +1,10 @@
+RECEIPT — FICTIONAL DOCUMENT (demo example, no tax value)
+Receipt no. R-2008
+Issuer: Padaria Santa Cecília Ltda — CNPJ 24.252.627/0001-34
+City: São Paulo/SP
+Issue date: 2026-12-08
+Customer: Ana Ribeiro — CPF 529.982.247-25
+Items:
+  Breakfast with a client ........ R$ 45.90
+Total: R$ 45.90
+Payment: personal credit card

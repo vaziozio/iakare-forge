@@ -1,0 +1,10 @@
+RECEIPT — FICTIONAL DOCUMENT (demo example, no tax value)
+Receipt no. R-2005
+Issuer: Hotel Planalto Executivo Ltda — CNPJ 55.666.777/0001-90
+City: Brasília/DF
+Issue date: 2026-12-04
+Customer: Ana Ribeiro — CPF 529.982.247-25
+Items:
+  1 night (check-in 2026-12-03, check-out 2026-12-04) ........ R$ 410.00
+Total: R$ 410.00
+Payment: personal credit card

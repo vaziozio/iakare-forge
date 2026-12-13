@@ -1,0 +1,11 @@
+RECEIPT — FICTIONAL DOCUMENT (demo example, no tax value)
+Receipt no. R-2004
+Issuer: Restaurante Maré Alta Ltda — CNPJ 44.555.666/0001-02
+City: Recife/PE
+Issue date: 2026-11-12
+Customer: Ana Ribeiro — CPF 529.982.247-25
+Items:
+  Meals on 2026-11-11 ........ R$ 61.00
+  Meals on 2026-11-12 ........ R$ 67.00
+Total: R$ 128.00
+Payment: personal credit card

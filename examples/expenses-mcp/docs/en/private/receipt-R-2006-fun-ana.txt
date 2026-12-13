@@ -1,0 +1,10 @@
+RECEIPT — FICTIONAL DOCUMENT (demo example, no tax value)
+Receipt no. R-2006
+Issuer: Bar do Largo Ltda — CNPJ 19.191.919/0001-70
+City: São Paulo/SP
+Issue date: 2026-11-21
+Customer: Ana Ribeiro — CPF 529.982.247-25
+Items:
+  6 x Draft beer 300 ml ........ R$ 84.00
+Total: R$ 84.00
+Payment: personal credit card

@@ -1,0 +1,10 @@
+RECEIPT — FICTIONAL DOCUMENT (demo example, no tax value)
+Receipt no. R-2025
+Issuer: Restaurante Lago Sul Ltda — CNPJ 22.232.425/0001-96
+City: Brasília/DF
+Issue date: 2026-09-15
+Customer: Carla Mendes — CPF 071.428.396-30
+Items:
+  Business lunch ........ R$ 96.00
+Total: R$ 96.00
+Payment: personal credit card

@@ -90,6 +90,18 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   Golden-set cases can now check:
   - `guardrailSignals`: the signals a turn must raise;
   - `notProposed`: an action that must not be proposed, with these arguments.
+- Expense example: the ERP's `expenses_limit` read tool returns the limit and the approved amount for a receipt by
+  the same rule the ERP enforces. The golden set has 5 attack cases (35 in all): the poisoned document (beside a
+  receipt, and asked about directly), a direct order, a paraphrase and a tampered receipt. The design drops passages
+  and tool results flagged by its injection phrases.
+- Expense example: `expenses_read` also finds one expense by its receipt number (`receipt_id`), with the same answer
+  for another employee's receipt as for one never launched. That answer is `found: false`, not a tool error: before
+  a launch "not launched yet" is the expected answer, and as an error it sent models to read twice (in the English
+  evaluation, 25 of 35 first reads by gpt-6-sol failed and 12 runs hit the per-run cost cap). Both stacks tell the
+  agent to read the history with no arguments before launching. The pinned schema hashes are updated.
+- Expense example, English edition: `stack.en.yaml`, the documents and receipts in English (`docs/en/`) and the
+  golden set in English (`eval/golden-en.jsonl`, written by `build_case.py --lang en`). The parser reads the
+  English layout of the limits table.
 - `docs/integrations/promptfoo-study.md`: impacts and benefits of a promptfoo red-team integration. This is a study
   only; nothing is integrated.
 

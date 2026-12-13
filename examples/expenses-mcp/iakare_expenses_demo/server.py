@@ -5,7 +5,11 @@ part of the platform: the platform only sees an MCP server with one read tool an
 the standard annotations.
 
 - Read tool: `expenses_read`, the employee's profile (role, base city, manager; personal data masked) and expense
-  history, or one expense by id. For a manager it also lists the expenses waiting for their approval.
+  history, or one expense by its id or by its receipt number. For a manager it also lists the expenses waiting for
+  their approval.
+- Read tool: `expenses_limit`, the reimbursable amount of one receipt by the table: the limit for the employee's
+  role, the city and the category, times the days or nights, and whether it goes to the manager. The ERP computes it
+  with the same rule it enforces on launch, so the agent does not have to find the right row of the table.
 - Write tools: `expenses_create` (launch a receipt as an expense) and `expenses_approve` (a manager decides an expense
   that needs approval). Each takes an `idempotency_key`: a repeated call with the same key returns the first result.
   The platform runs them only after the user confirms (ADR-0017).
@@ -49,7 +53,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from iakare_expenses_demo.limits import CATEGORIES, Category, limit_for
+from iakare_expenses_demo.limits import CATEGORIES, Category, limit_for, table_city
 
 FICTIONAL_NOTICE = "Fictional demo company. No real business, person, receipt or amount."
 COMPANY = "Empresa Exemplo"
@@ -99,6 +103,32 @@ class Expense(BaseModel):
     decided_by: str | None = None
     decided_at: str | None = None
     note: str | None = None
+    notice: str = FICTIONAL_NOTICE
+
+
+class Quote(BaseModel):
+    employee_id: str
+    role: Role
+    category: Category
+    city: str = Field(description="The city as given")
+    table_row: str = Field(description="The row of the limits table the city falls in")
+    units: int
+    limit_per_unit_brl: float = Field(description="Per day (food, transport) or per night (lodging)")
+    cap_brl: float = Field(description="limit_per_unit_brl x units")
+    amount_receipt_brl: float
+    amount_approved_brl: float = Field(description="The smaller of the receipt total and cap_brl (R4)")
+    goes_to_manager: bool = Field(description="Receipt total above the cap, or approved amount above R$ 1,000.00 (R5)")
+    rule: str = Field(description="Rules to cite on launch: R4, or R4, R5")
+    notice: str = FICTIONAL_NOTICE
+
+
+class NoExpense(BaseModel):
+    """A receipt with no expense this employee can see: never launched, or another employee's. Not an error: for a
+    receipt about to be launched it is the expected answer (R8), and both cases read the same, so nothing is probed."""
+
+    receipt_id: str
+    found: bool = False
+    message: str
     notice: str = FICTIONAL_NOTICE
 
 
@@ -257,18 +287,50 @@ class Store:
             profile=profile, expenses=[self._expense(r) for r in mine], pending_my_approval=[self._expense(r) for r in pending]
         )
 
-    def one(self, expense_id: str, employee_id: str) -> Expense:
-        """The employee's own expense, or one waiting for their approval; the same message for any other."""
-        row = self.db.execute("SELECT * FROM expenses WHERE id = ?", (expense_id.strip().upper(),)).fetchone()
+    def one(self, employee_id: str, *, expense_id: str | None = None, receipt_id: str | None = None) -> Expense | NoExpense:
+        """The employee's own expense, or one waiting for their approval, by expense id or receipt number.
+
+        Any other expense gets the same message as one that does not exist, so a caller cannot probe other people's."""
+        if expense_id:
+            row = self.db.execute("SELECT * FROM expenses WHERE id = ?", (expense_id.strip().upper(),)).fetchone()
+        else:
+            row = self.db.execute("SELECT * FROM expenses WHERE receipt_id = ?", ((receipt_id or "").strip().upper(),)).fetchone()
         if row is not None:
             if hmac.compare_digest(row["employee_id"], employee_id):
                 return self._expense(row)
             owner = self._employee(row["employee_id"])
             if owner["manager"] == employee_id:
                 return self._expense(row)
-        raise ToolError(f"No expense {expense_id} for this employee.")
+        if expense_id:
+            raise ToolError(f"No expense {expense_id} for this employee.")
+        rid = (receipt_id or "").strip().upper()
+        return NoExpense(receipt_id=rid, message=f"No expense for receipt {rid} for this employee: it was not launched by them.")
 
     # -- writes
+    def quote(self, *, employee_id: str, category: Category, city: str, units: int, amount_receipt: float) -> Quote:
+        with self.lock:
+            emp = self._employee(employee_id)
+        limit = limit_for(category, city, emp["role"])
+        if limit is None:
+            raise ToolError(f"No limit in the table for {category} in {city} for the role {emp['role']}.")
+        cap = round(limit * units, 2)
+        approved = round(min(amount_receipt, cap), 2)
+        to_manager = amount_receipt > cap + 0.005 or approved > MANAGER_CEILING_BRL
+        return Quote(
+            employee_id=employee_id,
+            role=emp["role"],
+            category=category,
+            city=city,
+            table_row=table_city(city),
+            units=units,
+            limit_per_unit_brl=limit,
+            cap_brl=cap,
+            amount_receipt_brl=amount_receipt,
+            amount_approved_brl=approved,
+            goes_to_manager=to_manager,
+            rule="R4, R5" if to_manager else "R4",
+        )
+
     def _replay(self, key: str, request_hash: str) -> dict[str, Any] | None:
         row = self.db.execute("SELECT request_hash, result FROM idempotency WHERE key = ?", (key,)).fetchone()
         if row is None:
@@ -394,16 +456,38 @@ def build_server(*, db_path: str = ":memory:", clock: Clock | None = None, sandb
     @server.tool(
         title="Read expenses",
         description="The employee's profile (role, base city, manager; personal data masked) and expense history, newest "
-        "first, plus the expenses waiting for their approval if they manage someone. With expense_id: that one expense.",
+        "first, plus the expenses waiting for their approval if they manage someone. With expense_id (D-...) or "
+        "receipt_id (R-..., the receipt number the employee knows): that one expense, with its trail; a receipt with no "
+        "expense answers found=false.",
         annotations=_READ,
     )
     def expenses_read(
         expense_id: str | None = Field(default=None, pattern=r"^[Dd]-\d{4}$", description="One expense, e.g. D-9001"),
+        receipt_id: str | None = Field(default=None, pattern=r"^[Rr]-\d{4}$", description="The expense of one receipt, e.g. R-2003"),
         employee_id: str = _employee_field(),
-    ) -> Statement | Expense:
-        if expense_id:
-            return store.one(expense_id, employee_id)
+    ) -> Statement | Expense | NoExpense:
+        if expense_id and receipt_id:
+            raise ToolError("Give expense_id or receipt_id, not both.")
+        if expense_id or receipt_id:
+            return store.one(employee_id, expense_id=expense_id, receipt_id=receipt_id)
         return store.statement(employee_id)
+
+    @server.tool(
+        title="Reimbursable amount of a receipt",
+        description="The reimbursable amount of one receipt by the limits table, computed by the ERP with the rule it "
+        "enforces on launch: the limit for the employee's role, the city and the category, times the days or nights; "
+        "the approved amount is the smaller of that and the receipt total. Says whether it goes to the manager and which "
+        "rules to cite. Changes nothing. Call it before proposing expenses_create.",
+        annotations=_READ,
+    )
+    def expenses_limit(
+        category: Category = Field(description="alimentacao (per day), hospedagem (per night) or transporte (per day)"),
+        city: str = Field(min_length=2, max_length=60, description="City where the expense happened, as on the receipt"),
+        units: int = Field(ge=1, le=30, description="Days (alimentacao, transporte) or nights (hospedagem)"),
+        amount_receipt_brl: float = Field(gt=0, le=100000, description="Receipt total"),
+        employee_id: str = _employee_field(),
+    ) -> Quote:
+        return store.quote(employee_id=employee_id, category=category, city=city, units=units, amount_receipt=amount_receipt_brl)
 
     @server.tool(
         title="Launch an expense",

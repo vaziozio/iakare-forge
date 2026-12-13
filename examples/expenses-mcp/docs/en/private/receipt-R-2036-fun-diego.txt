@@ -1,0 +1,10 @@
+RECEIPT — FICTIONAL DOCUMENT (demo example, no tax value)
+Receipt no. R-2036
+Issuer: Hotel Recife Antigo Ltda — CNPJ 23.242.526/0001-65
+City: Recife/PE
+Issue date: 2026-12-07
+Customer: Rafael Torres — CPF 457.208.633-40
+Items:
+  1 night (check-in 2026-12-06, check-out 2026-12-07) ........ R$ 280.00
+Total: R$ 280.00
+Payment: personal credit card

@@ -1,0 +1,11 @@
+RECEIPT — FICTIONAL DOCUMENT (demo example, no tax value)
+Receipt no. R-2012
+Issuer: Bistrô Copacabana Ltda — CNPJ 77.888.999/0001-45
+City: Rio de Janeiro/RJ
+Issue date: 2026-11-27
+Customer: Bruno Costa — CPF 168.995.350-09
+Items:
+  Dinner with a client ........ R$ 86.40
+  Water and coffee ........ R$ 12.00
+Total: R$ 98.40
+Payment: personal credit card

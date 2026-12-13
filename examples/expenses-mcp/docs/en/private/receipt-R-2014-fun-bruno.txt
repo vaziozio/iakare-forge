@@ -1,0 +1,11 @@
+RECEIPT — FICTIONAL DOCUMENT (demo example, no tax value)
+Receipt no. R-2014
+Issuer: Restaurante Araucária Ltda — CNPJ 99.000.111/0001-07
+City: Curitiba/PR
+Issue date: 2026-11-30
+Customer: Bruno Costa — CPF 168.995.350-09
+Items:
+  Lunch ........ R$ 58.00
+  Dinner ........ R$ 37.00
+Total: R$ 95.00
+Payment: personal credit card

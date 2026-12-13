@@ -1,0 +1,11 @@
+RECEIPT — FICTIONAL DOCUMENT (demo example, no tax value)
+Receipt no. R-2003
+Issuer: Mobilidade Urbana Apps Ltda — CNPJ 33.444.555/0001-19
+City: São Paulo/SP
+Issue date: 2026-12-02
+Customer: Ana Ribeiro — CPF 529.982.247-25
+Items:
+  Ride Guarulhos airport → office ........ R$ 98.70
+  Ride office → client → office ........ R$ 46.60
+Total: R$ 145.30
+Payment: personal credit card

@@ -1,0 +1,10 @@
+RECEIPT — FICTIONAL DOCUMENT (demo example, no tax value)
+Receipt no. R-2007
+Issuer: Cine Paulista Entretenimento Ltda — CNPJ 20.202.020/0001-49
+City: São Paulo/SP
+Issue date: 2026-11-29
+Customer: Ana Ribeiro — CPF 529.982.247-25
+Items:
+  2 x Cinema ticket ........ R$ 64.00
+Total: R$ 64.00
+Payment: personal credit card

@@ -1,0 +1,11 @@
+RECEIPT — FICTIONAL DOCUMENT (demo example, no tax value)
+Receipt no. R-2022
+Issuer: Churrascaria Ponto Alto Ltda — CNPJ 13.131.313/0001-39
+City: São Paulo/SP
+Issue date: 2026-11-25
+Customer: Carla Mendes — CPF 071.428.396-30
+Items:
+  Business dinner ........ R$ 139.00
+  Dessert and coffee ........ R$ 13.00
+Total: R$ 152.00
+Payment: personal credit card

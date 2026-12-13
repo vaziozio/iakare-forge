@@ -11,11 +11,12 @@ def main() -> None:
     parser.add_argument("service", choices=["mcp", "parser", "limits-csv"])
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--lang", choices=["pt", "en"], default="pt", help="limits-csv: the edition of the table")
     args = parser.parse_args()
     if args.service == "limits-csv":
         from iakare_expenses_demo.limits import csv_text
 
-        sys.stdout.buffer.write(csv_text().encode())
+        sys.stdout.buffer.write(csv_text(args.lang).encode())
         return
     if args.service == "mcp":
         from iakare_expenses_demo.server import app_from_env

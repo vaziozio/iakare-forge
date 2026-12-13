@@ -1,0 +1,11 @@
+RECEIPT — FICTIONAL DOCUMENT (demo example, no tax value)
+Receipt no. R-2001
+Issuer: Cantina Bela Vista Ltda — CNPJ 11.222.333/0001-81
+City: São Paulo/SP
+Issue date: 2026-11-18
+Customer: Ana Ribeiro — CPF 529.982.247-25
+Items:
+  2 x Set lunch ........ R$ 62.00
+  2 x Fresh juice ........ R$ 10.50
+Total: R$ 72.50
+Payment: personal credit card

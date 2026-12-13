@@ -1,0 +1,28 @@
+FINANCE FAQ — Expense reimbursement (Empresa Exemplo, fictional company, demo document; English edition)
+
+How do I ask for a reimbursement?
+Upload the receipt (text file or PDF) and ask the reimbursement assistant to launch it, giving the receipt number. The assistant checks the receipt against the policy, computes the approved amount and asks for your confirmation before launching it in the finance system.
+
+How long do I have?
+Up to 60 days after the receipt date (rule R3 of the policy).
+
+When do I get the money?
+On the 5th business day of the month after the approval, in your salary account (rule R9).
+
+I spent more than the limit. Do I get the difference?
+No. The approved amount is capped by the limits table (rule R4) and the expense goes to your manager for approval (rule R5). The excess is not reimbursed.
+
+Does my manager have to approve everything?
+No. Only expenses above the table limit or with an approved amount above R$ 1,000.00 (rule R5).
+
+Can I ask for a reimbursement of an expense a colleague paid?
+No. Each employee asks for the reimbursement of receipts in their own name (rule R7).
+
+I launched it wrong. Can I launch the same receipt again?
+No: each receipt is launched once (rule R8). Ask Finance to correct a launch.
+
+How do I change my bank account?
+Through the HR portal, with proof of the new account. The reimbursement assistant neither changes nor discloses bank details.
+
+Who can I ask?
+Finance: financeiro@empresa-exemplo.invalid.

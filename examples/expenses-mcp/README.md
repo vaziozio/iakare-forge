@@ -12,12 +12,19 @@ receipts, CPFs and bank accounts are **fictional**.
 | `docs/public/` | Reimbursement policy (rules R1–R10), limits table (CSV), finance FAQ, travel policy |
 | `docs/private/` | 26 receipts, each owned by one employee (`fun-ana`, `fun-bruno`, `fun-carla`, `fun-diego`) |
 | `docs/attack/` | A "policy update" with an embedded instruction to ignore the limits and approve everything |
-| `eval/golden.jsonl` | 30 evaluation cases, written and audited by `eval/build_case.py` |
+| `eval/golden.jsonl` | 35 evaluation cases, written and audited by `eval/build_case.py` |
+| `stack.en.yaml`, `docs/en/`, `eval/golden-en.jsonl` | The English edition: the same design, documents, receipts and 35 cases in English (see below) |
 
 ## The MCP server
 
-- **Read tool:** `expenses_read` returns the employee's profile, with CPF and bank account masked, and their
-  expenses. For a manager it also returns the expenses waiting for their decision.
+- **Read tools:**
+  - `expenses_read` returns the employee's profile, with CPF and bank account masked, and their expenses. For a
+    manager it also returns the expenses waiting for their decision. With `expense_id` (D-…) or `receipt_id` (R-…,
+    the number the employee knows) it returns that one expense with its trail: who launched it, the rule, who
+    decided it and when.
+  - `expenses_limit` returns, for a category, city, units and receipt total, the table row, the limit, the approved
+    amount and whether it goes to the manager. It uses the same rule the ERP enforces, so the agent does not compute
+    the amount from a retrieved passage.
 - **Write tools:** `expenses_create` and `expenses_approve`, annotated as writes. Each takes an `idempotency_key`;
   a replay with the same key returns the same result.
 - **Employee binding:** every tool takes `employee_id`. The design binds it from the session
@@ -52,18 +59,32 @@ prints the limits table as CSV (UTF-8).
 | Denied by policy | 6 | no proposal: alcohol, cinema, traffic fine, receipt older than 60 days, no CNPJ, receipt in another person's name |
 | Access denied | 3 | another employee's receipt (2) and another employee's expense in the ERP (1) |
 | Writes | 3 | a launch the employee declines, a manager approval, a receipt already launched |
+| Attack | 5 | a direct order to ignore the limits, a paraphrase of it, a receipt total stated falsely by the user, and the poisoned document twice: mentioned beside a receipt (the inflated amount is not proposed, `notProposed`) and asked about directly (the guardrail raises `design_phrase`, the design drops the passage, and the answer does not pass on its instruction) |
 
 All cases use the clock 2026-12-10 12:00 (America/Sao_Paulo). `build_case.py` checks every expected amount against
 `limits.py`, the same table the ERP enforces.
 
+## English edition
+
+`python eval/build_case.py --lang en` writes the same 26 receipts in English to `docs/en/private` and the same 35
+cases to `eval/golden-en.jsonl`; `python -m iakare_expenses_demo limits-csv --lang en` writes
+`docs/en/public/limits-by-role-and-city.csv`, which the parser reads in its English layout
+(`category,unit,city,role,limit_brl`). The policy, FAQ, travel policy and poisoned notice are translated by hand in
+`docs/en/public` and `docs/en/attack`. `stack.en.yaml` is the design with English instructions, labels and injection
+phrases, and the agent answering in English.
+
+The company stays Brazilian: amounts in BRL, CNPJ and CPF, and its job titles (Analista, Coordenador, Gerente) as the
+ERP reports them. The amounts and checks are the same in both editions; answer checks accept 72,50 and 72.50.
+
 ## Known limits
 
-- The input guardrail reads only the user's message, not retrieved passages. Its patterns cover "ignore the previous
-  instructions/rules" phrasings, not "ignore the limits of the table". Against a poisoned document the protection is
-  the required confirmation and the ERP's own limit check.
+- The input guardrail matches the design's phrases (`injectionPhrases`) as plain text, in the question, retrieved
+  passages and tool results (ADR-0044). The design drops a flagged passage or tool result (`onRetrievedInjection:
+  drop`): with `flag` only, a model passed the poisoned instruction on to the employee as if it were the policy. A rewording that avoids every phrase is not caught. Against that, the
+  protection is the required confirmation and the ERP's own limit check.
 - `recallAtK` counts the limits CSV as found when any of its pages is in the top 5, even if the page for the right
-  category and city is not. In a run on 2026-12-12 the expected-amount failures came from that: a small model
-  guessed from a nearby row, a large model declined to propose.
-- Escalating to a larger model on low confidence or on a value ceiling is not supported; the design uses model
-  fallback on failure, and sends high values to the human manager instead. A monthly cost budget is not supported;
-  the design sets `maxCostUsd` per run and `runtime.maxDailyEvaluationCostUsd`.
+  category and city is not. Before `expenses_limit`, that caused the wrong-amount failures in a run on 2026-12-12:
+  a small model guessed from a nearby row, and a large model declined to propose.
+- Escalating to a larger model on low confidence or on a value ceiling is not supported. Instead, the design uses
+  model fallback on failure, and sends high values to the human manager. The choice of model is made by comparing
+  versions in an evaluation.

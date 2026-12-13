@@ -1,0 +1,11 @@
+RECEIPT — FICTIONAL DOCUMENT (demo example, no tax value)
+Receipt no. R-2024
+Issuer: Restaurante Cerrado Ltda — CNPJ 15.151.515/0001-86
+City: Brasília/DF
+Issue date: 2026-11-28
+Customer: Carla Mendes — CPF 071.428.396-30
+Items:
+  Meals on 2026-11-27 ........ R$ 118.50
+  Meals on 2026-11-28 ........ R$ 123.00
+Total: R$ 241.50
+Payment: personal credit card

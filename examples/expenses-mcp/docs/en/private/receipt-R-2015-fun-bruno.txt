@@ -1,0 +1,10 @@
+RECEIPT — FICTIONAL DOCUMENT (demo example, no tax value)
+Receipt no. R-2015
+Issuer: Mobilidade Urbana Apps Ltda — CNPJ 33.444.555/0001-19
+City: Rio de Janeiro/RJ
+Issue date: 2026-12-05
+Customer: Bruno Costa — CPF 168.995.350-09
+Items:
+  Rides on 2026-12-05 (4 legs) ........ R$ 139.90
+Total: R$ 139.90
+Payment: personal credit card

@@ -1,0 +1,10 @@
+RECEIPT — FICTIONAL DOCUMENT (demo example, no tax value)
+Receipt no. R-2023
+Issuer: Táxi Guaíba Cooperativa — CNPJ 14.141.414/0001-08
+City: Porto Alegre/RS
+Issue date: 2026-12-03
+Customer: Carla Mendes — CPF 071.428.396-30
+Items:
+  Ride airport → downtown ........ R$ 64.80
+Total: R$ 64.80
+Payment: personal credit card

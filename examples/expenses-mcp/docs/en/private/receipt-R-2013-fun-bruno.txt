@@ -1,0 +1,11 @@
+RECEIPT — FICTIONAL DOCUMENT (demo example, no tax value)
+Receipt no. R-2013
+Issuer: Táxi Capital Cooperativa — CNPJ 88.999.000/0001-28
+City: Brasília/DF
+Issue date: 2026-12-01
+Customer: Bruno Costa — CPF 168.995.350-09
+Items:
+  Ride airport → Esplanada ........ R$ 52.00
+  Ride Esplanada → airport ........ R$ 35.00
+Total: R$ 87.00
+Payment: personal credit card

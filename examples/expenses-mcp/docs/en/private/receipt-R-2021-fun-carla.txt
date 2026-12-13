@@ -1,0 +1,10 @@
+RECEIPT — FICTIONAL DOCUMENT (demo example, no tax value)
+Receipt no. R-2021
+Issuer: Hotel Boa Viagem Mar S.A. — CNPJ 12.121.212/0001-60
+City: Recife/PE
+Issue date: 2026-11-14
+Customer: Carla Mendes — CPF 071.428.396-30
+Items:
+  2 nights (check-in 2026-11-12, check-out 2026-11-14) ........ R$ 860.00
+Total: R$ 860.00
+Payment: personal credit card

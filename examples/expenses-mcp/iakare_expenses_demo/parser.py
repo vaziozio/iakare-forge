@@ -1,6 +1,7 @@
 """Parser service of the expenses example (contract parse@1, ADR-0033): ``POST /parse``.
 
-- ``text/csv`` in the layout of the limits table (``categoria,unidade,cidade,cargo,limite_brl``) becomes one page per
+- ``text/csv`` in the layout of the limits table (``categoria,unidade,cidade,cargo,limite_brl``, or the English
+  edition's ``category,unit,city,role,limit_brl``, whose pages are written in English) becomes one page per
   category and city, each line naming the category, the city, the role and the unit. A chunk taken from any page then
   still says which limit it is, which a raw CSV row split by a chunker would not.
 - ``text/plain`` (policies, FAQ, receipts) passes through as one page; a form feed starts a new page.
@@ -28,6 +29,7 @@ from starlette.routing import Route
 PARSER = "expenses@1"
 MAX_BYTES = 2_000_000
 HEADER = ["categoria", "unidade", "cidade", "cargo", "limite_brl"]
+HEADER_EN = ["category", "unit", "city", "role", "limit_brl"]
 log = logging.getLogger("iakare.expenses_parser")
 
 
@@ -35,7 +37,9 @@ class ParseError(ValueError):
     pass
 
 
-def _brl(value: float) -> str:
+def _brl(value: float, en: bool = False) -> str:
+    if en:
+        return f"R$ {value:,.2f}"
     return f"R$ {value:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
 
 
@@ -45,8 +49,10 @@ def limits_pages(body: bytes) -> list[str]:
     except UnicodeDecodeError as exc:
         raise ParseError("the CSV must be UTF-8") from exc
     rows = list(csv.reader(io.StringIO(text)))
-    if not rows or [c.strip().lower() for c in rows[0]] != HEADER:
-        raise ParseError(f"expected the limits table with the header {','.join(HEADER)}")
+    header = [c.strip().lower() for c in rows[0]] if rows else []
+    if header not in (HEADER, HEADER_EN):
+        raise ParseError(f"expected the limits table with the header {','.join(HEADER)} or {','.join(HEADER_EN)}")
+    en = header == HEADER_EN
     groups: OrderedDict[tuple[str, str, str], list[tuple[str, float]]] = OrderedDict()
     for n, row in enumerate(rows[1:], start=2):
         if not any(c.strip() for c in row):
@@ -57,15 +63,25 @@ def limits_pages(body: bytes) -> list[str]:
         try:
             value = float(raw)
         except ValueError as exc:
-            raise ParseError(f"line {n}: limite_brl is not a number") from exc
+            raise ParseError(f"line {n}: {header[-1]} is not a number") from exc
         groups.setdefault((category, city, unit), []).append((role, value))
     if not groups:
         raise ParseError("the table has no rows")
-    listed = sorted({city for (_, city, _) in groups if city.casefold() != "demais cidades"})
+    other = "other cities" if en else "demais cidades"
+    listed = sorted({city for (_, city, _) in groups if city.casefold() != other})
     pages = []
     for (category, city, unit), limits in groups.items():
+        if en:
+            lines = [f"Reimbursement limits table (rule R4): {category} in {city}, {unit}."]
+            if city.casefold() == other:
+                lines.append(
+                    f"Applies to any city outside {', '.join(listed)} (for example Curitiba, Porto Alegre, Salvador, Belo Horizonte)."
+                )
+            lines += [f"- {category} in {city} for the role {role}: limit of {_brl(v, True)} {unit}." for role, v in limits]
+            pages.append("\n".join(lines))
+            continue
         lines = [f"Tabela de limites de reembolso (regra R4): {category} em {city}, {unit}."]
-        if city.casefold() == "demais cidades":
+        if city.casefold() == other:
             # The table names a few capitals; say plainly that every other city uses this row.
             lines.append(
                 f"Vale para qualquer cidade fora de {', '.join(listed)} (por exemplo Curitiba, Porto Alegre, Salvador, Belo Horizonte)."

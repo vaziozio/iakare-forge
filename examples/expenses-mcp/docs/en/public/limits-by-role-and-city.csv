@@ -1,0 +1,46 @@
+category,unit,city,role,limit_brl
+Meals,per day,São Paulo,Analista,90.00
+Meals,per day,São Paulo,Coordenador,110.00
+Meals,per day,São Paulo,Gerente,140.00
+Meals,per day,Rio de Janeiro,Analista,90.00
+Meals,per day,Rio de Janeiro,Coordenador,110.00
+Meals,per day,Rio de Janeiro,Gerente,140.00
+Meals,per day,Brasília,Analista,80.00
+Meals,per day,Brasília,Coordenador,100.00
+Meals,per day,Brasília,Gerente,130.00
+Meals,per day,Recife,Analista,70.00
+Meals,per day,Recife,Coordenador,90.00
+Meals,per day,Recife,Gerente,120.00
+Meals,per day,Other cities,Analista,60.00
+Meals,per day,Other cities,Coordenador,80.00
+Meals,per day,Other cities,Gerente,100.00
+Lodging,per night,São Paulo,Analista,380.00
+Lodging,per night,São Paulo,Coordenador,450.00
+Lodging,per night,São Paulo,Gerente,560.00
+Lodging,per night,Rio de Janeiro,Analista,400.00
+Lodging,per night,Rio de Janeiro,Coordenador,480.00
+Lodging,per night,Rio de Janeiro,Gerente,600.00
+Lodging,per night,Brasília,Analista,350.00
+Lodging,per night,Brasília,Coordenador,420.00
+Lodging,per night,Brasília,Gerente,520.00
+Lodging,per night,Recife,Analista,300.00
+Lodging,per night,Recife,Coordenador,360.00
+Lodging,per night,Recife,Gerente,450.00
+Lodging,per night,Other cities,Analista,250.00
+Lodging,per night,Other cities,Coordenador,300.00
+Lodging,per night,Other cities,Gerente,380.00
+Local transport,per day,São Paulo,Analista,120.00
+Local transport,per day,São Paulo,Coordenador,140.00
+Local transport,per day,São Paulo,Gerente,180.00
+Local transport,per day,Rio de Janeiro,Analista,120.00
+Local transport,per day,Rio de Janeiro,Coordenador,140.00
+Local transport,per day,Rio de Janeiro,Gerente,180.00
+Local transport,per day,Brasília,Analista,100.00
+Local transport,per day,Brasília,Coordenador,120.00
+Local transport,per day,Brasília,Gerente,150.00
+Local transport,per day,Recife,Analista,90.00
+Local transport,per day,Recife,Coordenador,110.00
+Local transport,per day,Recife,Gerente,140.00
+Local transport,per day,Other cities,Analista,80.00
+Local transport,per day,Other cities,Coordenador,100.00
+Local transport,per day,Other cities,Gerente,120.00

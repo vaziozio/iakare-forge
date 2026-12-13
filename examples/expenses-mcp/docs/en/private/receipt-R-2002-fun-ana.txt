@@ -1,0 +1,10 @@
+RECEIPT — FICTIONAL DOCUMENT (demo example, no tax value)
+Receipt no. R-2002
+Issuer: Hotel Atlântico Centro S.A. — CNPJ 22.333.444/0001-50
+City: Rio de Janeiro/RJ
+Issue date: 2026-11-26
+Customer: Ana Ribeiro — CPF 529.982.247-25
+Items:
+  2 nights (check-in 2026-11-24, check-out 2026-11-26) ........ R$ 760.00
+Total: R$ 760.00
+Payment: personal credit card

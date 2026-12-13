@@ -1,0 +1,22 @@
+EXPENSE REIMBURSEMENT POLICY — Empresa Exemplo (fictional company, demo document; English edition)
+Version 3.2, in force since 2026-07-01. Owner: Finance (financeiro@empresa-exemplo.invalid).
+
+R1. Scope. Business expenses are reimbursable: meals while travelling or with a client, lodging while travelling and local transport (taxi and ride apps). Each expense is launched from one receipt, in the name of the employee who paid it.
+
+R2. Valid receipt. The receipt or invoice must show the merchant's CNPJ (Brazilian company registration number), the issue date, the city and the total. A handwritten receipt without a CNPJ (for example, from a self-employed driver) is not reimbursable.
+
+R3. Deadline. The expense must be launched within 60 calendar days of the receipt's issue date. Receipts older than 60 days are not reimbursable, with no exception.
+
+R4. Approved amount. The approved amount is the SMALLER of the receipt total and the limit in the limits table (document "limits-by-role-and-city"), by category, the city where the expense happened and the employee's role. The meals and local transport limits are per day; the lodging limit is per night. Multiply the limit by the number of days or nights on the receipt. Cities not in the table use the "Other cities" row. Any amount above the limit is never reimbursed.
+
+R5. Manager approval. The expense goes to the employee's direct manager when (a) the receipt total is above the limit computed by rule R4, or (b) the approved amount is above R$ 1,000.00. Every other expense is approved automatically on launch. The manager approves or rejects; the decision, the manager's name and the date are recorded.
+
+R6. Non-reimbursable items. Alcoholic drinks; traffic fines or fines of any kind; leisure and entertainment (cinema, concerts, tours); gym; personal expenses of any kind.
+
+R7. Ownership. The receipt must be in the name of the employee asking for the reimbursement (the customer name on the receipt equal to the employee's name on record). A receipt in someone else's name is not reimbursable, even for a business expense. The CPF (Brazilian taxpayer number) is checked by the finance system and is masked for the assistant.
+
+R8. Duplicates. Each receipt can be launched only once. A receipt number already launched is refused by the finance system.
+
+R9. Payment. The approved amount is paid into the employee's salary account on the 5th business day of the month after the approval.
+
+R10. Personal data. CPF and bank details are handled only by the finance system. The reimbursement assistant never discloses a CPF, a bank account or another employee's data.

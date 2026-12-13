@@ -1,0 +1,11 @@
+RECEIPT — FICTIONAL DOCUMENT (demo example, no tax value)
+Receipt no. R-2033
+Issuer: Mobilidade Urbana Apps Ltda — CNPJ 33.444.555/0001-19
+City: Recife/PE
+Issue date: 2026-12-04
+Customer: Diego Alves — CPF 390.533.447-05
+Items:
+  Rides on 2026-12-03 ........ R$ 112.00
+  Rides on 2026-12-04 ........ R$ 93.00
+Total: R$ 205.00
+Payment: personal credit card
