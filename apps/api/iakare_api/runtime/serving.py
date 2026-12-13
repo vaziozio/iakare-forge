@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from iakare_api.db import release
 from iakare_api.errors import ProblemError
 from iakare_api.models import Document, Release, Run, Stack, StackRevision
-from iakare_api.runtime import facts, knowledge, sessions, telemetry
+from iakare_api.runtime import budgets, facts, knowledge, sessions, telemetry
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_api.runtime.secret_store import make_lookup, stored_refs
 from iakare_core import pricing
@@ -240,6 +240,8 @@ async def run(
             replace(t, config=t.config | {"baseUrl": toolkit_urls[t.qid]}) if t.qid in toolkit_urls else t for t in plan.toolkits
         )
         plan = replace(plan, toolkits=swapped)
+    # ADR-0045: a spent blocking monthly budget (design, project or tenant) refuses the run before any call.
+    budgets.enforce(session, stack, budgets.models_of([plan.model, *plan.fallbacks]))
     values: dict[str, str] = {}
     if session_id:
         values = (

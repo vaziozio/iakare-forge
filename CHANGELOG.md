@@ -67,6 +67,21 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   retrieval with `Alibaba-NLP/gte-multilingual-reranker-base`.
 - `piiAllow` on the output guardrail (ADR-0037): exact public e-mail addresses or phone numbers, such as the
   company's support contacts, that PII redaction keeps. The retail example allows its two public addresses.
+- Monthly cost budgets per tenant, project and design (ADR-0045). `PUT /api/v1/budgets` sets a limit in USD a month
+  with `onReach` set to `block` or `alert`, alert thresholds and an IANA time zone. Limits nest: a design within its
+  project, and a project within its tenant.
+  - `block` refuses new runs once the month's estimated spend reaches the limit:
+    - production requests with 429;
+    - evaluation runs with 409;
+    - online judging with the skip reason `monthly_cost_budget`.
+
+    Under a `block` budget, unpriced models are refused (`budget_unverifiable`).
+  - Threshold and forecast alerts are recorded once per month. The forecast gives the day the limit would be reached.
+  - `GET /api/v1/budgets/{id}/drivers` breaks the spend down by design, version, model and source. It also lists
+    opportunities found by fixed rules, as suggestions only.
+  - The studio's Runs view starts with a Monthly budget panel for the design, its project and its tenant. It shows
+    the spend bar with the forecast, the alerts, a form to set a budget, and the drivers report.
+  - Migration 0016. Alerts are not delivered to a channel yet.
 - Design-owned injection checks (ADR-0044). The input guardrail can now take:
   - `injectionPhrases`: the design's own phrases, matched as plain text, ignoring case and accents;
   - `checkRetrievedContent`: checks retrieved passages and tool results too;

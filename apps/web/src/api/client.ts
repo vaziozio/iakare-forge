@@ -498,6 +498,81 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 const json = (body: unknown) => JSON.stringify(body);
 
+/** ADR-0045: a monthly cost budget on a design, project or tenant, with this month's estimated spend. */
+export type BudgetScope = "stack" | "project" | "tenant";
+export interface BudgetAlert {
+  kind: "threshold" | "forecast";
+  threshold: number;
+  spentUsd: number;
+  limitUsd: number;
+  projectedUsd: number | null;
+  at: string;
+}
+export interface Budget {
+  id: string;
+  scope: BudgetScope;
+  scopeId: string;
+  monthlyUsd: number;
+  onReach: "block" | "alert";
+  thresholds: number[];
+  timezone: string;
+  period: string;
+  spentUsd: number;
+  usedFraction: number;
+  withoutEstimate: number;
+  projectedUsd: number | null;
+  exhaustsOn: string | null;
+  reached: boolean;
+  estimated: boolean;
+  updatedBy: string;
+  updatedAt: string | null;
+  alerts: BudgetAlert[];
+}
+export interface BudgetScopeRow {
+  scope: BudgetScope;
+  scopeId: string;
+  name: string | null;
+  readable: boolean;
+  canEdit: boolean;
+  budget: Budget | null;
+}
+export interface BudgetIn {
+  scope: BudgetScope;
+  scopeId: string;
+  monthlyUsd: number;
+  onReach: "block" | "alert";
+  thresholds: number[];
+  timezone: string;
+}
+export interface DriverRow {
+  usd: number;
+  runs: number;
+  share: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  stackId?: string;
+  name?: string | null;
+  revision?: number;
+  model?: string;
+  source?: string;
+}
+export interface Opportunity {
+  rule: string;
+  severity: "high" | "medium" | "low";
+  subject: Record<string, unknown>;
+  evidence: Record<string, unknown>;
+  suggestion: string;
+}
+export interface BudgetDrivers {
+  budget: Budget;
+  totalUsd: number;
+  byDesign: DriverRow[];
+  byVersion: DriverRow[];
+  byModel: DriverRow[];
+  bySource: DriverRow[];
+  opportunities: Opportunity[];
+}
+
 /** Local mode: a model server on this machine configured by the operator (probe result, not a catalog). */
 export interface LocalModels {
   configured: boolean;
@@ -1129,6 +1204,10 @@ export const api = {
     request<EvalRun>(`/api/v1/stacks/${encodeURIComponent(stackId)}/eval/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" }),
   evalJunitUrl: (stackId: string, runId: string) =>
     `/api/v1/stacks/${encodeURIComponent(stackId)}/eval/runs/${encodeURIComponent(runId)}/gate?format=junit`,
+  budgetsForDesign: (stackId: string) => request<{ scopes: BudgetScopeRow[] }>(`/api/v1/budgets/for-design/${encodeURIComponent(stackId)}`),
+  setBudget: (body: BudgetIn) => request<Budget>("/api/v1/budgets", { method: "PUT", body: json(body) }),
+  deleteBudget: (id: string) => request<string>(`/api/v1/budgets/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  budgetDrivers: (id: string) => request<BudgetDrivers>(`/api/v1/budgets/${encodeURIComponent(id)}/drivers`),
   dashboard: (stackId: string, days: number, source: "request" | "eval") =>
     request<Dashboard>(`/api/v1/stacks/${encodeURIComponent(stackId)}/dashboard?days=${days}&source=${source}`),
   runs: (stackId: string, f: RunFilters) => {

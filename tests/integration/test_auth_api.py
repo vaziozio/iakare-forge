@@ -35,6 +35,11 @@ pg_only = pytest.mark.skipif(not os.environ.get("IAKARE_TEST_DATABASE_URL"), rea
 
 # Every route and its permission. A new route must be added here on purpose (and so get a permission).
 EXPECTED: dict[tuple[str, str], str] = {
+    ("GET", "/api/v1/budgets"): "tenant:read",  # ADR-0045: the scope's own role is checked in the route
+    ("PUT", "/api/v1/budgets"): "tenant:read",
+    ("GET", "/api/v1/budgets/for-design/{stack_id}"): "tenant:read",
+    ("DELETE", "/api/v1/budgets/{budget_id}"): "tenant:read",
+    ("GET", "/api/v1/budgets/{budget_id}/drivers"): "tenant:read",
     ("GET", "/api/v1/registry"): "tenant:read",
     ("GET", "/api/v1/registry/components"): "tenant:read",
     ("GET", "/api/v1/registry/components/{component_id}/{version}"): "tenant:read",

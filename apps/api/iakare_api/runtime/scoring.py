@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from iakare_api.db import Database
 from iakare_api.models import EvalScore, Run, Stack, Tenant, utcnow
+from iakare_api.runtime import budgets
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_api.runtime.secret_store import make_lookup
 from iakare_core import pricing
@@ -256,8 +257,11 @@ class OnlineScorer:
         else:
             cap = self.deps.settings.eval_daily_judge_calls
             money = budget_problem(session, stack.project_id, evaluation.daily_budget_usd, [_kind_model(evaluation.judge)])
+            monthly = None if money is not None else budgets.problem_for(session, stack, [_kind_model(evaluation.judge)])
             if money is not None:
                 reason = money.split(":", 1)[0]  # daily_cost_budget | budget_unverifiable
+            elif monthly is not None:
+                reason = monthly.split(":", 1)[0]  # monthly_cost_budget | budget_unverifiable (ADR-0045)
             elif cap > 0 and judge_calls_today(session, stack.project_id) + len(metrics) > cap:
                 reason = "budget"
             elif self.queue.full():

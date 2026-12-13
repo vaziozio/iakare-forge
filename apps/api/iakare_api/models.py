@@ -287,7 +287,10 @@ class Run(Base):
     cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
     cost_note: Mapped[str | None] = mapped_column(String(160), nullable=True)  # price table version, or why not
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    __table_args__ = (Index("ix_runs_stack_source_created", "stack_id", "source", "created_at"),)
+    __table_args__ = (
+        Index("ix_runs_stack_source_created", "stack_id", "source", "created_at"),
+        Index("ix_runs_tenant_created", "tenant_id", "created_at"),  # monthly budgets (ADR-0045)
+    )
 
 
 class RunRollup(Base):
@@ -525,3 +528,41 @@ class Release(Base):
     status: Mapped[str] = mapped_column(String(20))  # applied | degraded
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     __table_args__ = (UniqueConstraint("stack_id", "environment", name="uq_releases_stack_env"),)
+
+
+class CostBudget(Base):
+    """A monthly money budget (ADR-0045) on a tenant, a project or one design (stack). Budgets nest: a project's
+    limit is at most its tenant's, a design's at most its project's. Spend is the estimated cost of runs of every
+    source plus judge calls (ADR-0022), counted in the budget's calendar month in its time zone."""
+
+    __tablename__ = "cost_budgets"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)  # ADR-0032: every table carries its tenant
+    scope: Mapped[str] = mapped_column(String(10))  # tenant | project | stack
+    scope_id: Mapped[str] = mapped_column(String(64))
+    monthly_usd: Mapped[float] = mapped_column(Float)
+    on_reach: Mapped[str] = mapped_column(String(10))  # block | alert
+    thresholds: Mapped[list[float]] = mapped_column(JsonType)  # fractions of the limit that raise an alert
+    timezone: Mapped[str] = mapped_column(String(64))  # IANA; the month starts at midnight there
+    updated_by: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    __table_args__ = (UniqueConstraint("tenant_id", "scope", "scope_id", name="uq_cost_budgets_scope"),)
+
+
+class BudgetAlert(Base):
+    """An alert raised once per budget, month and kind (ADR-0045): a threshold crossed, or a forecast that the month
+    will end above the limit. Figures only; no run content."""
+
+    __tablename__ = "budget_alerts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    budget_id: Mapped[str] = mapped_column(ForeignKey("cost_budgets.id", ondelete="CASCADE"), index=True)
+    period: Mapped[str] = mapped_column(String(7))  # YYYY-MM in the budget's time zone
+    kind: Mapped[str] = mapped_column(String(10))  # threshold | forecast
+    threshold: Mapped[float] = mapped_column(Float)  # the fraction crossed; for a forecast, the projected fraction
+    spent_usd: Mapped[float] = mapped_column(Float)
+    limit_usd: Mapped[float] = mapped_column(Float)
+    projected_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (UniqueConstraint("tenant_id", "budget_id", "period", "kind", "threshold", name="uq_budget_alerts_once"),)

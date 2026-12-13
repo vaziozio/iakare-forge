@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from iakare_api.errors import ProblemError
 from iakare_api.models import EvalDataset, EvalResult, EvalRun, EvalScore, Run, Stack, utcnow
-from iakare_api.runtime import scoring, serving, sessions
+from iakare_api.runtime import budgets, scoring, serving, sessions
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_api.runtime.secret_store import make_lookup
 from iakare_core.evaluation import files
@@ -190,6 +190,9 @@ def start_run(session: Session, stack: Stack, registry: Registry, config: RunCon
     money = scoring.budget_problem(session, stack.project_id, budget, models)
     if money is not None:
         raise ProblemError(409, "Daily evaluation budget", money)
+    monthly = budgets.problem_for(session, stack, models)  # ADR-0045
+    if monthly is not None:
+        raise ProblemError(409, "Monthly cost budget", monthly)
     stored = config.model_dump(mode="json") | {
         "targets": targets,
         "datasetHash": dataset.content_hash,
@@ -561,6 +564,10 @@ async def run_eval(session: Session, deps: RuntimeDeps, registry: Registry, payl
                     if stack is None:
                         raise ProblemError(404, "Target stack not found", f"stack {target['stackId']} was deleted")
                     stacks[stack.id] = stack
+                    # ADR-0045: nor once a blocking monthly budget of the target is spent.
+                    monthly = budgets.problem_for(session, stack, [])
+                    if monthly is not None:
+                        raise ProblemError(409, "Monthly cost budget", monthly)
                     data = await run_case(
                         session,
                         deps,

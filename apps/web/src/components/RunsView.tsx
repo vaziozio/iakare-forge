@@ -2,6 +2,7 @@
 // Nothing here is estimated in the browser, and no question, answer or tool data exists to show.
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { api, type Dashboard, type DashboardFigures, type RunDetail, type RunFilters, type RunRow } from "../api/client";
+import { BudgetPanel } from "./BudgetPanel";
 import { costSumText, rateText, usdText } from "./evalFormat";
 import { DAILY_METRICS, type Metric, niceMax, shortDay, traceLink } from "./runsFormat";
 
@@ -165,6 +166,7 @@ export function RunsView({ stackId }: { stackId: string }) {
   const t = dash?.totals;
   return (
     <div className="runs-view">
+      <BudgetPanel stackId={stackId} />
       <div className="runs-filters">
         <label>
           Window{" "}

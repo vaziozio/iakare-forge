@@ -2037,6 +2037,118 @@ span.self-judged.small {
 .version-history h3 {
   margin: 0 0 8px;
 }
+
+/* Monthly cost budgets (ADR-0045) */
+.budget-panel {
+  margin-bottom: 14px;
+}
+.budget-row {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+}
+.budget-row.ok {
+  border-left-color: var(--ok);
+}
+.budget-row.warn {
+  border-left-color: var(--warn);
+}
+.budget-row.bad {
+  border-left-color: var(--bad);
+}
+.budget-figures {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 6px 0 4px;
+}
+.budget-meter {
+  position: relative;
+  height: 10px;
+  border-radius: 4px;
+  background: var(--panel-2);
+  overflow: visible;
+}
+.budget-fill {
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+}
+.budget-fill.warn {
+  background: var(--warn);
+}
+.budget-fill.bad {
+  background: var(--bad);
+}
+.budget-forecast {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 16px;
+  background: var(--text);
+}
+.budget-status {
+  margin-top: 6px;
+}
+.budget-status.warn {
+  color: var(--warn);
+}
+.budget-status.bad {
+  color: var(--bad);
+}
+.budget-alerts {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+}
+.budget-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 8px;
+}
+.budget-form .muted {
+  flex-basis: 100%;
+}
+.budget-drivers {
+  margin-top: 10px;
+}
+.budget-drivers h4 {
+  margin: 4px 0 8px;
+}
+.opportunities {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 10px;
+}
+.opportunity {
+  border-left: 3px solid var(--info);
+  padding: 4px 10px;
+  margin-bottom: 6px;
+}
+.opportunity.medium {
+  border-left-color: var(--warn);
+}
+.opportunity.high {
+  border-left-color: var(--bad);
+}
+.breakdowns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.share-bar {
+  display: inline-block;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--accent);
+  vertical-align: middle;
+}
 .guard-line {
   color: var(--warn);
   margin-left: 4px;
