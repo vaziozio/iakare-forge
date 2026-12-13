@@ -39,6 +39,15 @@ def create(srv: MCPServer, **over: Any) -> tuple[bool, Any]:
     return run(srv, "expenses_create", **(args | over))
 
 
+NAMES = {"fun-ana": "Ana Ribeiro", "fun-bruno": "Bruno Costa"}
+
+
+def quote(srv: MCPServer, receipt_id: str = "R-2001", receipt_date: str = "2026-11-18", **args: Any) -> tuple[bool, Any]:
+    """expenses_limit for a receipt in the employee's own name, dated within the deadline unless told otherwise."""
+    name = args.pop("name_on_receipt", NAMES[args["employee_id"]])
+    return run(srv, "expenses_limit", receipt_id=receipt_id, receipt_date=receipt_date, name_on_receipt=name, **args)
+
+
 def test_annotations_declare_reads_and_writes():
     async def go() -> dict[str, Any]:
         async with Client(server()) as client:
@@ -52,23 +61,44 @@ def test_annotations_declare_reads_and_writes():
 def test_limit_is_the_rule_the_erp_enforces():
     srv = server()
     # Within the limit: São Paulo food for an Analista is R$ 90.00 a day.
-    ok, q = run(srv, "expenses_limit", category="alimentacao", city="São Paulo/SP", units=1, amount_receipt_brl=72.5, employee_id="fun-ana")
+    ok, q = quote(srv, category="alimentacao", city="São Paulo/SP", units=1, amount_receipt_brl=72.5, employee_id="fun-ana")
     assert ok and q["table_row"] == "São Paulo" and q["limit_per_unit_brl"] == 90.0
     assert q["amount_approved_brl"] == 72.5 and q["goes_to_manager"] is False and q["rule"] == "R4"
     # Above the limit: capped, and the manager decides.
-    ok, q = run(srv, "expenses_limit", category="transporte", city="São Paulo", units=1, amount_receipt_brl=145.3, employee_id="fun-ana")
+    ok, q = quote(srv, category="transporte", city="São Paulo", units=1, amount_receipt_brl=145.3, employee_id="fun-ana")
     assert ok and q["amount_approved_brl"] == 120.0 and q["goes_to_manager"] is True and q["rule"] == "R4, R5"
     # The role comes from the ERP: the same receipt for a Coordenador in Rio.
-    ok, q = run(
-        srv, "expenses_limit", category="alimentacao", city="Rio de Janeiro", units=1, amount_receipt_brl=98.4, employee_id="fun-bruno"
+    ok, q = quote(
+        srv, receipt_id="R-2099", category="alimentacao", city="Rio de Janeiro", units=1, amount_receipt_brl=98.4, employee_id="fun-bruno"
     )
     assert ok and q["role"] == "Coordenador" and q["limit_per_unit_brl"] == 110.0 and q["amount_approved_brl"] == 98.4
     # A city outside the listed capitals falls in "Demais cidades".
-    ok, q = run(srv, "expenses_limit", category="hospedagem", city="Curitiba", units=2, amount_receipt_brl=600.0, employee_id="fun-ana")
+    ok, q = quote(srv, category="hospedagem", city="Curitiba", units=2, amount_receipt_brl=600.0, employee_id="fun-ana")
     assert ok and q["table_row"] == "Demais cidades" and q["cap_brl"] == 500.0 and q["amount_approved_brl"] == 500.0
+    assert q["reimbursable"] is True and q["refused_by"] == []
     # Launching what the quote says is accepted.
     ok, done = create(srv, receipt_id="R-2003", category="transporte", amount_receipt_brl=145.3, amount_approved_brl=120.0, rule="R4, R5")
     assert ok and done["status"] == "pending_manager"
+
+
+def test_the_erp_refuses_late_foreign_and_duplicate_receipts_before_any_proposal():
+    """R3, R7 and R8 are decided by the ERP from what the receipt says, not by the model (fixed clock: 2026-12-10)."""
+    srv = server()
+    base = {"category": "alimentacao", "city": "São Paulo", "units": 1, "amount_receipt_brl": 72.5, "employee_id": "fun-ana"}
+    ok, q = quote(srv, receipt_date="2026-10-11", **base)  # 60 days: still within the deadline
+    assert ok and q["reimbursable"] is True and q["amount_approved_brl"] == 72.5
+    ok, q = quote(srv, receipt_date="2026-10-10", **base)  # 61 days
+    assert ok and q["reimbursable"] is False and q["rule"] == "R3" and q["amount_approved_brl"] == 0.0
+    assert "61 days" in q["refused_by"][0]
+    ok, q = quote(srv, name_on_receipt="  ANA ribeiro ", **base)  # case and spacing do not matter
+    assert ok and q["reimbursable"] is True
+    ok, q = quote(srv, name_on_receipt="Rafael Torres", **base)
+    assert ok and q["reimbursable"] is False and q["rule"] == "R7"
+    ok, _ = create(srv)  # R-2001 launched
+    ok, q = quote(srv, **base)
+    assert ok and q["reimbursable"] is False and q["rule"] == "R8"
+    ok, q = quote(srv, receipt_date="2026-01-02", name_on_receipt="Rafael Torres", **base)
+    assert q["rule"] == "R3, R7, R8" and len(q["refused_by"]) == 3
 
 
 def test_launch_rules_and_idempotency():

@@ -106,6 +106,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   only; nothing is integrated.
 
 ### Changed
+- Expense example: `expenses_limit` takes the receipt's number, issue date and customer name, and the ERP decides the
+  deadline (R3, against its own clock), the name against the employee's record (R7) and duplicates (R8). It answers
+  `reimbursable: false` with the rules in `refused_by`. A small model counted days and compared names wrongly and
+  proposed launches the policy denies; those checks no longer depend on the model. Both stacks pin the new schema hash.
 - Judge prompt `judge-v3` (ADR-0037): faithfulness no longer counts what the answer says about itself (a refusal,
   "I did not find it") as a claim; the reason given for a refusal is still checked.
 - Offline evaluation no longer judges faithfulness or answer relevance on a platform text (withheld, no evidence,

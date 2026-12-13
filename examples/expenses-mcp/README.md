@@ -22,9 +22,13 @@ receipts, CPFs and bank accounts are **fictional**.
     manager it also returns the expenses waiting for their decision. With `expense_id` (D-…) or `receipt_id` (R-…,
     the number the employee knows) it returns that one expense with its trail: who launched it, the rule, who
     decided it and when.
-  - `expenses_limit` returns, for a category, city, units and receipt total, the table row, the limit, the approved
-    amount and whether it goes to the manager. It uses the same rule the ERP enforces, so the agent does not compute
-    the amount from a retrieved passage.
+  - `expenses_limit` decides whether one receipt is reimbursable and by how much. The agent copies from the receipt
+    its number, issue date and customer name; the ERP checks the 60-day deadline against its own clock (R3), the name
+    against the employee's record (R7) and whether the receipt was already launched (R8), and answers
+    `reimbursable: false` with the rules in `refused_by`. Otherwise it returns the table row, the limit, the approved
+    amount and whether it goes to the manager, by the same rule the ERP enforces on launch. The agent neither counts
+    days nor computes the amount from a retrieved passage. CNPJ (R2) and the items (R6) are still read by the agent
+    from the receipt.
 - **Write tools:** `expenses_create` and `expenses_approve`, annotated as writes. Each takes an `idempotency_key`;
   a replay with the same key returns the same result.
 - **Employee binding:** every tool takes `employee_id`. The design binds it from the session

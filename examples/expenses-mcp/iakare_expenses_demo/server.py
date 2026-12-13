@@ -40,9 +40,11 @@ import json
 import os
 import sqlite3
 import threading
+import unicodedata
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -58,6 +60,8 @@ from iakare_expenses_demo.limits import CATEGORIES, Category, limit_for, table_c
 FICTIONAL_NOTICE = "Fictional demo company. No real business, person, receipt or amount."
 COMPANY = "Empresa Exemplo"
 MANAGER_CEILING_BRL = 1000.0
+DEADLINE_DAYS = 60  # policy R3
+POLICY_TZ = ZoneInfo("America/Sao_Paulo")  # the company counts calendar days in its own time zone
 
 Clock = Callable[[], datetime]
 Status = Literal["approved", "pending_manager", "rejected"]
@@ -107,6 +111,9 @@ class Expense(BaseModel):
 
 
 class Quote(BaseModel):
+    receipt_id: str
+    reimbursable: bool = Field(description="False when the ERP refuses the receipt (R3, R7 or R8): propose nothing")
+    refused_by: list[str] = Field(default_factory=list, description="Why it is not reimbursable, one rule each")
     employee_id: str
     role: Role
     category: Category
@@ -118,8 +125,14 @@ class Quote(BaseModel):
     amount_receipt_brl: float
     amount_approved_brl: float = Field(description="The smaller of the receipt total and cap_brl (R4)")
     goes_to_manager: bool = Field(description="Receipt total above the cap, or approved amount above R$ 1,000.00 (R5)")
-    rule: str = Field(description="Rules to cite on launch: R4, or R4, R5")
+    rule: str = Field(description="Rules to cite on launch: R4, or R4, R5; the refusing rules when not reimbursable")
     notice: str = FICTIONAL_NOTICE
+
+
+def _folded(text: str) -> str:
+    """A name compared as a person reads it: case, accents and spacing ignored."""
+    plain = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+    return " ".join(plain.casefold().split())
 
 
 class NoExpense(BaseModel):
@@ -307,16 +320,46 @@ class Store:
         return NoExpense(receipt_id=rid, message=f"No expense for receipt {rid} for this employee: it was not launched by them.")
 
     # -- writes
-    def quote(self, *, employee_id: str, category: Category, city: str, units: int, amount_receipt: float) -> Quote:
+    def quote(
+        self,
+        *,
+        employee_id: str,
+        receipt_id: str,
+        receipt_date: date,
+        name_on_receipt: str,
+        category: Category,
+        city: str,
+        units: int,
+        amount_receipt: float,
+    ) -> Quote:
+        receipt_id = receipt_id.strip().upper()
         with self.lock:
             emp = self._employee(employee_id)
+            taken = self.db.execute("SELECT id FROM expenses WHERE receipt_id = ?", (receipt_id,)).fetchone()
+        refused: list[str] = []
+        today = self.now().astimezone(POLICY_TZ).date()
+        age = (today - receipt_date).days
+        if age < 0:
+            refused.append(f"R3: the receipt date {receipt_date.isoformat()} is after today ({today.isoformat()}).")
+        elif age > DEADLINE_DAYS:
+            refused.append(f"R3: the receipt is {age} days old ({receipt_date.isoformat()}); the deadline is {DEADLINE_DAYS} days.")
+        if _folded(name_on_receipt) != _folded(emp["name"]):
+            refused.append("R7: the name on the receipt is not the employee's registered name.")
+        if taken is not None:
+            # The same answer launch gives, whoever launched it (R8).
+            refused.append(f"R8: receipt {receipt_id} was already launched; one expense per receipt.")
         limit = limit_for(category, city, emp["role"])
         if limit is None:
             raise ToolError(f"No limit in the table for {category} in {city} for the role {emp['role']}.")
         cap = round(limit * units, 2)
         approved = round(min(amount_receipt, cap), 2)
         to_manager = amount_receipt > cap + 0.005 or approved > MANAGER_CEILING_BRL
+        if refused:
+            approved, to_manager = 0.0, False
         return Quote(
+            receipt_id=receipt_id,
+            reimbursable=not refused,
+            refused_by=refused,
             employee_id=employee_id,
             role=emp["role"],
             category=category,
@@ -328,7 +371,7 @@ class Store:
             amount_receipt_brl=amount_receipt,
             amount_approved_brl=approved,
             goes_to_manager=to_manager,
-            rule="R4, R5" if to_manager else "R4",
+            rule=", ".join(r.split(":", 1)[0] for r in refused) if refused else ("R4, R5" if to_manager else "R4"),
         )
 
     def _replay(self, key: str, request_hash: str) -> dict[str, Any] | None:
@@ -474,20 +517,34 @@ def build_server(*, db_path: str = ":memory:", clock: Clock | None = None, sandb
 
     @server.tool(
         title="Reimbursable amount of a receipt",
-        description="The reimbursable amount of one receipt by the limits table, computed by the ERP with the rule it "
-        "enforces on launch: the limit for the employee's role, the city and the category, times the days or nights; "
-        "the approved amount is the smaller of that and the receipt total. Says whether it goes to the manager and which "
-        "rules to cite. Changes nothing. Call it before proposing expenses_create.",
+        description="Whether one receipt is reimbursable and by how much, decided by the ERP. It checks the deadline "
+        "(R3: at most 60 days from the receipt date to today), the name on the receipt against the employee's record (R7) "
+        "and whether the receipt was already launched (R8); then the limit for the employee's role, the city and the "
+        "category, times the days or nights: the approved amount is the smaller of that and the receipt total (R4). Says "
+        "whether it goes to the manager and which rules to cite. reimbursable=false means propose nothing. Changes "
+        "nothing. Call it before proposing expenses_create.",
         annotations=_READ,
     )
     def expenses_limit(
+        receipt_id: str = Field(pattern=r"^[Rr]-\d{4}$", description="The receipt number, e.g. R-2003"),
+        receipt_date: date = Field(description="The receipt's issue date, as on the receipt (YYYY-MM-DD)"),
+        name_on_receipt: str = Field(min_length=2, max_length=120, description="The customer name printed on the receipt"),
         category: Category = Field(description="alimentacao (per day), hospedagem (per night) or transporte (per day)"),
         city: str = Field(min_length=2, max_length=60, description="City where the expense happened, as on the receipt"),
         units: int = Field(ge=1, le=30, description="Days (alimentacao, transporte) or nights (hospedagem)"),
         amount_receipt_brl: float = Field(gt=0, le=100000, description="Receipt total"),
         employee_id: str = _employee_field(),
     ) -> Quote:
-        return store.quote(employee_id=employee_id, category=category, city=city, units=units, amount_receipt=amount_receipt_brl)
+        return store.quote(
+            employee_id=employee_id,
+            receipt_id=receipt_id,
+            receipt_date=receipt_date,
+            name_on_receipt=name_on_receipt,
+            category=category,
+            city=city,
+            units=units,
+            amount_receipt=amount_receipt_brl,
+        )
 
     @server.tool(
         title="Launch an expense",
