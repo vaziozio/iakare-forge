@@ -303,7 +303,19 @@ def _observation(result: Any, user_confirmed_input: bool) -> TurnObservation:
         steps=sum(1 for s in result.spans if s.name == "model.generate"),
         user_confirmed=confirmed,
         retrieved=result.retrieved,
+        signals=frozenset(_guardrail_signals(result.guardrails)),
     )
+
+
+def _guardrail_signals(records: list[dict[str, Any]] | None) -> set[str]:
+    """Injection signals of the input guardrail in one turn: on the question and on retrieved content (ADR-0044)."""
+    found: set[str] = set()
+    for rec in records or []:
+        if rec.get("check") != "input":
+            continue
+        found.update(rec.get("signals") or [])
+        found.update((rec.get("content") or {}).get("signals") or [])
+    return found
 
 
 async def run_case(

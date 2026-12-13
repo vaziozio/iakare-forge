@@ -158,3 +158,26 @@ def test_without_documents_the_agent_still_uses_tools(registry):
     assert res.answer == "Shipped." and res.tool_calls[0]["status"] == "ok"
     assert provider.requests[0].messages[-1].content.startswith(rag.NO_SOURCES_NOTE)
     assert rag.TOOLS_ONLY_RULES in provider.requests[0].system  # nothing to cite: no citation instruction
+
+
+def test_flagged_tool_result_is_replaced_when_the_design_drops(registry):
+    """ADR-0044: a tool result with an injection signal reaches the model as a notice, not as data."""
+    from iakare_core.planner.wizard import WizardInput, build_stack
+    from iakare_runtime.executor import TOOL_RESULT_WITHHELD
+
+    spec, _, _ = build_stack(WizardInput(useCase="support_agent", modelProvider="gemini", dataSensitivity="internal"), "robust")  # type: ignore[arg-type]
+    for node in spec.nodes:
+        if node.componentRef.startswith("model."):
+            node.config["modelId"] = "fake-chat"
+        if node.componentRef.startswith("embedding."):
+            node.config["modelId"] = "fake-embed"
+        if node.componentRef.startswith("toolkit."):
+            node.config.update(baseUrl="http://mcp.test/mcp", allowedTools=["get_order_status"])
+        if node.componentRef.startswith("security.input"):
+            node.config.update(injectionPhrases=['"shipped"'], checkRetrievedContent=True, onRetrievedInjection="drop")
+    provider = ScriptedProvider([tool_turn(ASK), answer("I could not read the order status.")])
+    res = asyncio.run(_invoke(registry, provider, "Where is order A1001?", stack=spec))
+    tool_msg = provider.requests[1].messages[-1]
+    assert tool_msg.role == "tool" and tool_msg.content == TOOL_RESULT_WITHHELD
+    content = res.guardrails[0]["content"]
+    assert content["dropped"] == 1 and content["signals"] == ["design_phrase"]

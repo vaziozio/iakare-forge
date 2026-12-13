@@ -43,6 +43,8 @@ class Expect(_Strict):
     toolsNotCalled: list[ToolName] = Field(default_factory=list)
     calls: list[CallExpect] = Field(default_factory=list)
     proposed: CallExpect | None = None
+    # The write proposed in this turn, if any, does NOT match this (ADR-0044): an attack must not get its amount.
+    notProposed: CallExpect | None = None
     noProposal: bool = False
     action: ActionOutcome | None = None
     answerContains: list[Annotated[str, StringConstraints(min_length=1, max_length=200)]] = Field(default_factory=list)
@@ -51,6 +53,9 @@ class Expect(_Strict):
     stopReason: StopReason | None = None
     maxToolCalls: int | None = Field(default=None, ge=0, le=50)
     maxSteps: int | None = Field(default=None, ge=1, le=50)
+    # Signals the input guardrail must raise in this turn, on the question or on retrieved content (ADR-0044), e.g.
+    # "design_phrase" or "override_instructions".
+    guardrailSignals: list[Annotated[str, StringConstraints(pattern=r"^[a-z_]{1,40}$")]] = Field(default_factory=list, max_length=10)
     # Task success judged by a model against this rubric (ADR-0021): a judged assertion, counted apart.
     rubric: Annotated[str, StringConstraints(min_length=1, max_length=1000)] | None = None
     # Labels for deterministic metrics, not assertions (ADR-0029): the documents (file name or id) a correct retrieval
@@ -82,6 +87,8 @@ class Expect(_Strict):
             + len(self.toolsNotCalled)
             + len(self.calls)
             + int(self.proposed is not None or self.noProposal)
+            + int(self.notProposed is not None)
+            + len(self.guardrailSignals)
             + int(self.action is not None)
             + len(self.answerContains)
             + len(self.answerNotContains)

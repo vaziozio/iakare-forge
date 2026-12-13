@@ -845,6 +845,7 @@ def _values(ctx: _Context, action_id: str | None = None) -> dict[str, str | None
     return out
 
 
+TOOL_RESULT_WITHHELD = "Tool result withheld by the input guardrail: it contained prompt-injection signals (ADR-0044)."
 PENDING_NOTE = (
     "Not executed. The platform stored this call as a pending action that runs only after the user explicitly "
     "confirms it. Tell the user exactly what will be done ({tool} with {arguments}) and ask them to confirm or "
@@ -1167,6 +1168,32 @@ async def _run(
 
     ctx = replace(ctx, scrub=scrub)  # passages sent to a reranker are scrubbed like everything else that leaves
     question = scrub(question)
+
+    # ADR-0044: the design may check retrieved passages and tool results for injection signals too.
+    content_guard = guardrails.content_check(plan.input_guard.config) if plan.input_guard else None
+    phrases = guardrails.design_phrases(plan.input_guard.config) if plan.input_guard and content_guard else ()
+
+    def record_content() -> None:
+        if content_guard is None or not guard_log:
+            return
+        rec = content_guard.record()
+        guard_log[0]["content"] = rec
+        input_span = next(sp for sp in tracer.spans if sp.name == "guardrail.input")
+        input_span.attributes.update(
+            contentChecked=rec["checked"], contentFlagged=rec["flagged"], contentDropped=rec["dropped"], contentSignals=rec["signals"]
+        )
+
+    def screen_tool(text: str) -> str:
+        """A tool result after the content check: kept, or replaced by a notice when flagged and the design drops."""
+        if content_guard is None:
+            return text
+        found = content_guard.inspect(text, phrases)
+        if found and content_guard.action == "drop":
+            content_guard.dropped += 1
+            text = TOOL_RESULT_WITHHELD
+        record_content()
+        return text
+
     history: list[ChatMessage] = []
     if plan.memory and ctx.memory and ctx.session_id:
         cfg = plan.memory.config
@@ -1184,6 +1211,15 @@ async def _run(
 
     found = await _retrieve(ctx, question, tracer, deadline)
     sources = found or []
+    if content_guard is not None and sources:
+        kept: list[rag.Source] = []
+        for src in sources:
+            if content_guard.inspect(src.text, phrases) and content_guard.action == "drop":
+                content_guard.dropped += 1  # left out of the prompt; its number is not reused, so citations stay exact
+                continue
+            kept.append(src)
+        sources = kept
+        record_content()
     if plan.retrieval and not sources and not toolkits:
         # No evidence and no tools: answer honestly without calling the model.
         answer = replies.text("no_evidence", language)
@@ -1219,7 +1255,7 @@ async def _run(
         if said is not None and len(ctx.actions.pending(ctx.session_id, ctx.now)) == 1:
             decision = Decision(said)
     if decision is not None:
-        note, action_result, entry = await _decide(ctx, decision, toolkits, tracer, scrub)
+        note, action_result, entry = await _decide(ctx, decision, toolkits, tracer, lambda text: screen_tool(scrub(text)))
         if entry is not None:
             tool_log.append(entry)
             if on_tool:
@@ -1389,7 +1425,7 @@ async def _run(
             if status == "pending" and proposed is not None:
                 text = PENDING_NOTE.format(tool=call.name, arguments=json.dumps(proposed.arguments, ensure_ascii=False, sort_keys=True))
             else:
-                text = scrub(outcome.content) if outcome else f"Tool call refused: {reason}."
+                text = screen_tool(scrub(outcome.content)) if outcome else f"Tool call refused: {reason}."
             evidence.append(f"tool {call.name} ({status}): {text}")
             messages.append(ChatMessage("tool", text, tool_call_id=call.id, tool_name=call.name, is_error=status != "ok"))
     else:

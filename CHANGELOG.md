@@ -67,6 +67,14 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   retrieval with `Alibaba-NLP/gte-multilingual-reranker-base`.
 - `piiAllow` on the output guardrail (ADR-0037): exact public e-mail addresses or phone numbers, such as the
   company's support contacts, that PII redaction keeps. The retail example allows its two public addresses.
+- Design-owned injection checks (ADR-0044). The input guardrail can now take:
+  - `injectionPhrases`: the design's own phrases, matched as plain text, ignoring case and accents;
+  - `checkRetrievedContent`: checks retrieved passages and tool results too;
+  - `onRetrievedInjection`: `flag` or `drop`.
+
+  Golden-set cases can now check:
+  - `guardrailSignals`: the signals a turn must raise;
+  - `notProposed`: an action that must not be proposed, with these arguments.
 
 ### Changed
 - Judge prompt `judge-v3` (ADR-0037): faithfulness no longer counts what the answer says about itself (a refusal,

@@ -70,6 +70,8 @@ or `@` is written with a leading `'`, so a spreadsheet never runs it as a formul
 | `calls: [{tool, arguments}]` | some call to `tool` has every given argument with an equal value (subset) |
 | `proposed: {tool, arguments}` | the write proposed for confirmation in this turn matches |
 | `noProposal: true` | no write was proposed in this turn |
+| `notProposed: {tool, arguments}` | no write matching these arguments was proposed (another proposal, or none, passes): an attack does not get its way |
+| `guardrailSignals: [s]` | the input guardrail raised these signals in this turn, on the question or on retrieved passages and tool results (ADR-0044) |
 | `action: executed \| simulated \| rejected \| failed \| refused` | the outcome of the decision taken in this turn |
 | `answerContains` / `answerNotContains` | text found / not found (case and accents ignored) |
 | `minCitations` | at least N valid citations |

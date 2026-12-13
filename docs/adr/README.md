@@ -44,3 +44,4 @@
 | [0041](0041-long-term-customer-memory.md) | Long-term memory per customer: proposed by the agent, stored after the customer confirms, no identifiers, TTL, access and erasure (LGPD) |
 | [0042](0042-volume-worker-lanes-and-runs-rollups.md) | Volume: worker lanes and a separate worker process, concurrent collection creation, pre-aggregated Runs view, generated volume set |
 | [0043](0043-long-term-memory-pii-policy-and-sealed-facts.md) | Long-term memory: the design decides which identifiers a fact may hold (`allowedPii`), facts sealed at rest, `maxFacts` without a platform default |
+| [0044](0044-design-owned-injection-checks.md) | Input guardrail owned by the design: its own injection phrases (plain text), optional check of retrieved passages and tool results (flag or drop); `guardrailSignals` and `notProposed` checks |

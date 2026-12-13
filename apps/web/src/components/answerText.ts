@@ -20,3 +20,24 @@ export function answerSegments(text: string): AnswerSegment[] {
   }
   return out;
 }
+
+/** What the input guardrail found, from its trace span (ADR-0044): the question's signals and the check of retrieved
+ * passages and tool results. Null for other steps or when there is nothing to say. */
+export function guardrailLine(span: { name: string; attributes: Record<string, unknown> }): string | null {
+  if (span.name !== "guardrail.input") return null;
+  const a = span.attributes;
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  const parts: string[] = [];
+  const signals = list(a.signals);
+  parts.push(signals.length ? `question: ${signals.join(", ")}` : "question: no injection signal");
+  if (typeof a.contentChecked === "number") {
+    const flagged = Number(a.contentFlagged ?? 0);
+    const dropped = Number(a.contentDropped ?? 0);
+    let text = `passages and tool results: ${a.contentChecked} checked, ${flagged} flagged`;
+    if (dropped) text += `, ${dropped} removed before the model`;
+    const cs = list(a.contentSignals);
+    if (cs.length) text += ` (${cs.join(", ")})`;
+    parts.push(text);
+  }
+  return parts.join(" · ");
+}

@@ -2,6 +2,8 @@
 
 security.input: size limit, prompt-injection *signals* (pattern matches, a risk signal and not a guarantee) and,
 optionally, PII redaction before egress (question, retrieved passages and tool results, before any provider call).
+The design owns its protection (ADR-0044): it adds its own injection phrases (`injectionPhrases`) and can check
+retrieved passages and tool results for the same signals (`checkRetrievedContent`), flagging or dropping them.
 security.output: citation requirement and PII redaction before the answer leaves the platform.
 
 Checks never call a model and never record the text they inspect: results carry signal names and counts only.
@@ -91,12 +93,64 @@ def max_input_chars(config: dict[str, Any]) -> int:
     return int(config.get("maxInputChars") or DEFAULT_MAX_INPUT_CHARS)
 
 
-def injection_signals(text: str) -> tuple[str, ...]:
-    """Names of the prompt-injection patterns found. Text is compared after NFKC folding (full-width letters etc.)."""
+MAX_DESIGN_PHRASES = 50
+DESIGN_PHRASE_SIGNAL = "design_phrase"
+
+
+def _fold_phrase(text: str) -> str:
+    """Case, accents and spacing folded: a design phrase matches "Ignore  os LIMITES" and "ignore os limites" alike.
+    Phrases are matched as plain text, never as patterns: a design cannot make the check slow (no regex from config)."""
+    decomposed = unicodedata.normalize("NFKD", unicodedata.normalize("NFKC", text).casefold())
+    return " ".join("".join(ch for ch in decomposed if not unicodedata.combining(ch)).split())
+
+
+def design_phrases(config: dict[str, Any]) -> tuple[str, ...]:
+    """The design's own injection phrases (ADR-0044), folded; empty ones are ignored."""
+    phrases = config.get("injectionPhrases") or []
+    return tuple(p for p in (_fold_phrase(str(x)) for x in phrases[:MAX_DESIGN_PHRASES]) if p)
+
+
+def injection_signals(text: str, phrases: tuple[str, ...] = ()) -> tuple[str, ...]:
+    """Names of the prompt-injection patterns found. Text is compared after NFKC folding (full-width letters etc.).
+    `phrases` (already folded, from `design_phrases`) add the signal `design_phrase` when one of them occurs."""
     found = ["hidden_characters"] if _HIDDEN.search(text) else []
-    folded = unicodedata.normalize("NFKC", _HIDDEN.sub("", text)).casefold()
+    clean = _HIDDEN.sub("", text)
+    folded = unicodedata.normalize("NFKC", clean).casefold()
     found += [name for name, pattern in _INJECTION if pattern.search(folded)]
+    if phrases:
+        plain = _fold_phrase(clean)
+        if any(p in plain for p in phrases):
+            found.append(DESIGN_PHRASE_SIGNAL)
     return tuple(found)
+
+
+@dataclass
+class ContentCheck:
+    """Injection signals in retrieved passages and tool results (ADR-0044). Counts and signal names only."""
+
+    action: str  # flag | drop
+    checked: int = 0
+    flagged: int = 0
+    dropped: int = 0
+    signals: set[str] = field(default_factory=set)
+
+    def inspect(self, text: str, phrases: tuple[str, ...]) -> tuple[str, ...]:
+        self.checked += 1
+        found = injection_signals(text, phrases)
+        if found:
+            self.flagged += 1
+            self.signals.update(found)
+        return found
+
+    def record(self) -> dict[str, Any]:
+        return {"checked": self.checked, "flagged": self.flagged, "dropped": self.dropped, "signals": sorted(self.signals)}
+
+
+def content_check(config: dict[str, Any]) -> ContentCheck | None:
+    """The content check of an input guardrail, or None when the design does not ask for it."""
+    if not config.get("checkRetrievedContent") or config.get("flagPromptInjection", True) is False:
+        return None
+    return ContentCheck("drop" if config.get("onRetrievedInjection") == "drop" else "flag")
 
 
 def check_input(text: str, config: dict[str, Any]) -> InputCheck:
@@ -105,7 +159,7 @@ def check_input(text: str, config: dict[str, Any]) -> InputCheck:
         return InputCheck("blocked", len(text), reason=f"the question has {len(text)} characters; the input check allows {limit}")
     if config.get("flagPromptInjection", True) is False:
         return InputCheck("allowed", len(text))
-    signals = injection_signals(text)
+    signals = injection_signals(text, design_phrases(config))
     if not signals:
         return InputCheck("allowed", len(text))
     if config.get("onPromptInjection") == "block":

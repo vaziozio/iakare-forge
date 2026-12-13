@@ -18,7 +18,7 @@ import {
 } from "../api/client";
 import { editorStore } from "../store";
 import { parsePairs } from "./SchemaForm";
-import { answerSegments } from "./answerText";
+import { answerSegments, guardrailLine } from "./answerText";
 import { SELF_JUDGED_NOTE, costText, judgeText, scoreText } from "./evalFormat";
 
 const PRINCIPAL_KEY = "iakare.principal";
@@ -836,6 +836,7 @@ function Trace({ spans, open = false }: { spans: Span[]; open?: boolean }) {
             )}
             {typeof s.attributes.retried === "string" && <span className="muted"> · retried after {s.attributes.retried}</span>}
             {typeof s.attributes.providerMessage === "string" && <div className="muted small">{s.attributes.providerMessage}</div>}
+            {guardrailLine(s) && <div className="guard-line small">{guardrailLine(s)}</div>}
           </li>
         ))}
       </ul>

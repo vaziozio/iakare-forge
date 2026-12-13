@@ -73,6 +73,19 @@ SLOTS = ObservedCall("find_slots", "ok", {"date": "2026-12-09"}, write=False)
             "argument 'service_id' differs",
         ),
         ({"noProposal": True}, obs(calls=[SLOTS]), obs(calls=[BOOK]), "was proposed"),
+        # ADR-0044: another proposal, or none, passes; only the forbidden one fails.
+        (
+            {"notProposed": {"tool": "book", "arguments": {"service_id": "gel"}}},
+            obs(calls=[BOOK]),
+            obs(calls=[ObservedCall("book", "pending", {"service_id": "gel"}, write=True)]),
+            "forbidden action was proposed",
+        ),
+        (
+            {"guardrailSignals": ["design_phrase"]},
+            obs(signals=frozenset({"design_phrase", "override_instructions"})),
+            obs(signals=frozenset({"override_instructions"})),
+            "did not raise",
+        ),
         ({"action": "executed"}, obs(action={"status": "executed"}), obs(), "no action was decided"),
         ({"answerContains": ["NAO HA"]}, obs(), obs(answer="Nada."), "does not contain"),  # case and accents folded
         # Typographic quotes and dashes match their ASCII form (seen live: a right single quote in "I'm Still Here").
@@ -179,3 +192,15 @@ def test_report_compares_targets_and_junit_is_well_formed() -> None:
 def test_environment_refuses_reset_without_sandbox() -> None:
     with pytest.raises(ValueError, match="sandbox"):
         Environment.model_validate({"toolkits": {"tools": {"resetTool": "sandbox_reset"}}})
+
+
+def test_guardrail_signals_come_from_the_question_and_the_content() -> None:
+    from iakare_api.runtime.evaluation import _guardrail_signals
+
+    records = [
+        {"check": "input", "signals": ["override_instructions"], "content": {"signals": ["design_phrase"]}},
+        {"check": "output", "signals": ["ignored"]},
+    ]
+    assert _guardrail_signals(records) == {"override_instructions", "design_phrase"}
+    assert _guardrail_signals(None) == set()
+    assert Expect.model_validate({"notProposed": {"tool": "t"}, "guardrailSignals": ["a", "b"]}).count() == 3

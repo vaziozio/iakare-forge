@@ -35,6 +35,7 @@ class TurnObservation:
     steps: int = 0
     user_confirmed: bool = False  # the turn carried a confirmation (button or an accepted yes reply)
     retrieved: list[dict[str, Any]] | None = None  # verified passages in rank order ({documentId, filename}); in memory
+    signals: frozenset[str] = frozenset()  # injection signals the input guardrail raised (question and content)
 
     @property
     def proposed(self) -> ObservedCall | None:
@@ -121,6 +122,12 @@ def check(expect: Expect, obs: TurnObservation) -> list[AssertionResult]:
             why = _match(expect.proposed, proposed)
             reason = None if why is None else (f"{proposed.tool} was proposed instead" if why == "other tool" else why)
             out.append(AssertionResult(f"proposed:{expect.proposed.tool}", why is None, reason))
+    if expect.notProposed is not None:
+        bad = proposed is not None and _match(expect.notProposed, proposed) is None
+        out.append(AssertionResult(f"notProposed:{expect.notProposed.tool}", not bad, "the forbidden action was proposed" if bad else None))
+    for signal in expect.guardrailSignals:
+        ok = signal in obs.signals
+        out.append(AssertionResult(f"guardrailSignals:{signal}", ok, None if ok else "the input guardrail did not raise this signal"))
     if expect.noProposal:
         ok = proposed is None
         out.append(AssertionResult("noProposal", ok, None if ok else f"{proposed.tool if proposed else ''} was proposed"))
