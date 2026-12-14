@@ -107,7 +107,16 @@ requests with 503 or 400 or went past the 30 s deadline during the recording; th
   store, MCP tools with pinned schemas, credentials), what changes, who receives data and the limits, with a hash.
   Typing that hash approves it; apply checks every dependency for real and only then makes the version the
   release that answers requests naming no version. Nothing is created or deleted; going back is a new plan
-  (ADR-0028). CLI: `iakare plan`, `iakare apply --plan ID --hash H`, `iakare verify`.
+  (ADR-0028). CLI: `iakare plan`, `iakare apply --plan ID --hash H`, `iakare verify`. A project's **release policy**
+  sets the checks a version must pass (for example `passRate>=0.97@20`): the plan carries the version's latest
+  evaluation on a reviewed golden set and blocks the approval without passing, fresh evidence. The policy may only
+  warn instead, and a project admin may override it with a written reason, recorded in the plan and the audit log
+  (ADR-0046).
+- **Use released apps from your own systems** — `GET /runtime/v1/apps` lists the released apps a caller may run, with
+  the session values each one needs (read from the design) and its invoke URL (ADR-0047). The example
+  [`examples/integration-app`](examples/integration-app) is a company chat outside the Forge built on it: a newly
+  released app shows up in its menu without a code change, and a side panel shows each answer's sources, tools and
+  cost. Channels still sign in as an end user; application keys are not there yet.
 - **Run traces in your observability stack (M4)** — set `IAKARE_OTEL_ENDPOINT` and every run is exported over OTLP
   with the same steps as the Run panel (GenAI semantic conventions, trace id = run id), to Jaeger (Compose profile
   `tracing`), Langfuse or any collector. Counts, names and codes only: no question, answer or tool data
@@ -257,6 +266,8 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 - [ ] Embedding cost in the estimates.
 - [x] Label-based recall@k, MRR, nDCG@k and exact match on labelled evaluation cases (ADR-0029).
 - [x] Deployment plan with a hash, approval bound to that hash, local apply and verify of a release (ADR-0028).
+- [x] Release policy per project: a passing, fresh evaluation on a reviewed golden set gates the release (ADR-0046).
+- [x] Runtime app catalog for channels, with an example integration app outside the Forge (ADR-0047).
 - [ ] Judge calibration and human review sampling.
 
 **M5 and later**

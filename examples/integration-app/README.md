@@ -14,9 +14,15 @@ browser (index.html)  ──►  this backend (server.py, :8099)  ──►  For
 - **The session fields come from the design.** Each app says which session values it needs (an employee id, a
   customer's phone), read from the released version's bound tool arguments; the page shows one field per value.
   These values go to the tools, never to the model.
+- **The conversation apart from its details.** The chat shows the answer without the `[1]` markers and lists its
+  sources below it. The **Details** panel shows how the selected answer was produced: version, model, outcome,
+  latency, estimated cost, each cited passage with its file and page, each tool call with its status and time, the
+  action proposed or run, and the guardrails that acted. The markers stay in the Forge's answer, because the
+  citations are derived from them; hiding them is the channel's choice, and the Forge writes each marker after the
+  claim so the sentence reads the same without it.
 - **Server to server.** The browser talks only to this backend. The backend keeps the conversation's `sessionId`,
-  names the signed-in user and relays Confirm/Decline on an action the agent proposed. The browser gets the answer,
-  the citations and the action to confirm, never run ids, spans or token counts. The log has method and path only,
+  names the signed-in user and relays Confirm/Decline on an action the agent proposed. The browser gets what the chat
+  and the details panel show, never run ids, spans or token counts. The log has method and path only,
   never message text.
 
 ## Run
@@ -33,7 +39,8 @@ the expenses example's ERP and receipt parser for the expense claims (see their 
 1. In the Forge, open a design, save a version, then in **Run → Release** plan it and approve the hash. If the project
    has a release policy (ADR-0046), the version needs a passing evaluation first, or a policy in `warn` mode.
 2. Within 5 s it shows up in the chat's menu ("New assistant available").
-3. Choose it, check the session fields, and talk. When the agent proposes a write, Confirm or Decline it.
+3. Choose it, check the session fields, and talk. When the agent proposes a write, Confirm or Decline it. Click an
+   answer to see its details.
 
 ## Limits
 - **Authentication.** The Forge has no application keys yet. The backend names the end user with the development
