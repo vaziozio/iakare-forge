@@ -27,6 +27,15 @@ def _print_plan(p: dict[str, Any], out: Out) -> None:
     out(f"  data sent to: {', '.join(impact['dataSentTo']) or 'nobody'}; deletes: {impact['deletes']}")
     if impact["writeToolsWithConfirmation"]:
         out(f"  write tools (with the user's confirmation): {', '.join(impact['writeToolsWithConfirmation'])}")
+    q = body.get("quality") or {}
+    if q:
+        ev = q.get("evidence")
+        source = f" (evaluation {ev['runId']} on {ev['dataset']['name']} v{ev['dataset']['version']})" if ev else ""
+        out(f"  quality: {q['status']}{source}")
+        for c in q.get("checks", []):
+            out(f"       {'ok ' if c['status'] == 'pass' else 'NOT'} {c['metric']} {c['measured']} {c['op']} {c['value']}")
+        if q.get("override"):
+            out(f"       released without passing evidence by {q['override']['by']}: {q['override']['reason']}")
     for b in body["blockers"]:
         out(f"  BLOCKER: {b}")
 

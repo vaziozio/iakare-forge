@@ -754,9 +754,51 @@ export interface DeployPlan {
       cost: string;
       deletes: string;
     };
+    quality: QualitySection;
     blockers: string[];
   };
   operation?: DeployOperation | null;
+}
+
+/** A project's bar for a release (ADR-0046): set by its admins, checked again on every plan. */
+export interface ReleasePolicy {
+  checks: EvalPolicy[];
+  maxEvidenceAgeDays?: number;
+  /** block (default): no approval without passing evidence. warn: the plan shows the verdict, the approver decides. */
+  mode?: "block" | "warn";
+  /** false: AI-generated cases nobody reviewed may count as evidence. */
+  requireReviewedDataset?: boolean;
+  /** design id -> dataset name its evidence must come from */
+  datasets?: Record<string, string>;
+}
+
+export interface QualityCheck {
+  metric: string;
+  op: string;
+  value: number;
+  minCases: number;
+  measured: number | null;
+  status: "pass" | "fail" | "insufficient";
+  reason: string | null;
+}
+
+export interface QualitySection {
+  required: boolean;
+  mode: "block" | "warn" | null;
+  status: "pass" | "fail" | "insufficient" | "missing" | "stale" | "not_required";
+  policy: ReleasePolicy | null;
+  evidence: {
+    runId: string;
+    dataset: { id: string; name: string; version: number; hash: string };
+    target: string;
+    cases: number | null;
+    unreviewedCases: number;
+    evaluatedAt: string;
+    validUntil: string | null;
+  } | null;
+  checks: QualityCheck[];
+  notes: string[];
+  override: { by: string; reason: string } | null;
 }
 
 export interface LabeledSummary {
@@ -1219,10 +1261,23 @@ export const api = {
   },
   release: (stackId: string) =>
     request<{ release: Release | null; latestRevision: number | null }>(`/api/v1/stacks/${encodeURIComponent(stackId)}/release`),
-  createPlan: (stackId: string, revision?: number) =>
+  createPlan: (stackId: string, revision?: number, gateOverride?: { reason: string }) =>
     request<DeployPlan>(`/api/v1/stacks/${encodeURIComponent(stackId)}/plans`, {
       method: "POST",
-      body: json(revision ? { revision } : {}),
+      body: json({ ...(revision ? { revision } : {}), ...(gateOverride ? { gateOverride } : {}) }),
+    }),
+  releasePolicy: (projectId: string) =>
+    request<{ projectId: string; policy: ReleasePolicy | null; canEdit: boolean }>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/release-policy`,
+    ),
+  setReleasePolicy: (projectId: string, policy: ReleasePolicy) =>
+    request<{ projectId: string; policy: ReleasePolicy | null; canEdit: boolean }>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/release-policy`,
+      { method: "PUT", body: json(policy) },
+    ),
+  clearReleasePolicy: (projectId: string) =>
+    request<{ projectId: string; policy: null; canEdit: boolean }>(`/api/v1/projects/${encodeURIComponent(projectId)}/release-policy`, {
+      method: "DELETE",
     }),
   approvePlan: (stackId: string, planId: string, hash: string) =>
     request<DeployPlan>(`/api/v1/stacks/${encodeURIComponent(stackId)}/plans/${encodeURIComponent(planId)}/approve`, {

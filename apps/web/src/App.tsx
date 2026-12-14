@@ -476,6 +476,7 @@ function Studio() {
             </button>
             <RunPanel
               stackId={stackId}
+              projectId={projectId}
               latestRevision={latestRevision}
               draftVersion={draftVersion}
               onSaveVersion={() => commit("Saved from the Run panel")}

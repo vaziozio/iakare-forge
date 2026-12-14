@@ -16,12 +16,13 @@ from sqlalchemy.orm import Session
 
 from iakare_api.config import Settings
 from iakare_api.errors import ProblemError
-from iakare_api.models import DeploymentOperation, DeploymentPlan, Release, Stack, utcnow
-from iakare_api.runtime import knowledge, serving
+from iakare_api.models import DeploymentOperation, DeploymentPlan, EvalDataset, EvalRun, Project, Release, Stack, utcnow
+from iakare_api.runtime import evaluation, knowledge, serving
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_api.runtime.secret_store import make_lookup, stored_refs
 from iakare_core import deploy
 from iakare_core.composition.flatten import flatten
+from iakare_core.evaluation.report import summarize
 from iakare_core.plugins.contracts import ErrorCode
 from iakare_core.registry.loader import Registry
 from iakare_runtime.errors import RuntimeFailure
@@ -71,7 +72,83 @@ def dependencies(plan: ServingPlan) -> list[deploy.Dependency]:
     return deps
 
 
-def plan_input(session: Session, stack: Stack, registry: Registry, settings: Settings, revision: int | None) -> deploy.PlanInput:
+def release_policy(session: Session, stack: Stack) -> deploy.ReleasePolicy | None:
+    project = session.get(Project, stack.project_id)
+    raw = project.release_policy if project is not None else None
+    return deploy.ReleasePolicy.model_validate(raw) if raw else None
+
+
+def evidence(session: Session, stack: Stack, revision: int, policy: deploy.ReleasePolicy) -> tuple[deploy.Evidence | None, tuple[str, ...]]:
+    """The version's latest qualifying evaluation (ADR-0046), or why none qualifies.
+
+    Qualifying: finished; on the latest version of one of the design's datasets (the one the policy names, if any);
+    that version has no unreviewed AI-generated case, unless the policy allows them; every case ran (no tag filter);
+    and this design's version is one of its targets. Older dataset versions do not count: a new version of the golden
+    set asks for a new evaluation."""
+    rows = session.scalars(
+        select(EvalDataset).where(EvalDataset.stack_id == stack.id).order_by(EvalDataset.name, EvalDataset.version.desc())
+    ).all()
+    latest: dict[str, EvalDataset] = {}
+    for row in rows:
+        latest.setdefault(row.name, row)
+    wanted = policy.datasets.get(stack.id)
+    if wanted is not None:
+        latest = {wanted: latest[wanted]} if wanted in latest else {}
+        if not latest:
+            return None, (f"the policy names dataset {wanted!r}, which this design does not have",)
+    if not latest:
+        return None, ("this design has no evaluation dataset",)
+    notes: list[str] = []
+    usable: dict[str, EvalDataset] = {}
+    unreviewed_of: dict[str, int] = {}
+    for name, row in sorted(latest.items()):
+        unreviewed = evaluation.dataset_out(row)["unreviewedGenerated"]
+        if unreviewed and policy.requireReviewedDataset:
+            notes.append(f"dataset {name} v{row.version} has {unreviewed} AI-generated case(s) not reviewed")
+        else:
+            usable[row.id] = row
+            unreviewed_of[row.id] = unreviewed
+    if not usable:
+        return None, tuple(notes)
+    runs = session.scalars(
+        select(EvalRun)
+        .where(EvalRun.stack_id == stack.id, EvalRun.status == "succeeded", EvalRun.dataset_id.in_(list(usable)))
+        .order_by(EvalRun.finished_at.desc(), EvalRun.created_at.desc())
+    ).all()
+    for run in runs:
+        if run.config.get("tags"):
+            continue  # a subset of the cases
+        target = next((t for t in run.config["targets"] if t.get("stackId") == stack.id and t.get("revision") == revision), None)
+        if target is None:
+            continue
+        dataset = usable[run.dataset_id]
+        results = [r for r in evaluation.results_of(session, run) if r["target"] == target["label"]]
+        return (
+            deploy.Evidence(
+                run_id=run.id,
+                dataset_id=dataset.id,
+                dataset_name=dataset.name,
+                dataset_version=dataset.version,
+                dataset_hash=dataset.content_hash,
+                target=target["label"],
+                evaluated_at=_aware(run.finished_at or run.created_at),
+                summary=summarize(results, int(run.config["repetitions"])),
+                unreviewed_cases=unreviewed_of[dataset.id],
+            ),
+            (),
+        )
+    names = ", ".join(f"{r.name} v{r.version}" for r in usable.values())
+    return None, (*notes, f"no finished evaluation of v{revision} on every case of {names}")
+
+
+def plan_input(
+    session: Session,
+    stack: Stack,
+    registry: Registry,
+    settings: Settings,
+    revision: int | None,
+    override: deploy.GateOverride | None = None,
+) -> deploy.PlanInput:
     row, plan = serving.preflight(session, stack, registry, revision, default="latest")
     deps = dependencies(plan)
     refs = {r for d in deps for r in d.credential_refs}
@@ -92,6 +169,8 @@ def plan_input(session: Session, stack: Stack, registry: Registry, settings: Set
     if plan.eval_budget_usd is not None:
         limits["maxDailyEvaluationCostUsd"] = plan.eval_budget_usd
     current = release_of(session, stack)
+    policy = release_policy(session, stack)
+    found, notes = evidence(session, stack, row.revision, policy) if policy else (None, ())
     return deploy.PlanInput(
         stack_id=stack.id,
         environment=ENV,
@@ -105,11 +184,24 @@ def plan_input(session: Session, stack: Stack, registry: Registry, settings: Set
         write_tools=tuple(sorted(f"{d.node}.{t}" for d in deps if d.kind == "toolkit" for t in d.detail["confirmTools"])),
         limits=limits,
         trace_export=bool(settings.otel_endpoint),
+        release_policy=policy,
+        evidence=found,
+        evidence_notes=notes,
+        override=override,
+        now=utcnow(),
     )
 
 
-def create_plan(session: Session, stack: Stack, registry: Registry, settings: Settings, revision: int | None, actor: str) -> DeploymentPlan:
-    body = deploy.build(plan_input(session, stack, registry, settings, revision))
+def create_plan(
+    session: Session,
+    stack: Stack,
+    registry: Registry,
+    settings: Settings,
+    revision: int | None,
+    actor: str,
+    override: deploy.GateOverride | None = None,
+) -> DeploymentPlan:
+    body = deploy.build(plan_input(session, stack, registry, settings, revision, override))
     row = DeploymentPlan(
         tenant_id=stack.tenant_id,
         stack_id=stack.id,
@@ -141,7 +233,7 @@ def _still_valid(session: Session, stack: Stack, registry: Registry, settings: S
         session.commit()
         raise ProblemError(409, "Approval expired", row.reason)
     try:
-        now = deploy.build(plan_input(session, stack, registry, settings, row.revision))
+        now = deploy.build(plan_input(session, stack, registry, settings, row.revision, _override_of(row)))
     except ProblemError as exc:
         now = {"hash": None, "revision": row.revision}
         reasons = [f"the version can no longer be planned: {exc.detail}"]
@@ -151,6 +243,12 @@ def _still_valid(session: Session, stack: Stack, registry: Registry, settings: S
         row.status, row.reason = "invalidated", ("; ".join(reasons))[:500]
         session.commit()
         raise ProblemError(409, "Plan invalidated", row.reason, extra={"reasons": reasons})
+
+
+def _override_of(row: DeploymentPlan) -> deploy.GateOverride | None:
+    """A plan made with a gate override is recomputed with the same override: it is part of what was approved."""
+    raw = (row.body.get("quality") or {}).get("override")
+    return deploy.GateOverride(by=raw["by"], reason=raw["reason"]) if raw else None
 
 
 def approve(

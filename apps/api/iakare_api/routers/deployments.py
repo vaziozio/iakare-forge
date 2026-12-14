@@ -17,6 +17,7 @@ from iakare_api.models import DeploymentOperation, DeploymentPlan
 from iakare_api.runtime import deploy
 from iakare_api.runtime.deps import RuntimeDeps, get_runtime
 from iakare_api.services import audit, get_stack
+from iakare_core.deploy import GateOverride
 from iakare_core.registry.loader import Registry
 
 router = APIRouter(prefix="/api/v1/stacks/{stack_id}", tags=["deployments"])
@@ -26,9 +27,16 @@ RegistryDep = Annotated[Registry, Depends(get_registry)]
 RuntimeDep = Annotated[RuntimeDeps, Depends(get_runtime)]
 
 
+class GateOverrideIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(min_length=10, max_length=300)
+
+
 class PlanIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     revision: int | None = Field(default=None, ge=1)  # default: the latest saved version
+    # ADR-0046: plan a release without passing quality evidence (a hotfix, a rollback). Project admins only.
+    gateOverride: GateOverrideIn | None = None
 
 
 class ApproveIn(BaseModel):
@@ -47,10 +55,16 @@ def create_plan(
     auth: Deploy, stack_id: str, body: PlanIn, session: SessionDep, settings: SettingsDep, registry: RegistryDep
 ) -> dict[str, Any]:
     stack = get_stack(session, auth.tenant, stack_id)
-    row = deploy.create_plan(session, stack, registry, settings, body.revision, auth.user_id)
-    audit(
-        session, stack.tenant_id, stack.project_id, "deploy.plan", "deployment_plan", row.id, {"revision": row.revision, "hash": row.hash}
-    )
+    override = None
+    if body.gateOverride is not None:
+        if not auth.can("project:manage", stack.project_id):
+            raise ProblemError(403, "Project admin required", "Only the project's admins may release without passing evidence.")
+        override = GateOverride(by=auth.user_id, reason=body.gateOverride.reason)
+    row = deploy.create_plan(session, stack, registry, settings, body.revision, auth.user_id, override)
+    detail: dict[str, Any] = {"revision": row.revision, "hash": row.hash, "quality": row.body["quality"]["status"]}
+    if override is not None:
+        detail["gateOverride"] = override.reason
+    audit(session, stack.tenant_id, stack.project_id, "deploy.plan", "deployment_plan", row.id, detail)
     session.commit()
     return deploy.plan_out(row)
 

@@ -25,6 +25,8 @@ const PRINCIPAL_KEY = "iakare.principal";
 
 interface Props {
   stackId: string;
+  /** The open project: its release policy gates releases (ADR-0046). */
+  projectId: string | null;
   latestRevision: number;
   /** Changes on every saved draft: the panel reads the status again ("Save as vN" appears without reopening). */
   draftVersion?: number;
@@ -41,7 +43,7 @@ function errorText(err: unknown): { text: string; reasons: Reason[] } {
 }
 
 /** Run a saved version: credentials, knowledge base and questions with cited answers (M2). */
-export function RunPanel({ stackId, latestRevision, draftVersion, onSaveVersion }: Props) {
+export function RunPanel({ stackId, projectId, latestRevision, draftVersion, onSaveVersion }: Props) {
   const [status, setStatus] = useState<RuntimeStatus | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [principal, setPrincipal] = useState(() => localStorage.getItem(PRINCIPAL_KEY) ?? "local-user");
@@ -193,7 +195,7 @@ export function RunPanel({ stackId, latestRevision, draftVersion, onSaveVersion 
         />
       )}
       {canAsk && status.revision !== null && (
-        <DeployPanel stackId={stackId} latestRevision={status.revision} onChange={() => void refresh()} />
+        <DeployPanel stackId={stackId} projectId={projectId} latestRevision={status.revision} onChange={() => void refresh()} />
       )}
     </div>
   );

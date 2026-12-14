@@ -1,21 +1,76 @@
 """Deployment plan (ADR-0028): a pure, deterministic function from a saved version and the observed context to typed,
 ordered operations with an impact summary and a hash. The API gathers the inputs and runs the probes; nothing here
 does I/O. A plan never deletes anything, and its only change is which saved version is the environment's release.
+
+Quality evidence (ADR-0046): when the project has a release policy, the plan carries the version's latest qualifying
+evaluation, gated again with the policy's checks, and a version without passing evidence cannot be approved.
 """
 
 from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from datetime import datetime, timedelta
+from typing import Annotated, Any, Literal
 
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+from iakare_core.evaluation.report import Policy, gate
 from iakare_core.ir.canonical import canonical_json
 
-PLAN_VERSION = "deploy-v1"
+PLAN_VERSION = "deploy-v2"
 APPROVAL_TTL_S = 3600
 ENVIRONMENTS = ("local",)
 
 DependencyKind = Literal["model", "embedding", "vector_index", "toolkit", "reranker"]
+QualityStatus = Literal["pass", "fail", "insufficient", "missing", "stale", "not_required"]
+
+
+class ReleasePolicy(BaseModel):
+    """A project's bar for a release (ADR-0046), set by the project's admins, not by whoever runs an evaluation."""
+
+    model_config = ConfigDict(extra="forbid")
+    checks: list[Policy] = Field(min_length=1, max_length=20)
+    maxEvidenceAgeDays: int = Field(default=14, ge=1, le=365)
+    # block: a version without passing evidence cannot be approved. warn: the plan shows the same verdict and reasons,
+    # and the approver decides (a team adopting the gate, or one that accepts the risk).
+    mode: Literal["block", "warn"] = "block"
+    # False: AI-generated cases nobody reviewed may be evidence; the plan then says how many there were.
+    requireReviewedDataset: bool = True
+    # design id -> the dataset name its evidence must come from; a design not listed may use any of its datasets.
+    datasets: dict[
+        Annotated[str, StringConstraints(min_length=1, max_length=64)], Annotated[str, StringConstraints(min_length=1, max_length=80)]
+    ] = Field(default_factory=dict, max_length=200)
+
+    @model_validator(mode="after")
+    def _no_targets(self) -> ReleasePolicy:
+        if any(c.target for c in self.checks):
+            raise ValueError("a release check applies to the version being released: leave target out")
+        return self
+
+
+@dataclass(frozen=True)
+class Evidence:
+    """The latest qualifying evaluation of the version: finished, every case of the latest version of a fully
+    reviewed dataset, and the version among its targets. `summary` is that target's metrics (evaluation.report)."""
+
+    run_id: str
+    dataset_id: str
+    dataset_name: str
+    dataset_version: int
+    dataset_hash: str
+    target: str
+    evaluated_at: datetime
+    summary: dict[str, Any]
+    unreviewed_cases: int = 0  # AI-generated cases not reviewed; only with requireReviewedDataset false
+
+
+@dataclass(frozen=True)
+class GateOverride:
+    """A release without passing evidence, named by a project admin with a reason. Recorded in the plan and its hash."""
+
+    by: str
+    reason: str
 
 
 @dataclass(frozen=True)
@@ -43,6 +98,71 @@ class PlanInput:
     write_tools: tuple[str, ...] = ()  # toolkit.tool allowed with the user's confirmation
     limits: dict[str, Any] = field(default_factory=dict)  # deadlineMs, maxCostUsd, maxDailyEvaluationCostUsd…
     trace_export: bool = False
+    release_policy: ReleasePolicy | None = None  # None: the project has no bar, quality is shown as not required
+    evidence: Evidence | None = None
+    evidence_notes: tuple[str, ...] = ()  # why no evaluation qualified, when evidence is None
+    override: GateOverride | None = None
+    now: datetime | None = None  # for the evidence's age; required with a policy
+
+
+def quality(inp: PlanInput) -> tuple[dict[str, Any], list[str]]:
+    """The plan's quality section and its blockers. Missing evidence never passes."""
+    policy = inp.release_policy
+    section: dict[str, Any] = {
+        "required": policy is not None,
+        "mode": policy.mode if policy else None,
+        "policy": policy.model_dump(mode="json") if policy else None,
+        "evidence": None,
+        "checks": [],
+        "notes": list(inp.evidence_notes),
+        "override": {"by": inp.override.by, "reason": inp.override.reason} if inp.override else None,
+    }
+    status: QualityStatus
+    ev = inp.evidence
+    if ev is not None:
+        valid_until = ev.evaluated_at + timedelta(days=policy.maxEvidenceAgeDays) if policy else None
+        section["evidence"] = {
+            "runId": ev.run_id,
+            "dataset": {"id": ev.dataset_id, "name": ev.dataset_name, "version": ev.dataset_version, "hash": ev.dataset_hash},
+            "target": ev.target,
+            "cases": ev.summary.get("cases"),
+            "unreviewedCases": ev.unreviewed_cases,
+            "evaluatedAt": ev.evaluated_at.isoformat(),
+            "validUntil": valid_until.isoformat() if valid_until else None,
+        }
+    if policy is None:
+        status = "not_required"
+        section["notes"].append("the project has no release policy: the version's evaluations are not checked")
+    elif ev is None:
+        status = "missing"
+    else:
+        if inp.now is None:
+            raise ValueError("a release policy needs the current time to judge the evidence's age")
+        result = gate({ev.target: ev.summary}, policy.checks, complete=True)
+        section["checks"] = result["checks"]
+        status = result["status"]
+        if status == "pass" and inp.now > ev.evaluated_at + timedelta(days=policy.maxEvidenceAgeDays):
+            status = "stale"
+    section["status"] = status
+    if ev is not None and ev.unreviewed_cases:
+        section["notes"].append(f"the evidence includes {ev.unreviewed_cases} AI-generated case(s) nobody reviewed (the policy allows it)")
+    blockers: list[str] = []
+    if policy is not None and status != "pass":
+        if status == "missing":
+            why = "; ".join(inp.evidence_notes) or "no finished evaluation of this version on a reviewed dataset"
+            reason = f"no qualifying evaluation of v{inp.revision} ({why})"
+        elif status == "stale":
+            reason = f"its evaluation is older than {policy.maxEvidenceAgeDays} days: evaluate v{inp.revision} again"
+        else:
+            failed = [c for c in section["checks"] if c["status"] != "pass"]
+            reason = "; ".join(f"{c['metric']} {c['op']} {c['value']}: {c['reason']}" for c in failed) or status
+        if inp.override is not None:
+            section["notes"].append(f"released without passing evidence ({status}: {reason}), by {inp.override.by}")
+        elif policy.mode == "warn":
+            section["notes"].append(f"not blocking (the policy only warns): {status}: {reason}")
+        else:
+            blockers.append(f"quality ({status}): {reason}")
+    return section, blockers
 
 
 def _probes(dep: Dependency) -> list[str]:
@@ -102,6 +222,8 @@ def build(inp: PlanInput) -> dict[str, Any]:
         op["step"] = i
     if inp.current_release == inp.revision:
         blockers.append(f"v{inp.revision} is already the release of {inp.environment}")
+    quality_section, quality_blockers = quality(inp)
+    blockers += quality_blockers
     body = {
         "planVersion": PLAN_VERSION,
         "stackId": inp.stack_id,
@@ -120,6 +242,7 @@ def build(inp: PlanInput) -> dict[str, Any]:
             "cost": "not estimated before traffic; runs and evaluations carry estimates once they happen (ADR-0022)",
             "deletes": "nothing",
         },
+        "quality": quality_section,
         "blockers": blockers,
     }
     return body | {"hash": plan_hash(body)}
@@ -140,6 +263,7 @@ def changes(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
         "revisionHash": "the content of the version",
         "registrySnapshot": "the component registry",
         "currentRelease": "the current release",
+        "quality": "the quality evidence or the release policy",
     }
     for key, label in labels.items():
         if old.get(key) != new.get(key):

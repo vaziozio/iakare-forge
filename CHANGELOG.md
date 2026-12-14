@@ -5,6 +5,14 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- Release policy per project (ADR-0046). Project admins set the checks a version must pass to be released
+  (`PUT /api/v1/projects/{id}/release-policy`). The release plan carries the version's latest qualifying evaluation
+  (finished, every case of the latest version of a fully reviewed golden set) gated again with those checks, and blocks
+  the approval without passing, fresh evidence. The policy may only warn (`mode: warn`) and may accept unreviewed
+  AI-generated cases (`requireReviewedDataset: false`); the plan says when it does. The evidence is part of the plan
+  hash: a newer evaluation invalidates an approved plan. A project admin may release without it with
+  `gateOverride: {reason}`, recorded in the plan and the audit log. The Release panel shows the evidence and edits the
+  policy; `iakare plan` prints it. Migration 0017.
 - Inactive projects (ADR-0036). `PATCH /api/v1/projects/{id}` with `{"status": "inactive"}` hides a project from the
   project list, the home page and the review queue; nothing of it is deleted, and `"active"` brings it back.
   New permission `project:manage` (project admin); `GET /api/v1/projects?includeInactive=true` lists all.

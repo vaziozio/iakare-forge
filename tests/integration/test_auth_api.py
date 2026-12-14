@@ -49,6 +49,9 @@ EXPECTED: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/projects"): "tenant:read",
     ("GET", "/api/v1/projects/{project_id}/stacks"): "stack:read",
     ("PATCH", "/api/v1/projects/{project_id}"): "project:manage",
+    ("GET", "/api/v1/projects/{project_id}/release-policy"): "stack:read",
+    ("PUT", "/api/v1/projects/{project_id}/release-policy"): "project:manage",
+    ("DELETE", "/api/v1/projects/{project_id}/release-policy"): "project:manage",
     ("POST", "/api/v1/stacks"): "tenant:design",
     ("POST", "/api/v1/stacks/import"): "tenant:design",
     ("GET", "/api/v1/stacks/{stack_id}"): "stack:read",
@@ -372,3 +375,17 @@ def test_sign_in_works_under_row_level_security_and_memberships_stay_in_their_te
             )
     engine.dispose()
     app.state.db.engine.dispose()
+
+
+@pg_only
+def test_only_a_project_admin_may_release_without_passing_evidence(oidc):
+    """ADR-0046: an operator may plan and approve releases, but not waive the project's release policy."""
+    client, issuer, sid = oidc["client"], oidc["issuer"], oidc["stacks"]["p"]
+    body = {"gateOverride": {"reason": "hotfix for an outage"}}
+    r = client.post(f"/api/v1/stacks/{sid}/plans", json=body, headers=issuer.bearer("operator"))
+    assert (r.status_code, r.json()["title"]) == (403, "Project admin required")
+    policy = {"checks": [{"metric": "passRate", "op": ">=", "value": 0.9}]}
+    assert (
+        client.put(f"/api/v1/projects/{oidc['projects']['p']}/release-policy", json=policy, headers=issuer.bearer("operator")).status_code
+        == 403
+    )

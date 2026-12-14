@@ -1622,6 +1622,42 @@ span.self-judged.small {
 .deploy .hash {
   word-break: break-all;
 }
+/* ADR-0046: the project's release policy and the version's quality evidence */
+.release-policy,
+.deploy-override {
+  margin: 8px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.release-policy summary,
+.deploy-override summary {
+  cursor: pointer;
+}
+.release-policy textarea,
+.deploy-override textarea {
+  width: 100%;
+  font-family: var(--mono, monospace);
+}
+.release-policy pre {
+  margin: 0;
+}
+.release-policy label {
+  display: block;
+  margin: 4px 0;
+}
+.deploy-quality {
+  border-left: 3px solid var(--border, #ccc);
+  padding-left: 8px;
+  margin: 8px 0;
+}
+.deploy-quality ul {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.deploy-quality .warning {
+  color: var(--warning, #b45309);
+}
 .badge.release {
   margin-left: 8px;
 }

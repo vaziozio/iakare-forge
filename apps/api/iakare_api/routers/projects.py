@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import select
@@ -14,6 +14,7 @@ from iakare_api.errors import ProblemError
 from iakare_api.models import Project, Stack
 from iakare_api.schemas import ProjectCreate, ProjectOut, ProjectStatusUpdate, StackSummary
 from iakare_api.services import audit, get_project, to_summary
+from iakare_core.deploy import ReleasePolicy
 
 router = APIRouter(prefix="/api/v1/projects", tags=["projects"])
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -62,6 +63,33 @@ def set_project_status(auth: ProjectManage, project_id: str, body: ProjectStatus
         audit(session, auth.tenant, project.id, action, "project", project.id)
         session.commit()
     return _out(project)
+
+
+@router.get("/{project_id}/release-policy")
+def get_release_policy(auth: StackRead, project_id: str, session: SessionDep) -> dict[str, Any]:
+    """The evaluation bar a version of this project must pass to be released (ADR-0046); null: no bar."""
+    project = get_project(session, auth.tenant, project_id)
+    return {"projectId": project.id, "policy": project.release_policy, "canEdit": auth.can("project:manage", project.id)}
+
+
+@router.put("/{project_id}/release-policy")
+def set_release_policy(auth: ProjectManage, project_id: str, body: ReleasePolicy, session: SessionDep) -> dict[str, Any]:
+    """Project admins only: whoever edits a design or runs an evaluation cannot lower the bar for their own release."""
+    project = get_project(session, auth.tenant, project_id)
+    project.release_policy = body.model_dump(mode="json")
+    audit(session, auth.tenant, project.id, "project.release_policy.set", "project", project.id, project.release_policy)
+    session.commit()
+    return {"projectId": project.id, "policy": project.release_policy, "canEdit": True}
+
+
+@router.delete("/{project_id}/release-policy")
+def clear_release_policy(auth: ProjectManage, project_id: str, session: SessionDep) -> dict[str, Any]:
+    project = get_project(session, auth.tenant, project_id)
+    if project.release_policy is not None:
+        project.release_policy = None
+        audit(session, auth.tenant, project.id, "project.release_policy.clear", "project", project.id)
+        session.commit()
+    return {"projectId": project.id, "policy": None, "canEdit": True}
 
 
 @router.get("/{project_id}/stacks")

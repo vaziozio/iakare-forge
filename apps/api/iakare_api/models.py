@@ -88,6 +88,8 @@ class Project(Base):
     # ADR-0036: inactive projects are hidden from lists, never deleted
     status: Mapped[str] = mapped_column(String(16), default="active", server_default="active")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # ADR-0046: the evaluation bar a version must pass to be released (iakare_core.deploy.ReleasePolicy); None: no bar
+    release_policy: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
     __table_args__ = (
         UniqueConstraint("tenant_id", "name", name="uq_projects_tenant_name"),
         CheckConstraint("status IN ('active', 'inactive')", name="ck_projects_status"),
