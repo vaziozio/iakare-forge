@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from iakare_api.db import Database
 from iakare_api.models import Job, Tenant, utcnow
-from iakare_api.runtime import evaluation, facts, knowledge, sessions
+from iakare_api.runtime import evaluation, facts, knowledge, sessions, transcripts
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_core.plugins.contracts import ErrorCode
 from iakare_core.registry.loader import Registry
@@ -146,11 +146,12 @@ class Worker:
         One transaction per tenant, in that tenant's context."""
         with self.db.worker() as s:
             tenants = list(s.scalars(select(Tenant.id)))
-        counts = {"turns": 0, "values": 0, "actions": 0, "facts": 0}
+        counts = {"turns": 0, "values": 0, "actions": 0, "facts": 0, "evalTranscripts": 0}
         for tenant in tenants:
             with self.db.tenant(tenant) as session:
                 done = sessions.purge(session, tenant, retention=timedelta(hours=self.deps.settings.session_retention_hours))
                 done["facts"] = facts.purge(session, tenant)  # long-term memory past its TTL (ADR-0041)
+                done["evalTranscripts"] = transcripts.purge(session, tenant)  # kept evaluation answers past their date (ADR-0050)
             counts = {k: counts[k] + done[k] for k in counts}
         if any(counts.values()):
             log.info("session retention purge deleted %s", counts)

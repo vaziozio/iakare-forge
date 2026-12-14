@@ -5,6 +5,11 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- Evaluation answers, opt-in per project (ADR-0050). An admin chooses to keep the answers of evaluation turns for 1–90
+  days. They are kept only for runs started after that: question and answer with personal identifiers redacted,
+  sealed with the secrets master key, deleted when they expire or when the project stops keeping them. Never real
+  requests, tool arguments or tool results. Quality shows a "Show answer" button on each case; editors only, every
+  read audited. Migration 0019.
 - Who reviewed each golden-set case (ADR-0049). Saving a version stamps every case reviewed now, or changed since the
   previous version, with the person saving it and the time (UTC). An unchanged case keeps its reviewer. A reviewer named
   in an uploaded file is ignored. The stamp is not part of the dataset hash. Quality shows each case's reviewer and

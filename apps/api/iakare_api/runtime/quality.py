@@ -50,6 +50,8 @@ def _run(run: EvalRun, dataset: EvalDataset | None, session: Session, started: d
         "createdAt": _iso(run.created_at),
         "startedAt": _iso(run.started_at),
         "finishedAt": _iso(run.finished_at),
+        # ADR-0050: whether this run kept its answers (the project's setting when it started)
+        "answersKept": (run.config.get("transcripts") or {}).get("keepDays"),
     }
     if run.status not in ("succeeded", "failed", "cancelled"):
         return out | {"gate": None, "perTarget": []}
@@ -80,6 +82,7 @@ def overview(session: Session, project: Project, can_manage: bool) -> dict[str, 
         return {
             "projectId": project.id,
             "policy": project.release_policy,
+            "answers": project.eval_transcripts,
             "canManage": can_manage,
             "stacks": [],
             "datasets": [],
@@ -156,6 +159,7 @@ def overview(session: Session, project: Project, can_manage: bool) -> dict[str, 
     return {
         "projectId": project.id,
         "policy": project.release_policy,
+        "answers": project.eval_transcripts,
         "canManage": can_manage,
         "stacks": list(stack_out.values()),
         "datasets": dataset_out,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EvalResultRow, QualityStack } from "../api/client";
-import { caseReview, caseRows, passLine, releaseLine, reviewersLine, reviewState, when } from "./qualityFormat";
+import { answersLine, caseReview, caseRows, passLine, redactionLine, releaseLine, reviewersLine, reviewState, when } from "./qualityFormat";
 
 const result = (caseId: string, passed: boolean, extra: Partial<EvalResultRow> = {}): EvalResultRow => ({
   target: "r9",
@@ -33,6 +33,14 @@ describe("quality screen", () => {
     expect(reviewState({ cases: 35, generated: 35, unreviewedGenerated: 0 })).toEqual({ label: "reviewed (35 AI cases)", kind: "ok" });
     expect(reviewState({ cases: 35, generated: 35, unreviewedGenerated: 3 }).kind).toBe("warning");
     expect(reviewState({ cases: 4, generated: 0, unreviewedGenerated: 0 }).label).toBe("written by people");
+  });
+
+  it("says what is kept of evaluation answers", () => {
+    expect(answersLine(null)).toBe("not kept: only verdicts and reasons");
+    expect(answersLine(null, false)).toBe("not kept: no secrets master key to seal them");
+    expect(answersLine({ keepDays: 1 })).toBe("kept for 1 day, sealed, personal identifiers redacted");
+    expect(redactionLine({ email: 2, cpf: 1, phone: 0 })).toBe("2 email, 1 cpf redacted");
+    expect(redactionLine({})).toBe("");
   });
 
   it("names reviewers and never attributes unrecorded reviews", () => {

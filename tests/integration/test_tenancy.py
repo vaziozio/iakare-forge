@@ -42,6 +42,7 @@ RLS_MIGRATIONS = (
     "0013_customer_facts.py",
     "0014_run_rollups.py",
     "0016_cost_budgets.py",
+    "0019_eval_transcripts.py",
 )
 APP_ROLE, APP_PASSWORD = "iakare_app_test", "app-role-test-password"
 # Unique constraints without tenant_id are allowed only on ids the platform generates (random UUIDs or keys built

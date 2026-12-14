@@ -16,7 +16,7 @@ from iakare_api.deps import get_registry, get_session, get_settings_dep
 from iakare_api.errors import ProblemError
 from iakare_api.models import EvalDataset, EvalRun
 from iakare_api.routers.wizard import PlannerIn, planner_access
-from iakare_api.runtime import evaluation, knowledge, scoring
+from iakare_api.runtime import evaluation, knowledge, scoring, transcripts
 from iakare_api.runtime import golden as golden_api
 from iakare_api.runtime.deps import RuntimeDeps, get_runtime
 from iakare_api.services import audit, get_stack
@@ -264,6 +264,33 @@ def get_run(auth: StackRead, stack_id: str, run_id: str, session: SessionDep) ->
     stack = get_stack(session, auth.tenant, stack_id)
     run = evaluation.get_run(session, stack, run_id)
     return evaluation.run_out(run, session.get(EvalDataset, run.dataset_id)) | {"report": evaluation.report(session, run)}
+
+
+@router.get("/runs/{run_id}/transcripts")
+def run_transcripts(
+    auth: StackEdit,
+    stack_id: str,
+    run_id: str,
+    session: SessionDep,
+    deps: RuntimeDep,
+    case_id: Annotated[str | None, Query(alias="caseId", max_length=80)] = None,
+    target: Annotated[str | None, Query(max_length=40)] = None,
+) -> dict[str, Any]:
+    """The answers kept for this run (ADR-0050): only where the project opted in before it started, redacted, until
+    they expire. Editors and admins only; every read is audited."""
+    stack = get_stack(session, auth.tenant, stack_id)
+    run = evaluation.get_run(session, stack, run_id)
+    setting = (run.config or {}).get("transcripts")
+    if not setting:
+        return {"kept": False, "reason": "The project did not keep evaluation answers when this run started.", "items": []}
+    if deps.cipher is None:
+        return {"kept": False, "reason": "No secrets master key: kept answers cannot be opened.", "items": []}
+    items = transcripts.read(session, deps.cipher, run, case_id, target)
+    what = {"caseId": case_id, "target": target, "turns": len(items)}
+    audit(session, auth.tenant, stack.project_id, "eval.transcript.read", "eval_run", run.id, what)
+    session.commit()
+    reason = None if items else "Nothing kept for this selection, or it expired."
+    return {"kept": True, "keepDays": setting.get("keepDays"), "reason": reason, "items": items}
 
 
 @router.post("/runs/{run_id}/cancel")

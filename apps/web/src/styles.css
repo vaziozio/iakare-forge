@@ -2261,6 +2261,21 @@ span.self-judged.small {
 .quality-caselist .fail-line {
   color: #fca5a5;
 }
+.quality-caselist .link {
+  margin-left: 8px;
+}
+.quality-answer {
+  border-left: 2px solid var(--border);
+  margin: 4px 0 8px;
+  padding: 4px 10px;
+  color: var(--text);
+}
+.quality-answer p {
+  margin: 4px 0;
+}
+.quality-answer-text {
+  white-space: pre-wrap;
+}
 .quality-cases {
   border: 1px solid var(--border);
   border-radius: 6px;

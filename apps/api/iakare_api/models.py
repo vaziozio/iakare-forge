@@ -90,6 +90,8 @@ class Project(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     # ADR-0046: the evaluation bar a version must pass to be released (iakare_core.deploy.ReleasePolicy); None: no bar
     release_policy: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
+    # ADR-0050: keep evaluation answers, sealed and redacted, for {"keepDays": N}; None: not kept (the default)
+    eval_transcripts: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
     __table_args__ = (
         UniqueConstraint("tenant_id", "name", name="uq_projects_tenant_name"),
         CheckConstraint("status IN ('active', 'inactive')", name="ck_projects_status"),
@@ -420,6 +422,25 @@ class EvalRun(Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     __table_args__ = (Index("ix_eval_runs_stack_created", "stack_id", "created_at"),)
+
+
+class EvalTranscript(Base):
+    """One evaluation turn as the agent answered it (ADR-0050), kept only where the project opted in: the question and
+    the answer with personal identifiers redacted, sealed like a secret, deleted at `expires_at`. Never for real
+    requests."""
+
+    __tablename__ = "eval_transcripts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("eval_runs.id", ondelete="CASCADE"), index=True)
+    target: Mapped[str] = mapped_column(String(40))
+    case_id: Mapped[str] = mapped_column(String(80))
+    repetition: Mapped[int] = mapped_column(Integer)
+    turn: Mapped[int] = mapped_column(Integer)
+    wrapped_key: Mapped[bytes] = mapped_column(LargeBinary)
+    ciphertext: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
 class EvalResult(Base):

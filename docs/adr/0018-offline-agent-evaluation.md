@@ -61,7 +61,8 @@ pass / fail / insufficient-or-error and can write JUnit XML.
 **Execution.** An evaluation run is a worker job (`eval`, not retried automatically). It records results per (target,
 case, repetition) as it goes and skips what is already recorded, so a restarted job continues instead of starting over.
 Migration 0005 adds `eval_datasets`, `eval_runs` and `eval_results` (reversible). Stored: case ids, assertion outcomes,
-run ids, latency, tokens, error codes. Not stored: answers, arguments, tool results.
+run ids, latency, tokens, error codes. Not stored: answers, arguments, tool results. (Amended by ADR-0050: a project
+may opt in to keep answers, redacted, sealed and expiring; arguments and tool results are still never stored.)
 
 ## Consequences
 - Any agent with tools can be checked against a dataset and compared across revisions and models, with the same

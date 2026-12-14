@@ -934,6 +934,8 @@ export interface QualityRun extends EvalRun {
     passRate: number | null;
     writesWithoutConfirmation: number | null;
   }[];
+  /** Days its answers are kept (the project's setting when it started); null: not kept (ADR-0050). */
+  answersKept: number | null;
   /** The releases that relied on this evaluation, e.g. "reembolso v9". */
   evidenceFor: string[];
 }
@@ -955,9 +957,46 @@ export interface QualityStack {
   } | null;
 }
 
+/** ADR-0050: whether a project keeps the answers of its evaluation turns (sealed, redacted, expiring). */
+export interface EvalAnswersSetting {
+  projectId: string;
+  setting: { keepDays: number } | null;
+  canEdit: boolean;
+  /** False without a secrets master key: nothing can be kept. */
+  sealing: boolean;
+  maxDays: number;
+  deletedTurns?: number;
+}
+
+/** One evaluation turn as the agent answered it; personal identifiers redacted. Never tool arguments or results. */
+export interface EvalAnswerTurn {
+  target: string;
+  caseId: string;
+  repetition: number;
+  turn: number;
+  expiresAt: string;
+  question: string | null;
+  answer: string | null;
+  redactions: Record<string, number>;
+  truncated: boolean;
+  errorCode?: string | null;
+  stopReason?: string | null;
+  tools?: string[];
+  pendingTool?: string | null;
+  citations?: { n: number; filename: string; page: number | null }[];
+}
+
+export interface RunAnswers {
+  kept: boolean;
+  keepDays?: number;
+  reason: string | null;
+  items: EvalAnswerTurn[];
+}
+
 export interface ProjectQuality {
   projectId: string;
   policy: ReleasePolicy | null;
+  answers: { keepDays: number } | null;
   canManage: boolean;
   stacks: QualityStack[];
   datasets: QualityDataset[];
@@ -1349,6 +1388,18 @@ export const api = {
       method: "PATCH",
       body: json({ status, ...(reason ? { reason } : {}) }),
     }),
+  evalAnswers: (projectId: string) => request<EvalAnswersSetting>(`/api/v1/projects/${encodeURIComponent(projectId)}/eval-transcripts`),
+  keepEvalAnswers: (projectId: string, keepDays: number) =>
+    request<EvalAnswersSetting>(`/api/v1/projects/${encodeURIComponent(projectId)}/eval-transcripts`, {
+      method: "PUT",
+      body: json({ keepDays }),
+    }),
+  stopEvalAnswers: (projectId: string) =>
+    request<EvalAnswersSetting>(`/api/v1/projects/${encodeURIComponent(projectId)}/eval-transcripts`, { method: "DELETE" }),
+  runAnswers: (stackId: string, runId: string, caseId: string) =>
+    request<RunAnswers>(
+      `/api/v1/stacks/${encodeURIComponent(stackId)}/eval/runs/${encodeURIComponent(runId)}/transcripts?caseId=${encodeURIComponent(caseId)}`,
+    ),
   releasePolicy: (projectId: string) =>
     request<{ projectId: string; policy: ReleasePolicy | null; canEdit: boolean }>(
       `/api/v1/projects/${encodeURIComponent(projectId)}/release-policy`,

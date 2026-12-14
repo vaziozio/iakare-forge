@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   api,
+  type EvalAnswersSetting,
   type EvalCase,
   type EvalRun,
   type Project,
@@ -8,9 +9,21 @@ import {
   type QualityDataset,
   type QualityDatasetVersion,
   type QualityRun,
+  type RunAnswers,
 } from "../api/client";
 import { policySummary } from "./deployFormat";
-import { caseReview, caseRows, passLine, releaseLine, reviewersLine, reviewState, runsOf, when } from "./qualityFormat";
+import {
+  answersLine,
+  caseReview,
+  caseRows,
+  passLine,
+  redactionLine,
+  releaseLine,
+  reviewersLine,
+  reviewState,
+  runsOf,
+  when,
+} from "./qualityFormat";
 
 type Selected = { kind: "dataset"; stackId: string; name: string } | { kind: "runs" } | null;
 
@@ -90,6 +103,7 @@ export function QualityScreen({
             <>
               <h4>Release policy</h4>
               <p className="small">{data.policy ? policySummary(data.policy) : "none: releases are not gated by evaluations"}</p>
+              <AnswersSetting projectId={data.projectId} onChanged={() => void load()} />
               <h4>Golden sets</h4>
               {data.datasets.length === 0 && <p className="muted small">No golden set in this project yet.</p>}
               <ul>
@@ -323,6 +337,105 @@ function CasesView({ stackId, version }: { stackId: string; version: QualityData
   );
 }
 
+/** ADR-0050: keep the answers of evaluation turns, for a few days, sealed and redacted. Off by default. */
+function AnswersSetting({ projectId, onChanged }: { projectId: string; onChanged: () => void }) {
+  const [s, setS] = useState<EvalAnswersSetting | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.evalAnswers(projectId).then(setS, (e: unknown) => setError(String(e)));
+  }, [projectId]);
+  if (!s) return error ? <p className="error small">{error}</p> : null;
+  const keep = () => {
+    const raw = window.prompt(
+      `Keep the answers of evaluations started from now on for how many days (1–${s.maxDays})? Questions and answers are sealed, personal identifiers redacted; tool arguments are never kept.`,
+      "30",
+    );
+    const days = raw ? Number(raw) : NaN;
+    if (!Number.isInteger(days) || days < 1 || days > s.maxDays) return;
+    api.keepEvalAnswers(projectId, days).then(
+      (x) => {
+        setS(x);
+        onChanged();
+      },
+      (e: unknown) => setError(String(e)),
+    );
+  };
+  const stop = () => {
+    if (!window.confirm("Stop keeping evaluation answers and delete every answer kept for this project? This cannot be undone.")) return;
+    api.stopEvalAnswers(projectId).then(
+      (x) => {
+        setS(x);
+        onChanged();
+      },
+      (e: unknown) => setError(String(e)),
+    );
+  };
+  return (
+    <>
+      <h4>Evaluation answers</h4>
+      <p className="small">{answersLine(s.setting, s.sealing)}</p>
+      {s.canEdit && s.sealing && (
+        <p className="small">
+          <button type="button" className="link" onClick={keep}>
+            {s.setting ? "Change days" : "Keep answers…"}
+          </button>
+          {s.setting && (
+            <>
+              {" · "}
+              <button type="button" className="link" onClick={stop}>
+                Stop and delete
+              </button>
+            </>
+          )}
+        </p>
+      )}
+      {error && <p className="error small">{error}</p>}
+    </>
+  );
+}
+
+/** The kept answer of one case in one run, loaded on demand; each read is audited by the API. */
+function CaseAnswer({ run, caseId, target }: { run: QualityRun; caseId: string; target: string }) {
+  const [a, setA] = useState<RunAnswers | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.runAnswers(run.stackId, run.id, caseId).then(setA, (e: unknown) => setError(String(e)));
+  }, [run.stackId, run.id, caseId]);
+  if (error) return <p className="error small">{error}</p>;
+  if (!a) return <p className="muted small">Loading answer…</p>;
+  const turns = a.items.filter((t) => t.target === target);
+  if (!turns.length) return <p className="muted small">{a.reason ?? "Nothing kept for this case."}</p>;
+  return (
+    <div className="quality-answer">
+      {turns.map((t) => (
+        <div key={`${t.repetition}-${t.turn}`}>
+          <div className="muted small">
+            {turns.some((x) => x.repetition > 1) ? `run ${t.repetition}, ` : ""}turn {t.turn}
+            {t.stopReason ? ` · ${t.stopReason}` : ""}
+            {t.errorCode ? ` · failed (${t.errorCode})` : ""}
+            {t.pendingTool ? ` · proposed ${t.pendingTool}` : ""}
+            {t.tools?.length ? ` · tools ${t.tools.join(", ")}` : ""}
+          </div>
+          <p className="small">
+            <strong>User:</strong> {t.question}
+          </p>
+          <p className="small quality-answer-text">
+            <strong>Agent:</strong> {t.answer ?? "—"}
+            {t.truncated ? " […]" : ""}
+          </p>
+          {t.citations && t.citations.length > 0 && (
+            <div className="muted small">
+              Sources: {t.citations.map((c) => `[${c.n}] ${c.filename}${c.page ? ` p.${c.page}` : ""}`).join(" · ")}
+            </div>
+          )}
+          {redactionLine(t.redactions) && <div className="muted small">{redactionLine(t.redactions)}</div>}
+        </div>
+      ))}
+      <div className="muted small">Kept until {when(turns[0]!.expiresAt)}.</div>
+    </div>
+  );
+}
+
 function RunsTable({ runs }: { runs: QualityRun[] }) {
   const [open, setOpen] = useState<string | null>(null);
   if (!runs.length) return <p className="muted small">No evaluation yet.</p>;
@@ -350,6 +463,7 @@ function RunsTable({ runs }: { runs: QualityRun[] }) {
 
 function RunRow({ run, open, onToggle }: { run: QualityRun; open: boolean; onToggle: () => void }) {
   const [full, setFull] = useState<EvalRun | null>(null);
+  const [answer, setAnswer] = useState<string | null>(null);
   useEffect(() => {
     if (open && !full) api.evalRun(run.stackId, run.id).then(setFull, () => setFull(null));
   }, [open, full, run.stackId, run.id]);
@@ -405,7 +519,17 @@ function RunRow({ run, open, onToggle }: { run: QualityRun; open: boolean; onTog
                               {c.passedRuns}/{c.runs}
                             </span>
                           )}
+                          {run.answersKept !== null && (
+                            <button
+                              type="button"
+                              className="link small"
+                              onClick={() => setAnswer(answer === `${t.label}/${c.caseId}` ? null : `${t.label}/${c.caseId}`)}
+                            >
+                              {answer === `${t.label}/${c.caseId}` ? "Hide answer" : "Show answer"}
+                            </button>
+                          )}
                           {c.failures.length > 0 && <div className="small">{c.failures.join("; ")}</div>}
+                          {answer === `${t.label}/${c.caseId}` && <CaseAnswer run={run} caseId={c.caseId} target={t.label} />}
                         </li>
                       ))}
                     </ul>

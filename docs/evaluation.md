@@ -103,8 +103,19 @@ retrieve records the label as skipped with the reason, never as a zero, and a da
 label metric. A turn keeps counts and ranks only (k, relevant, retrieved, found, first rank), never file names.
 
 Assertion results never contain argument values or answer text: a report can be shared without the conversation's
-data. Answers, arguments and tool results are not stored; each turn keeps its run id, whose steps the Run panel and
-`GET /api/v1/stacks/{id}/runs/{runId}` show.
+data. By default answers, arguments and tool results are not stored; each turn keeps its run id, whose steps the Run
+panel and `GET /api/v1/stacks/{id}/runs/{runId}` show.
+
+**Keeping answers (opt-in, ADR-0050).** To read why a case failed without replaying it, a project admin can keep the
+answers of evaluation turns for 1–90 days (Quality → Evaluation answers → Keep answers, or
+`PUT /api/v1/projects/{id}/eval-transcripts {"keepDays": 30}`). It applies to runs started afterwards. Each turn keeps:
+- the question and answer, with e-mail, phone, card, CPF and SSN redacted;
+- the stop reason, tools and proposed action by name;
+- citations by file.
+
+Tool arguments and results are never kept. Turns are sealed with the secrets master key (required), served only until
+they expire, and deleted by the worker after that. "Stop and delete" removes every kept turn of the project. Reading
+(`GET …/eval/runs/{runId}/transcripts?caseId=`) needs edit rights and is audited.
 
 ## 2. Choose the environment
 

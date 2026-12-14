@@ -87,3 +87,17 @@ export function releaseLine(s: QualityStack): string {
 export function runsOf(runs: QualityRun[], stackId: string, name: string): QualityRun[] {
   return runs.filter((r) => r.stackId === stackId && r.dataset.name === name);
 }
+
+/** What a project keeps of its evaluation answers (ADR-0050). */
+export function answersLine(setting: { keepDays: number } | null, sealing = true): string {
+  if (setting) return `kept for ${setting.keepDays} day${setting.keepDays === 1 ? "" : "s"}, sealed, personal identifiers redacted`;
+  return sealing ? "not kept: only verdicts and reasons" : "not kept: no secrets master key to seal them";
+}
+
+/** "2 email, 1 cpf redacted"; empty when nothing was redacted. */
+export function redactionLine(redactions: Record<string, number>): string {
+  const parts = Object.entries(redactions)
+    .filter(([, n]) => n > 0)
+    .map(([kind, n]) => `${n} ${kind}`);
+  return parts.length ? `${parts.join(", ")} redacted` : "";
+}

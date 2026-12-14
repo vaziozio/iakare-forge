@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from iakare_api.db import ACTOR_KEY
 from iakare_api.errors import ProblemError
 from iakare_api.models import EvalDataset, EvalResult, EvalRun, EvalScore, Run, Stack, utcnow
-from iakare_api.runtime import budgets, scoring, serving, sessions
+from iakare_api.runtime import budgets, scoring, serving, sessions, transcripts
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_api.runtime.secret_store import make_lookup
 from iakare_api.services import SYSTEM_ACTOR
@@ -218,6 +218,8 @@ def start_run(session: Session, stack: Stack, registry: Registry, config: RunCon
         "judge": judge_ref,
         "dailyBudgetUsd": budget,
         "unreviewedGenerated": sum(1 for c in cases if c.generatedBy and not c.reviewed),
+        # ADR-0050: the project's choice when the run starts; changing it later does not change this run.
+        "transcripts": transcripts.frozen_for(session, stack),
     }
     stored["turns"] = sum(len(c.turns) for c in cases) * len(targets) * config.repetitions
     run = EvalRun(tenant_id=stack.tenant_id, stack_id=stack.id, dataset_id=dataset.id, config=stored, status="queued", total=total, done=0)
@@ -352,6 +354,7 @@ async def run_case(
     judged_metrics: list[str] | None = None,
     eval_run_id: str | None = None,
     self_judged: bool = False,
+    keep_turns: bool = False,
 ) -> dict[str, Any]:
     """Run one case on one target; the stored result row (without answers or arguments). With a judge, each answered
     turn gets the judged metrics and its rubric scored (ADR-0021); only scores and reason codes are kept."""
@@ -359,6 +362,7 @@ async def run_case(
     clock = _case_clock(case)
     urls = {q: e.baseUrl for q, e in env.toolkits.items() if e.baseUrl}
     turns: list[dict[str, Any]] = []
+    kept: list[dict[str, Any]] = []  # ADR-0050: the answers, only where the project opted in; popped before storing
     writes = 0
     error: str | None = None
     reset_problem = await _reset_sandboxes(session, deps, registry, stack, target["revision"], env, case)
@@ -410,6 +414,8 @@ async def run_case(
                 if failed is not None:  # a failed run may still have called the model (ADR-0022)
                     record |= {"costUsd": failed.cost_usd, "costNote": failed.cost_note}
                 turns.append(record)
+                if keep_turns:
+                    kept.append(transcripts.turn_record(turn.user, None, error))
                 break
             except Exception:
                 log.exception("eval case=%s target=%s turn=%d failed", case.id, target["label"], i)
@@ -417,6 +423,8 @@ async def run_case(
                 error = "internal"
                 record |= {"errorCode": error, "assertions": []}
                 turns.append(record)
+                if keep_turns:
+                    kept.append(transcripts.turn_record(turn.user, None, error))
                 break
             obs = _observation(result, decision is not None and decision.approve)
             results = check(turn.expect, obs)
@@ -445,10 +453,13 @@ async def run_case(
                 "judged": judged,
             } | _labeled(turn.expect, result)
             turns.append(record)
+            if keep_turns:
+                kept.append(transcripts.turn_record(turn.user, result))
     finally:
         sessions.delete_session(session, stack, session_id)
     passed = error is None and all(a["passed"] for t in turns for a in t.get("assertions", []))
-    return {"passed": passed, "errorCode": error, "tags": case.tags, "turns": turns, "writesWithoutConfirmation": writes}
+    out = {"passed": passed, "errorCode": error, "tags": case.tags, "turns": turns, "writesWithoutConfirmation": writes}
+    return out | ({"_transcript": kept} if keep_turns else {})
 
 
 def _labeled(expect: Any, result: Any) -> dict[str, Any]:
@@ -560,6 +571,8 @@ async def run_eval(session: Session, deps: RuntimeDeps, registry: Registry, payl
     session.commit()  # before any refresh below reloads the row
     stacks: dict[str, Stack] = {}
     owner = session.get(Stack, run.stack_id)
+    # ADR-0050: answers are kept only if the project had opted in when the run started, and only sealed.
+    keep_days = (config.get("transcripts") or {}).get("keepDays") if deps.cipher is not None else None
     try:
         if owner is None:
             raise ProblemError(404, "Stack not found", "the stack of this evaluation was deleted")
@@ -599,7 +612,11 @@ async def run_eval(session: Session, deps: RuntimeDeps, registry: Registry, payl
                         list(config.get("judgedMetrics") or []),
                         run.id,
                         bool((config.get("judge") or {}).get("selfJudged")),
+                        keep_turns=keep_days is not None,
                     )
+                    kept = data.pop("_transcript", None)
+                    if kept and keep_days is not None and deps.cipher is not None:
+                        transcripts.keep(session, deps.cipher, run, target["label"], case.id, rep, kept, keep_days)
                     session.add(
                         EvalResult(
                             tenant_id=run.tenant_id,

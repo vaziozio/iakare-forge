@@ -115,7 +115,8 @@ requests with 503 or 400 or went past the 30 s deadline during the recording; th
 - **Quality per project** — one screen shows every golden set with all its versions (who saved each one and who
   reviewed each case, recorded by the server), every evaluation with each case passed or failed and why, and what each release relied on. Old
   versions are never deleted: a project admin sets one aside, and it stops counting for new evaluations and releases
-  (ADR-0048).
+  (ADR-0048). Evaluations keep only verdicts by default; a project admin can opt in to keep the answers for a few
+  days, redacted and sealed, to read why a case failed (ADR-0050).
 - **Use released apps from your own systems** — `GET /runtime/v1/apps` lists the released apps a caller may run, with
   the session values each one needs (read from the design) and its invoke URL (ADR-0047). The example
   [`examples/integration-app`](examples/integration-app) is a company chat outside the Forge built on it: a newly
