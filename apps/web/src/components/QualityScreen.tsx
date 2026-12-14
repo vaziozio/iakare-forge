@@ -10,7 +10,7 @@ import {
   type QualityRun,
 } from "../api/client";
 import { policySummary } from "./deployFormat";
-import { caseRows, passLine, releaseLine, reviewState, runsOf, when } from "./qualityFormat";
+import { caseReview, caseRows, passLine, releaseLine, reviewersLine, reviewState, runsOf, when } from "./qualityFormat";
 
 type Selected = { kind: "dataset"; stackId: string; name: string } | { kind: "runs" } | null;
 
@@ -247,6 +247,7 @@ function DatasetView({
                 <td>{v.cases}</td>
                 <td>
                   <span className={`badge ${state.kind}`}>{state.label}</span>
+                  {reviewersLine(v) && <div className="muted small">{reviewersLine(v)}</div>}
                 </td>
                 <td className="small">{v.savedBy ? `${v.savedBy.by}, ${when(v.savedBy.at)}` : when(v.createdAt)}</td>
                 <td>{v.runs}</td>
@@ -303,10 +304,7 @@ function CasesView({ stackId, version }: { stackId: string; version: QualityData
       <ol>
         {cases.map((c) => (
           <li key={c.id}>
-            <strong>{c.id}</strong>{" "}
-            {c.generatedBy && (
-              <span className={`badge ${c.reviewed ? "ok" : "warning"}`}>{c.reviewed ? "AI, reviewed" : "AI, not reviewed"}</span>
-            )}{" "}
+            <strong>{c.id}</strong> {caseReview(c) && <span className={`badge ${c.reviewed ? "ok" : "warning"}`}>{caseReview(c)}</span>}{" "}
             {(c.tags ?? []).map((t) => (
               <span key={t} className="badge muted">
                 {t}

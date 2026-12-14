@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EvalResultRow, QualityStack } from "../api/client";
-import { caseRows, passLine, releaseLine, reviewState, when } from "./qualityFormat";
+import { caseReview, caseRows, passLine, releaseLine, reviewersLine, reviewState, when } from "./qualityFormat";
 
 const result = (caseId: string, passed: boolean, extra: Partial<EvalResultRow> = {}): EvalResultRow => ({
   target: "r9",
@@ -33,6 +33,21 @@ describe("quality screen", () => {
     expect(reviewState({ cases: 35, generated: 35, unreviewedGenerated: 0 })).toEqual({ label: "reviewed (35 AI cases)", kind: "ok" });
     expect(reviewState({ cases: 35, generated: 35, unreviewedGenerated: 3 }).kind).toBe("warning");
     expect(reviewState({ cases: 4, generated: 0, unreviewedGenerated: 0 }).label).toBe("written by people");
+  });
+
+  it("names reviewers and never attributes unrecorded reviews", () => {
+    expect(reviewersLine({ reviewers: [{ by: "ana", cases: 30 }], reviewedWithoutReviewer: 5 })).toBe(
+      "reviewed by ana (30); reviewer not recorded (5)",
+    );
+    expect(reviewersLine({ reviewers: [], reviewedWithoutReviewer: 35 })).toBe("reviewer not recorded (35)");
+    expect(reviewersLine({ reviewers: [], reviewedWithoutReviewer: 0 })).toBe("");
+    const turns = [{ user: "q" }];
+    expect(
+      caseReview({ id: "a", turns, generatedBy: "m", reviewed: true, reviewedBy: "ana", reviewedAt: "2026-12-14T18:00:00+00:00" }),
+    ).toBe("AI, reviewed by ana, 2026-12-14 18:00 UTC");
+    expect(caseReview({ id: "b", turns, generatedBy: "m", reviewed: true })).toBe("AI, reviewed (reviewer not recorded)");
+    expect(caseReview({ id: "c", turns, generatedBy: "m" })).toBe("AI, not reviewed");
+    expect(caseReview({ id: "d", turns })).toBe("");
   });
 
   it("counts passed cases with the rate", () => {

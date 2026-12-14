@@ -879,6 +879,9 @@ export interface EvalDataset {
   /** ADR-0030: AI-generated cases, and those no person edited or approved yet. */
   generated?: number;
   unreviewedGenerated?: number;
+  /** ADR-0049: reviewed cases per reviewer, and those reviewed before reviewers were recorded. */
+  reviewers?: { by: string; cases: number }[];
+  reviewedWithoutReviewer?: number;
 }
 
 /** One evaluation case as stored (ADR-0018, ADR-0030). `expect` keeps every check, edited or not. */
@@ -891,6 +894,9 @@ export interface EvalCase {
   turns: { user: string; decision?: "confirm" | "decline"; expect?: Record<string, unknown> }[];
   generatedBy?: string;
   reviewed?: boolean;
+  /** Set by the server when the case is saved reviewed (ADR-0049); absent: reviewed before reviewers were recorded. */
+  reviewedBy?: string;
+  reviewedAt?: string;
 }
 
 /** A project's quality (ADR-0048): golden sets with every version, evaluations, and each release's evidence. */

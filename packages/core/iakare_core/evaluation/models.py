@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
@@ -119,6 +120,10 @@ class Case(_Strict):
     # approves it. Defaults are left out of the dataset hash, so existing datasets keep theirs.
     generatedBy: Annotated[str, StringConstraints(min_length=1, max_length=200)] | None = None
     reviewed: bool = False
+    # Who marked it reviewed, and when (ADR-0049). Set by the server when a version is saved, never taken from a file;
+    # left out of the dataset hash. None on a reviewed case: reviewed before reviewers were recorded.
+    reviewedBy: Annotated[str, StringConstraints(min_length=1, max_length=120)] | None = None
+    reviewedAt: AwareDatetime | None = None
 
     def assertion_count(self) -> int:
         return sum(t.expect.count() for t in self.turns)
@@ -172,9 +177,37 @@ def parse_jsonl(text: str) -> tuple[list[Case], list[LineError]]:
     return cases, errors
 
 
+REVIEW_STAMP = frozenset({"reviewedBy", "reviewedAt"})
+
+
 def dataset_hash(cases: list[Case]) -> str:
-    body = [c.model_dump(mode="json", exclude_defaults=True) for c in cases]
+    """The content of the cases; who reviewed them is not content, so re-saving the same cases keeps the version."""
+    body = [c.model_dump(mode="json", exclude_defaults=True, exclude=set(REVIEW_STAMP)) for c in cases]
     return "sha256:" + hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _content(case: Case) -> dict[str, Any]:
+    return case.model_dump(mode="json", exclude_defaults=True, exclude={"reviewed", *REVIEW_STAMP})
+
+
+def stamp_reviews(cases: list[Case], previous: list[Case], reviewer: str, now: datetime) -> list[Case]:
+    """Who reviewed each case (ADR-0049), decided by the server, never by the file.
+
+    A case that was reviewed in the previous version of the dataset, with the same content, keeps its reviewer (or
+    none, if it was reviewed before reviewers were recorded). A case reviewed now, or changed since, is stamped with
+    the person saving this version: they answer for it. An unreviewed case has no reviewer."""
+    before = {c.id: c for c in previous}
+    out: list[Case] = []
+    for case in cases:
+        stamp: dict[str, Any] = {"reviewedBy": None, "reviewedAt": None}
+        if case.reviewed:
+            prev = before.get(case.id)
+            if prev is not None and prev.reviewed and _content(prev) == _content(case):
+                stamp = {"reviewedBy": prev.reviewedBy, "reviewedAt": prev.reviewedAt}
+            else:
+                stamp = {"reviewedBy": reviewer, "reviewedAt": now}
+        out.append(case.model_copy(update=stamp))
+    return out
 
 
 def dump_jsonl(cases: list[Case]) -> str:

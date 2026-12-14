@@ -146,6 +146,10 @@ an old or wrong version aside in **Quality** (`PATCH …/eval/datasets/{id}` `{"
 readable, but no new run starts on it and it is not release evidence. The release plan uses the newest active
 version (ADR-0046, ADR-0048).
 
+**Who reviewed.** When a version is saved, every case marked reviewed that was not reviewed before, or that changed,
+gets `reviewedBy` (the person saving it) and `reviewedAt`. An unchanged reviewed case keeps its reviewer. These fields
+in an uploaded file are ignored: the server decides (ADR-0049).
+
 ## 4. Read the report
 
 Per version: cases passed, checks passed, writes without confirmation, provider errors per turn (by code), unstable

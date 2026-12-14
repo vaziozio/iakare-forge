@@ -1,4 +1,4 @@
-import type { EvalResultRow, QualityDatasetVersion, QualityRun, QualityStack } from "../api/client";
+import type { EvalCase, EvalResultRow, QualityDatasetVersion, QualityRun, QualityStack } from "../api/client";
 
 /** "2026-12-14 14:33 UTC": the API stores UTC; the screen says so instead of guessing a zone. */
 export function when(iso: string | null | undefined): string {
@@ -18,6 +18,21 @@ export function reviewState(v: Pick<QualityDatasetVersion, "cases" | "generated"
   if (pending > 0) return { label: `${pending} of ${generated} AI cases not reviewed`, kind: "warning" };
   if (generated > 0) return { label: `reviewed (${generated} AI cases)`, kind: "ok" };
   return { label: "written by people", kind: "muted" };
+}
+
+/** "reviewed by ana (30), bruno (5); reviewer not recorded (2)": cases reviewed before reviewers were recorded are counted apart, never attributed. */
+export function reviewersLine(v: Pick<QualityDatasetVersion, "reviewers" | "reviewedWithoutReviewer">): string {
+  const named = (v.reviewers ?? []).map((r) => `${r.by} (${r.cases})`);
+  const parts = named.length ? [`reviewed by ${named.join(", ")}`] : [];
+  if (v.reviewedWithoutReviewer) parts.push(`reviewer not recorded (${v.reviewedWithoutReviewer})`);
+  return parts.join("; ");
+}
+
+/** The review badge of one case: who and when, or that nobody was recorded. */
+export function caseReview(c: EvalCase): string {
+  if (!c.reviewed) return c.generatedBy ? "AI, not reviewed" : "";
+  const who = c.reviewedBy ? `reviewed by ${c.reviewedBy}, ${when(c.reviewedAt)}` : "reviewed (reviewer not recorded)";
+  return c.generatedBy ? `AI, ${who}` : who;
 }
 
 /** "35/35 cases (100%)" for one target of a run; "—" before the run finished. */

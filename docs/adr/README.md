@@ -49,3 +49,4 @@
 | [0046](0046-release-policy-gates-the-release.md) | A project's release policy gates the release: the plan carries the version's latest qualifying evaluation (reviewed golden set, every case), gated again with the admins' checks; blocker otherwise, override by a project admin with a reason |
 | [0047](0047-runtime-app-catalog.md) | The runtime lists released apps for channels (`GET /runtime/v1/apps`), with the session values each needs, read from the released version |
 | [0048](0048-project-quality-and-inactive-golden-sets.md) | A project's Quality screen: golden sets with every version, evaluations with every case, each release's evidence; a golden-set version is set aside (inactive) by a project admin, never deleted |
+| [0049](0049-who-reviewed-each-golden-set-case.md) | The server records who reviewed each golden-set case and when (never taken from a file), kept while the case is unchanged; not part of the dataset hash |

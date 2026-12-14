@@ -8,22 +8,25 @@ arguments or tool results.
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from iakare_api.db import ACTOR_KEY
 from iakare_api.errors import ProblemError
 from iakare_api.models import EvalDataset, EvalResult, EvalRun, EvalScore, Run, Stack, utcnow
 from iakare_api.runtime import budgets, scoring, serving, sessions
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_api.runtime.secret_store import make_lookup
+from iakare_api.services import SYSTEM_ACTOR
 from iakare_core.evaluation import files
 from iakare_core.evaluation import judge as judging
 from iakare_core.evaluation import retrieval as retrieval_metrics
 from iakare_core.evaluation.assertions import AssertionResult, ObservedCall, TurnObservation, check, invariant
-from iakare_core.evaluation.models import Case, dataset_hash
+from iakare_core.evaluation.models import Case, dataset_hash, stamp_reviews
 from iakare_core.evaluation.report import Environment, Policy, RunConfig, build_report
 from iakare_core.registry.loader import Registry
 from iakare_runtime.actions import Decision
@@ -63,6 +66,9 @@ def add_file(session: Session, stack: Stack, name: str, data: bytes, fmt: files.
     )
     if latest is not None and latest.content_hash == digest:
         return latest, False
+    # ADR-0049: the reviewer of each case is whoever saves it reviewed (the same actor the audit log records).
+    reviewer = str(session.info.get(ACTOR_KEY, SYSTEM_ACTOR))
+    cases = stamp_reviews(cases, dataset_cases(latest) if latest else [], reviewer, datetime.now(UTC))
     row = EvalDataset(
         tenant_id=stack.tenant_id,
         stack_id=stack.id,
@@ -103,6 +109,11 @@ def dataset_out(row: EvalDataset) -> dict[str, Any]:
         # ADR-0030: AI-generated cases, and those no person edited or approved yet.
         "generated": sum(1 for c in cases if c.generatedBy),
         "unreviewedGenerated": sum(1 for c in cases if c.generatedBy and not c.reviewed),
+        # ADR-0049: reviewed cases per reviewer; those reviewed before reviewers were recorded have none.
+        "reviewers": [
+            {"by": who, "cases": n} for who, n in Counter(c.reviewedBy for c in cases if c.reviewed and c.reviewedBy).most_common()
+        ],
+        "reviewedWithoutReviewer": sum(1 for c in cases if c.reviewed and not c.reviewedBy),
         "tags": sorted({t for c in cases for t in c.tags}),
         "createdAt": row.created_at.isoformat(),
     }

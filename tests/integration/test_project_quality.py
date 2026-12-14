@@ -3,6 +3,8 @@ back, and the overview shows the versions, who saved them, the evaluations and t
 
 from __future__ import annotations
 
+import json
+
 from tests.integration.test_deploy_api import plan
 from tests.integration.test_online_eval import online  # noqa: F401 - the fixture is used by name
 from tests.integration.test_release_gate import POLICY, evaluate, upload
@@ -58,3 +60,29 @@ def test_versions_are_kept_set_aside_and_shown_with_their_evaluations(online):  
     assert client.patch(url, json={"status": "active"}).json()["status"] == "active"
     assert plan(client, sid)["plan"]["quality"]["evidence"]["runId"] == run
     assert client.patch(url, json={"status": "deleted"}).status_code == 422  # nothing is ever deleted
+
+
+def test_the_server_records_who_reviewed_each_case(online):  # noqa: F811
+    client, _, sid, _, _ = online()
+
+    def save(cases: list[dict]) -> dict:
+        r = client.post(f"/api/v1/stacks/{sid}/eval/datasets", params={"name": "g"}, content="\n".join(json.dumps(c) for c in cases))
+        assert r.status_code in (200, 201), r.text
+        return dict(r.json())
+
+    turn = [{"user": "hi"}]
+    v1 = save(
+        [
+            {"id": "a", "turns": turn, "generatedBy": "m", "reviewed": True, "reviewedBy": "the-ceo"},  # a file cannot name a reviewer
+            {"id": "b", "turns": turn, "generatedBy": "m"},
+        ]
+    )
+    assert v1["reviewers"] == [{"by": "local-user", "cases": 1}] and v1["reviewedWithoutReviewer"] == 0
+    first = {c["id"]: c for c in client.get(f"/api/v1/stacks/{sid}/eval/datasets/{v1['id']}").json()["items"]}
+    assert first["a"]["reviewedBy"] == "local-user" and "reviewedBy" not in first["b"]
+
+    # The next version reviews b; a is unchanged and keeps its first stamp.
+    v2 = save([dict(first["a"]), {"id": "b", "turns": turn, "generatedBy": "m", "reviewed": True}])
+    second = {c["id"]: c for c in client.get(f"/api/v1/stacks/{sid}/eval/datasets/{v2['id']}").json()["items"]}
+    assert second["a"]["reviewedAt"] == first["a"]["reviewedAt"] and second["b"]["reviewedBy"] == "local-user"
+    assert save([dict(second["a"]), dict(second["b"])])["version"] == 2  # same content: the reviewer is not content

@@ -5,6 +5,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- Who reviewed each golden-set case (ADR-0049). Saving a version stamps every case reviewed now, or changed since the
+  previous version, with the person saving it and the time (UTC). An unchanged case keeps its reviewer. A reviewer named
+  in an uploaded file is ignored. The stamp is not part of the dataset hash. Quality shows each case's reviewer and
+  each version's reviewers. Cases reviewed before this change say "reviewer not recorded".
 - Quality screen per project (ADR-0048), from the home page, the editor menu or `#quality`
   (`GET /api/v1/projects/{id}/quality`). It shows:
   - each golden set with every version: status, cases, review state, who saved it and when, and the evaluations that

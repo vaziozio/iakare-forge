@@ -21,7 +21,8 @@ FORMATS: tuple[Format, ...] = ("json", "jsonl", "csv", "xlsx")
 SEP = " | "
 MAX_ROWS = 2000
 MAX_XLSX_UNCOMPRESSED = 20 * 1024 * 1024
-CASE_COLUMNS = ["id", "tags", "principal", "now", "sessionValues", "generatedBy", "reviewed"]
+# reviewedBy/reviewedAt are exported to be read; on import they are ignored: the server decides who reviewed (ADR-0049).
+CASE_COLUMNS = ["id", "tags", "principal", "now", "sessionValues", "generatedBy", "reviewed", "reviewedBy", "reviewedAt"]
 TURN_COLUMNS = ["user", "decision", "expectedAnswer", "relevantDocuments", "answerContains", "stopReason", "minCitations", "rubric"]
 COLUMNS = CASE_COLUMNS + TURN_COLUMNS + ["expectOther"]
 _LISTS = ("relevantDocuments", "answerContains")
@@ -42,6 +43,8 @@ def _rows(cases: list[Case]) -> list[dict[str, str]]:
                 row["sessionValues"] = json.dumps(data["sessionValues"], ensure_ascii=False) if data.get("sessionValues") else ""
                 row["generatedBy"] = data.get("generatedBy", "")
                 row["reviewed"] = "true" if data.get("reviewed") else ""
+                row["reviewedBy"] = data.get("reviewedBy", "")
+                row["reviewedAt"] = data.get("reviewedAt", "")
             row["user"] = turn["user"]
             row["decision"] = turn.get("decision", "")
             expect = dict(turn.get("expect", {}))

@@ -100,7 +100,11 @@ def test_generate_review_save_and_run_a_golden_set(gs):
     xlsx = client.get(f"{url}/datasets/{ds['id']}", params={"format": "xlsx"})
     assert xlsx.headers["content-type"].startswith("application/vnd.openxmlformats")
     back = client.post(f"{url}/datasets/preview", params={"format": "xlsx"}, content=xlsx.content).json()
-    assert back["lineErrors"] == [] and back["items"] == client.get(f"{url}/datasets/{ds['id']}").json()["items"]
+    stored = client.get(f"{url}/datasets/{ds['id']}").json()["items"]
+    assert stored[0]["reviewedBy"] == "local-user" and "reviewedBy" not in stored[1]  # stamped by the server (ADR-0049)
+    # The round trip keeps the content; the reviewer columns are read on export and ignored on import.
+    unstamped = [{k: v for k, v in c.items() if k not in ("reviewedBy", "reviewedAt")} for c in stored]
+    assert back["lineErrors"] == [] and back["items"] == unstamped
     bad = client.post(f"{url}/datasets/preview", params={"format": "csv"}, content=b"id,user,minCitations\nx,q,many\n").json()
     assert bad["items"] == [] and bad["lineErrors"][0]["line"] == 2
 
