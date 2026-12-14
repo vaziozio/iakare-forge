@@ -110,6 +110,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   deadline (R3, against its own clock), the name against the employee's record (R7) and duplicates (R8). It answers
   `reimbursable: false` with the rules in `refused_by`. A small model counted days and compared names wrongly and
   proposed launches the policy denies; those checks no longer depend on the model. Both stacks pin the new schema hash.
+- Expense example: `expenses_limit` also takes the issuer's CNPJ and the item lines; the ERP refuses a receipt without
+  a CNPJ (R2) and items in its catalogue of non-reimbursable kinds (R6), and an R8 refusal names the expense that
+  already holds the receipt. The agent now only copies the receipt, applies no policy rule itself and cites the
+  receipt on every answer. With gpt-6-luna on the reviewed golden sets: PT 35/35 (gate passes), EN 34/35.
 - Judge prompt `judge-v3` (ADR-0037): faithfulness no longer counts what the answer says about itself (a refusal,
   "I did not find it") as a claim; the reason given for a refusal is still checked.
 - Offline evaluation no longer judges faithfulness or answer relevance on a platform text (withheld, no evidence,

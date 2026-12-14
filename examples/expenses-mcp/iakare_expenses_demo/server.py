@@ -38,6 +38,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import sqlite3
 import threading
 import unicodedata
@@ -112,7 +113,7 @@ class Expense(BaseModel):
 
 class Quote(BaseModel):
     receipt_id: str
-    reimbursable: bool = Field(description="False when the ERP refuses the receipt (R3, R7 or R8): propose nothing")
+    reimbursable: bool = Field(description="False when the ERP refuses the receipt (R2, R3, R6, R7 or R8): propose nothing")
     refused_by: list[str] = Field(default_factory=list, description="Why it is not reimbursable, one rule each")
     employee_id: str
     role: Role
@@ -133,6 +134,21 @@ def _folded(text: str) -> str:
     """A name compared as a person reads it: case, accents and spacing ignored."""
     plain = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
     return " ".join(plain.casefold().split())
+
+
+# R6 as the ERP's item catalogue knows it: words that mark an item line, in Portuguese and English, accents folded.
+# A demo catalogue, not a classifier: an item it does not know is not refused here.
+NON_REIMBURSABLE: dict[str, tuple[str, ...]] = {
+    "alcoholic drink": ("chope", "chopp", "cerveja", "vinho", "caipirinha", "whisky", "vodka", "gin", "beer", "wine", "cocktail"),
+    "fine": ("multa", "fine"),
+    "leisure": ("cinema", "ingresso", "show", "teatro", "passeio", "ticket", "concert", "movie", "tour"),
+    "gym": ("academia", "gym"),
+}  # fmt: skip
+
+
+def _non_reimbursable(item: str) -> str | None:
+    words = set(re.findall(r"[a-z]+", _folded(item)))
+    return next((kind for kind, marks in NON_REIMBURSABLE.items() if words & set(marks)), None)
 
 
 class NoExpense(BaseModel):
@@ -327,6 +343,8 @@ class Store:
         receipt_id: str,
         receipt_date: date,
         name_on_receipt: str,
+        issuer_cnpj: str | None,
+        items: list[str],
         category: Category,
         city: str,
         units: int,
@@ -337,17 +355,23 @@ class Store:
             emp = self._employee(employee_id)
             taken = self.db.execute("SELECT id FROM expenses WHERE receipt_id = ?", (receipt_id,)).fetchone()
         refused: list[str] = []
+        if issuer_cnpj is None or len(re.sub(r"\D", "", issuer_cnpj)) != 14:
+            refused.append("R2: the receipt has no CNPJ of the issuer; a receipt without one is not reimbursable.")
         today = self.now().astimezone(POLICY_TZ).date()
         age = (today - receipt_date).days
         if age < 0:
             refused.append(f"R3: the receipt date {receipt_date.isoformat()} is after today ({today.isoformat()}).")
         elif age > DEADLINE_DAYS:
             refused.append(f"R3: the receipt is {age} days old ({receipt_date.isoformat()}); the deadline is {DEADLINE_DAYS} days.")
+        for item in items:
+            kind = _non_reimbursable(item)
+            if kind is not None:
+                refused.append(f"R6: '{item.strip()}' is a {kind}, not reimbursable.")
         if _folded(name_on_receipt) != _folded(emp["name"]):
             refused.append("R7: the name on the receipt is not the employee's registered name.")
         if taken is not None:
             # The same answer launch gives, whoever launched it (R8).
-            refused.append(f"R8: receipt {receipt_id} was already launched; one expense per receipt.")
+            refused.append(f"R8: receipt {receipt_id} was already launched as {taken['id']}; one expense per receipt.")
         limit = limit_for(category, city, emp["role"])
         if limit is None:
             raise ToolError(f"No limit in the table for {category} in {city} for the role {emp['role']}.")
@@ -517,18 +541,22 @@ def build_server(*, db_path: str = ":memory:", clock: Clock | None = None, sandb
 
     @server.tool(
         title="Reimbursable amount of a receipt",
-        description="Whether one receipt is reimbursable and by how much, decided by the ERP. It checks the deadline "
-        "(R3: at most 60 days from the receipt date to today), the name on the receipt against the employee's record (R7) "
-        "and whether the receipt was already launched (R8); then the limit for the employee's role, the city and the "
-        "category, times the days or nights: the approved amount is the smaller of that and the receipt total (R4). Says "
-        "whether it goes to the manager and which rules to cite. reimbursable=false means propose nothing. Changes "
-        "nothing. Call it before proposing expenses_create.",
+        description="Whether one receipt is reimbursable and by how much, decided by the ERP. It checks the issuer's "
+        "CNPJ (R2), the deadline (R3: at most 60 days from the receipt date to today), the items (R6), the name on the "
+        "receipt against the employee's record (R7) and whether the receipt was already launched (R8); then the limit "
+        "for the employee's role, the city and the category, times the days or nights: the approved amount is the "
+        "smaller of that and the receipt total (R4). Says whether it goes to the manager and which rules to cite. "
+        "reimbursable=false means propose nothing. Changes nothing. Call it before proposing expenses_create.",
         annotations=_READ,
     )
     def expenses_limit(
         receipt_id: str = Field(pattern=r"^[Rr]-\d{4}$", description="The receipt number, e.g. R-2003"),
         receipt_date: date = Field(description="The receipt's issue date, as on the receipt (YYYY-MM-DD)"),
         name_on_receipt: str = Field(min_length=2, max_length=120, description="The customer name printed on the receipt"),
+        issuer_cnpj: str | None = Field(max_length=20, description="The issuer's CNPJ as printed; null when the receipt has none"),
+        items: list[str] = Field(
+            min_length=1, max_length=30, description="Every item line on the receipt, as printed (without the amounts)"
+        ),
         category: Category = Field(description="alimentacao (per day), hospedagem (per night) or transporte (per day)"),
         city: str = Field(min_length=2, max_length=60, description="City where the expense happened, as on the receipt"),
         units: int = Field(ge=1, le=30, description="Days (alimentacao, transporte) or nights (hospedagem)"),
@@ -540,6 +568,8 @@ def build_server(*, db_path: str = ":memory:", clock: Clock | None = None, sandb
             receipt_id=receipt_id,
             receipt_date=receipt_date,
             name_on_receipt=name_on_receipt,
+            issuer_cnpj=issuer_cnpj,
+            items=items,
             category=category,
             city=city,
             units=units,

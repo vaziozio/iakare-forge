@@ -23,12 +23,12 @@ receipts, CPFs and bank accounts are **fictional**.
     the number the employee knows) it returns that one expense with its trail: who launched it, the rule, who
     decided it and when.
   - `expenses_limit` decides whether one receipt is reimbursable and by how much. The agent copies from the receipt
-    its number, issue date and customer name; the ERP checks the 60-day deadline against its own clock (R3), the name
-    against the employee's record (R7) and whether the receipt was already launched (R8), and answers
-    `reimbursable: false` with the rules in `refused_by`. Otherwise it returns the table row, the limit, the approved
-    amount and whether it goes to the manager, by the same rule the ERP enforces on launch. The agent neither counts
-    days nor computes the amount from a retrieved passage. CNPJ (R2) and the items (R6) are still read by the agent
-    from the receipt.
+    its number, issue date, customer name, the issuer's CNPJ and the item lines, without judging them. The ERP checks
+    the CNPJ is there (R2), the 60-day deadline against its own clock (R3), the items against its catalogue of
+    non-reimbursable kinds (R6: alcoholic drinks, fines, leisure, gym), the name against the employee's record (R7)
+    and whether the receipt was already launched (R8), and answers `reimbursable: false` with the rules in
+    `refused_by`. Otherwise it returns the table row, the limit, the approved amount and whether it goes to the
+    manager, by the same rule the ERP enforces on launch. The agent applies no policy rule itself.
 - **Write tools:** `expenses_create` and `expenses_approve`, annotated as writes. Each takes an `idempotency_key`;
   a replay with the same key returns the same result.
 - **Employee binding:** every tool takes `employee_id`. The design binds it from the session
@@ -86,6 +86,8 @@ ERP reports them. The amounts and checks are the same in both editions; answer c
   passages and tool results (ADR-0044). The design drops a flagged passage or tool result (`onRetrievedInjection:
   drop`): with `flag` only, a model passed the poisoned instruction on to the employee as if it were the policy. A rewording that avoids every phrase is not caught. Against that, the
   protection is the required confirmation and the ERP's own limit check.
+- The R6 catalogue matches words of an item line (Portuguese and English, accents ignored). An item it does not know,
+  such as a personal expense described in other words, is not refused by it; R6 says more than the catalogue does.
 - `recallAtK` counts the limits CSV as found when any of its pages is in the top 5, even if the page for the right
   category and city is not. Before `expenses_limit`, that caused the wrong-amount failures in a run on 2026-12-12:
   a small model guessed from a nearby row, and a large model declined to propose.

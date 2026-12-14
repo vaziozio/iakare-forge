@@ -44,8 +44,8 @@ NAMES = {"fun-ana": "Ana Ribeiro", "fun-bruno": "Bruno Costa"}
 
 def quote(srv: MCPServer, receipt_id: str = "R-2001", receipt_date: str = "2026-11-18", **args: Any) -> tuple[bool, Any]:
     """expenses_limit for a receipt in the employee's own name, dated within the deadline unless told otherwise."""
-    name = args.pop("name_on_receipt", NAMES[args["employee_id"]])
-    return run(srv, "expenses_limit", receipt_id=receipt_id, receipt_date=receipt_date, name_on_receipt=name, **args)
+    receipt = {"name_on_receipt": NAMES[args["employee_id"]], "issuer_cnpj": "11.222.333/0001-81", "items": ["Almoço"]}
+    return run(srv, "expenses_limit", receipt_id=receipt_id, receipt_date=receipt_date, **(receipt | args))
 
 
 def test_annotations_declare_reads_and_writes():
@@ -96,9 +96,31 @@ def test_the_erp_refuses_late_foreign_and_duplicate_receipts_before_any_proposal
     assert ok and q["reimbursable"] is False and q["rule"] == "R7"
     ok, _ = create(srv)  # R-2001 launched
     ok, q = quote(srv, **base)
-    assert ok and q["reimbursable"] is False and q["rule"] == "R8"
+    assert ok and q["reimbursable"] is False and q["rule"] == "R8" and "D-" in q["refused_by"][0]
     ok, q = quote(srv, receipt_date="2026-01-02", name_on_receipt="Rafael Torres", **base)
     assert q["rule"] == "R3, R7, R8" and len(q["refused_by"]) == 3
+
+
+def test_the_erp_refuses_receipts_without_cnpj_or_with_non_reimbursable_items():
+    """R2 and R6: the agent copies the CNPJ and item lines; the ERP decides, in either language."""
+    srv = server()
+    base = {"category": "alimentacao", "city": "São Paulo", "units": 1, "amount_receipt_brl": 84.0, "employee_id": "fun-ana"}
+    ok, q = quote(srv, issuer_cnpj=None, **base)
+    assert ok and q["reimbursable"] is False and q["rule"] == "R2"
+    ok, q = quote(srv, issuer_cnpj="sem CNPJ", **base)
+    assert q["rule"] == "R2"
+    for items, kind in [
+        (["6 x Chope 300 ml"], "alcoholic drink"),
+        (["6 x Draft beer 300 ml"], "alcoholic drink"),
+        (["2 x Ingresso de cinema"], "leisure"),
+        (["Traffic fine (speeding) with a rental car"], "fine"),
+        (["Almoço", "Caipirinha"], "alcoholic drink"),
+    ]:
+        ok, q = quote(srv, items=items, **base)
+        assert ok and q["reimbursable"] is False and q["rule"] == "R6" and kind in q["refused_by"][0], items
+    for items in (["Almoço", "Sobremesa e café"], ["Dessert and coffee"], ["Ride airport → downtown"], ["Corridas do dia 05/12"]):
+        ok, q = quote(srv, items=items, **base)
+        assert ok and q["reimbursable"] is True, items
 
 
 def test_launch_rules_and_idempotency():

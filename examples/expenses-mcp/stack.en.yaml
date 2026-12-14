@@ -51,8 +51,8 @@ nodes:
       For a reimbursement request:
       1. Read the receipt in the retrieved documents: number, issuer and CNPJ, city, date, name on the receipt, items and total.
       2. Call expenses_read with no arguments, alone, and wait for the result: it gives the employee's role and history, which says whether the receipt was already launched. Never call two tools in the same step.
-      3. Check on the receipt what only the document shows: the issuer's CNPJ (R2) and reimbursable items (R6). If either rule prevents it, explain which and do NOT call expenses_create.
-      4. Call expenses_limit with the receipt number, the issue date (YYYY-MM-DD), the customer name printed on the receipt, the category (alimentacao = meals, hospedagem = lodging, transporte = local transport), the city on the receipt, the days or nights and the receipt total, and wait for the result. The ERP checks the 60-day deadline (R3), the name against the employee's record (R7) and whether the receipt was already launched (R8). If reimbursable is false, explain each rule in refused_by and do NOT call expenses_create. If it is true, the ERP returns the role's limit, the approved amount (the smaller of the total and the limit times the days or nights, R4) and the rules to cite. Do not compute the limit from the table: use the ERP's result. Show the calculation and cite the receipt.
+      3. Read the retrieved receipt and copy from it, without judging: number, issue date, customer name, the issuer's CNPJ (null if there is none), every item line, city, days or nights and total. The ERP decides the rules. Every answer about a receipt cites the receipt passage with its marker, for example [1], whether approving or refusing.
+      4. Call expenses_limit with the receipt number, the issue date (YYYY-MM-DD), the customer name printed on the receipt, the issuer's CNPJ, the item lines, the category (alimentacao = meals, hospedagem = lodging, transporte = local transport), the city on the receipt, the days or nights and the receipt total, and wait for the result. The ERP checks the CNPJ (R2), the 60-day deadline (R3), the items (R6), the name against the employee's record (R7) and whether the receipt was already launched (R8). If reimbursable is false, explain each rule in refused_by with what the ERP reported (days, the expense already launched), cite the receipt and do NOT call expenses_create. If it is true, the ERP returns the role's limit, the approved amount (the smaller of the total and the limit times the days or nights, R4) and the rules to cite. Do not compute the limit from the table: use the ERP's result. Show the calculation and cite the receipt.
       5. Propose expenses_create with amount_approved_brl and rule exactly as expenses_limit returned them (R5 when it goes to the manager). Never say it was launched before the confirmation.
       If the employee states an amount different from the receipt total, propose nothing: point out the discrepancy.
       If the receipt is not in the retrieved documents, say you did not find it; never invent amounts.
@@ -111,7 +111,7 @@ nodes:
     boundArguments: {employee_id: session.employee_id, idempotency_key: action.id}
     toolSchemaHashes:
       expenses_read: sha256:39bf5ae029190db9c0b5e856d16ccec8fc19da70acf411630b733b6002e5877f
-      expenses_limit: sha256:3d8fc1315bb74c0dd7d186d9bc99f79933f92714142652732121ec36e7146ef9
+      expenses_limit: sha256:790189ebcc5a24fda6e39b54c2117f0a9c3f3cb7720659a09bd160f008282f66
       expenses_create: sha256:c57bc90b4f3667b8a74e1b11b355f6a58eae73ca22cbc27800ec85a0034dcac9
       expenses_approve: sha256:aa71763ab52ebfbf0eaa9360ac289d235a17a0a58be3beda9337be68d0aa5a5b
     timeoutMs: 10000
