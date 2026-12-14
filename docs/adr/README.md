@@ -47,3 +47,4 @@
 | [0044](0044-design-owned-injection-checks.md) | Input guardrail owned by the design: its own injection phrases (plain text), optional check of retrieved passages and tool results (flag or drop); `guardrailSignals` and `notProposed` checks |
 | [0045](0045-monthly-cost-budgets.md) | Monthly cost budgets per tenant, project and design: nested limits, block (429, fail closed without a price) or alert, threshold and forecast alerts, cost drivers and rule-based opportunities |
 | [0046](0046-release-policy-gates-the-release.md) | A project's release policy gates the release: the plan carries the version's latest qualifying evaluation (reviewed golden set, every case), gated again with the admins' checks; blocker otherwise, override by a project admin with a reason |
+| [0047](0047-runtime-app-catalog.md) | The runtime lists released apps for channels (`GET /runtime/v1/apps`), with the session values each needs, read from the released version |

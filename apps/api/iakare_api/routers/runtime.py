@@ -21,7 +21,7 @@ from iakare_api.config import Settings
 from iakare_api.deps import get_registry, get_session, get_settings_dep
 from iakare_api.errors import ProblemError
 from iakare_api.models import Document, EvalScore, Job, Run
-from iakare_api.runtime import dashboard, facts, knowledge, scoring, serving, sessions
+from iakare_api.runtime import catalog, dashboard, facts, knowledge, scoring, serving, sessions
 from iakare_api.runtime.deps import RuntimeDeps, get_runtime
 from iakare_api.runtime.local_models import local_info
 from iakare_api.runtime.secret_store import delete_secret, list_refs, make_lookup, put_secret
@@ -402,6 +402,13 @@ def _invoke_body(run_row: Run, result: InvokeResult, principal: str) -> dict[str
         "pendingAction": result.pending_action,
         "action": result.action,
     }
+
+
+@runtime.get("/apps")
+def list_apps(auth: TenantRead, session: SessionDep, registry: RegistryDep) -> dict[str, Any]:
+    """The released apps the caller may run (ADR-0047), with the session values each needs: a channel lists them and
+    asks its user for exactly those. A design without a release is not listed."""
+    return {"items": catalog.apps(session, auth, registry), "environment": catalog.ENV}
 
 
 @runtime.post("/apps/{stack_id}/invoke")

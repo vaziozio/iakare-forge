@@ -1,0 +1,690 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Acme chat — an app outside the Forge</title>
+    <style>
+      :root {
+        --bg: #f6f7f9;
+        --card: #fff;
+        --ink: #1d2330;
+        --muted: #667085;
+        --line: #e2e5ea;
+        --accent: #2f5bd3;
+        --accent-soft: #e8eefc;
+        --warn: #9a6200;
+        --bad: #b42318;
+        --good: #067647;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font:
+          15px/1.45 system-ui,
+          sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+      }
+      header {
+        padding: 14px 20px;
+        background: var(--card);
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        gap: 12px;
+        align-items: baseline;
+      }
+      header small {
+        color: var(--muted);
+      }
+      main {
+        display: grid;
+        grid-template-columns: 260px minmax(0, 1fr) 340px;
+        gap: 16px;
+        padding: 16px 20px;
+        height: calc(100vh - 52px);
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 14px;
+        min-height: 0;
+        overflow-y: auto;
+      }
+      h2 {
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--muted);
+        margin: 0 0 8px;
+      }
+      h3 {
+        font-size: 13px;
+        margin: 14px 0 6px;
+      }
+      label {
+        display: block;
+        margin: 10px 0 4px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      select,
+      input,
+      button {
+        font: inherit;
+      }
+      select,
+      input {
+        width: 100%;
+        padding: 6px 8px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+      }
+      button {
+        padding: 6px 12px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: #fff;
+        cursor: pointer;
+      }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .meta {
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      /* Chat */
+      #chat {
+        display: flex;
+        flex-direction: column;
+        padding: 0;
+      }
+      #log {
+        flex: 1;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 14px;
+      }
+      .msg {
+        max-width: 78%;
+        padding: 8px 12px;
+        border-radius: 10px;
+        white-space: pre-wrap;
+      }
+      .user {
+        align-self: flex-end;
+        background: var(--accent-soft);
+      }
+      .bot {
+        align-self: flex-start;
+        background: #f1f2f4;
+        cursor: pointer;
+        border: 2px solid transparent;
+      }
+      .bot.selected {
+        border-color: var(--accent);
+      }
+      .sources {
+        margin-top: 6px;
+        font-size: 12px;
+        color: var(--muted);
+        white-space: normal;
+      }
+      .sources span {
+        display: inline-block;
+        margin-right: 6px;
+        padding: 1px 6px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: #fff;
+      }
+      .note {
+        align-self: center;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .error {
+        align-self: center;
+        color: var(--bad);
+        font-size: 13px;
+      }
+      .confirm {
+        margin-top: 8px;
+        padding: 8px;
+        border: 1px dashed var(--warn);
+        border-radius: 6px;
+        font-size: 13px;
+        white-space: normal;
+      }
+      .confirm dl {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 2px 10px;
+        margin: 6px 0 8px;
+      }
+      .confirm dt {
+        color: var(--muted);
+      }
+      .confirm dd {
+        margin: 0;
+      }
+      form {
+        display: flex;
+        gap: 8px;
+        border-top: 1px solid var(--line);
+        padding: 10px 14px;
+      }
+      form input {
+        flex: 1;
+      }
+
+      /* Details */
+      .kv {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 3px 10px;
+        font-size: 13px;
+        margin: 0;
+      }
+      .kv dt {
+        color: var(--muted);
+      }
+      .kv dd {
+        margin: 0;
+      }
+      ul.list {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        font-size: 13px;
+      }
+      ul.list li {
+        padding: 4px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .badge {
+        display: inline-block;
+        padding: 0 6px;
+        border-radius: 10px;
+        font-size: 11px;
+        border: 1px solid currentColor;
+      }
+      .ok {
+        color: var(--good);
+      }
+      .no {
+        color: var(--bad);
+      }
+      .pending {
+        color: var(--warn);
+      }
+      .cite {
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 8px;
+        margin-bottom: 8px;
+        font-size: 13px;
+      }
+      .cite strong {
+        display: block;
+        margin-bottom: 4px;
+      }
+      .cite p {
+        margin: 0;
+        white-space: pre-wrap;
+        color: #344054;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>Acme chat</strong>
+      <small
+        >a company app that uses the apps released in the Forge — it never talks
+        to a model itself</small
+      >
+    </header>
+    <main>
+      <aside class="card">
+        <h2>Assistant</h2>
+        <select id="app" aria-label="Assistant"></select>
+        <div id="appMeta" class="meta"></div>
+
+        <label for="user">Signed-in user (sent as X-Iakare-Principal)</label>
+        <input id="user" value="ana@acme.example" />
+
+        <div id="fields"></div>
+
+        <p style="margin-top: 14px">
+          <button id="reset">New conversation</button>
+        </p>
+        <p class="meta" id="session"></p>
+      </aside>
+
+      <section class="card" id="chat">
+        <div id="log"></div>
+        <form id="form">
+          <input id="text" autocomplete="off" placeholder="Type a message" />
+          <button class="primary" id="send">Send</button>
+        </form>
+      </section>
+
+      <aside class="card" id="details">
+        <h2>Details</h2>
+        <p class="meta">Select an answer to see how it was produced.</p>
+      </aside>
+    </main>
+
+    <script>
+      const $ = (id) => document.getElementById(id);
+      let catalog = [];
+      let current = null; // the app selected
+      let sessionId = null;
+      let busy = false;
+
+      // Values the company knows; a field per session value the selected app needs, prefilled when we know it.
+      const KNOWN = {
+        employee_id: "fun-ana", // the expense example's employee
+        customer_phone: "+55 11 90000-0001",
+        customer_name: "Ana Souza",
+        customer_id: "cust-ana",
+      };
+
+      // The Forge marks each grounded claim with [n]; the chat shows clean text and lists the sources apart.
+      const MARKER = /\s?\[(\d+)\](?:\[(\d+)\])*/g;
+      const clean = (text) =>
+        text.replace(MARKER, "").replace(/ +([.,;:!?])/g, "$1");
+
+      const el = (tag, attrs = {}, ...children) => {
+        const e = document.createElement(tag);
+        for (const [k, v] of Object.entries(attrs))
+          k === "class" ? (e.className = v) : (e[k] = v);
+        for (const c of children) e.append(c);
+        return e;
+      };
+
+      async function api(path, body) {
+        const init = body
+          ? {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(body),
+            }
+          : {};
+        const res = await fetch(path, init);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok)
+          throw new Error(
+            [data.title, data.detail].filter(Boolean).join(": ") ||
+              res.statusText,
+          );
+        return data;
+      }
+
+      function add(node) {
+        $("log").appendChild(node);
+        $("log").scrollTop = $("log").scrollHeight;
+        return node;
+      }
+      const note = (text, kind = "note") =>
+        add(el("div", { class: kind, textContent: text }));
+
+      async function loadApps() {
+        let items;
+        try {
+          items = (await api("/api/apps")).items;
+        } catch (e) {
+          if (!catalog.length)
+            $("appMeta").textContent = "Cannot reach the Forge: " + e.message;
+          return;
+        }
+        const before = new Set(catalog.map((a) => a.id));
+        const key = (list) =>
+          JSON.stringify(list.map((a) => [a.id, a.revision]));
+        const changed = key(items) !== key(catalog);
+        catalog = items;
+        if (!changed) return;
+        const sel = $("app");
+        const keep = sel.value;
+        sel.innerHTML = "";
+        if (!items.length)
+          sel.append(
+            el("option", { value: "", textContent: "No app released yet" }),
+          );
+        for (const a of items) {
+          sel.append(
+            el("option", {
+              value: a.id,
+              textContent:
+                `${a.name} (v${a.revision})` +
+                (a.runnable ? "" : " — cannot run"),
+            }),
+          );
+        }
+        for (const a of items)
+          if (before.size && !before.has(a.id))
+            note(`New assistant available: ${a.name} (v${a.revision})`);
+        sel.value = items.some((a) => a.id === keep)
+          ? keep
+          : items[0]?.id || "";
+        select(false);
+      }
+
+      function select(userChose) {
+        const next = catalog.find((a) => a.id === $("app").value) || null;
+        const switched = !current || !next || next.id !== current.id;
+        const newRevision =
+          current &&
+          next &&
+          next.id === current.id &&
+          next.revision !== current.revision;
+        current = next;
+        if (newRevision)
+          note(
+            `${next.name} was released as v${next.revision}; new messages use it.`,
+          );
+        if (!switched) return;
+        renderFields();
+        if (userChose || !sessionId) reset();
+      }
+
+      function renderFields() {
+        const box = $("fields");
+        box.innerHTML = "";
+        if (!current) {
+          $("appMeta").textContent = "";
+          return;
+        }
+        const released = new Date(current.releasedAt)
+          .toISOString()
+          .slice(0, 16)
+          .replace("T", " ");
+        $("appMeta").textContent =
+          `${current.projectName} · released ${released} UTC` +
+          (current.confirmTools.length ? " · asks before writing" : "");
+        for (const v of current.sessionValues) {
+          const input = el("input", { value: KNOWN[v.name] || "" });
+          input.dataset.key = v.name;
+          box.append(
+            el("label", {
+              textContent: `${v.name}${v.required ? "" : " (optional)"}`,
+              title: v.usedBy.join("\n"),
+            }),
+            input,
+          );
+        }
+        if (current.sessionValues.length)
+          box.append(
+            el("p", {
+              class: "meta",
+              textContent: "These values go to the tools, never to the model.",
+            }),
+          );
+      }
+
+      function values() {
+        const out = {};
+        for (const i of $("fields").querySelectorAll("input"))
+          if (i.value.trim()) out[i.dataset.key] = i.value.trim();
+        return out;
+      }
+
+      function reset() {
+        if (sessionId && current)
+          api("/api/end", {
+            appId: current.id,
+            sessionId,
+            user: $("user").value,
+          }).catch(() => {});
+        sessionId = null;
+        $("log").innerHTML = "";
+        $("session").textContent = "";
+        showDetails(null);
+        if (current) note(`Talking to ${current.name} (v${current.revision})`);
+      }
+
+      // ---- Details panel: how the selected answer was produced ----
+      function showDetails(r, bubble) {
+        document
+          .querySelectorAll(".bot.selected")
+          .forEach((b) => b.classList.remove("selected"));
+        if (bubble) bubble.classList.add("selected");
+        const d = $("details");
+        d.innerHTML = "";
+        d.append(el("h2", { textContent: "Details" }));
+        if (!r) {
+          d.append(
+            el("p", {
+              class: "meta",
+              textContent: "Select an answer to see how it was produced.",
+            }),
+          );
+          return;
+        }
+        const kv = el("dl", { class: "kv" });
+        const row = (k, v) =>
+          kv.append(el("dt", { textContent: k }), el("dd", { textContent: v }));
+        row("Version", `v${r.revision}`);
+        row("Model", r.model || "—");
+        row("Outcome", r.stopReason || "—");
+        if (r.latencyMs != null)
+          row("Latency", `${(r.latencyMs / 1000).toFixed(1)} s`);
+        row(
+          "Cost",
+          r.costUsd != null
+            ? `$${r.costUsd.toFixed(4)} (estimated)`
+            : "no price for this model",
+        );
+        d.append(kv);
+
+        d.append(el("h3", { textContent: `Sources (${r.citations.length})` }));
+        if (!r.citations.length)
+          d.append(
+            el("p", {
+              class: "meta",
+              textContent: r.noEvidence
+                ? "No document supports this answer."
+                : "This answer cites no document.",
+            }),
+          );
+        for (const c of r.citations) {
+          const where = c.page ? `${c.filename}, page ${c.page}` : c.filename;
+          d.append(
+            el(
+              "div",
+              { class: "cite" },
+              el("strong", { textContent: `[${c.n}] ${where}` }),
+              el("p", { textContent: c.text }),
+            ),
+          );
+        }
+        if (r.invalidCitations.length)
+          d.append(
+            el("p", {
+              class: "no meta",
+              textContent: `Markers with no source: ${r.invalidCitations.join(", ")}`,
+            }),
+          );
+
+        d.append(el("h3", { textContent: `Tools (${r.tools.length})` }));
+        const ul = el("ul", { class: "list" });
+        for (const t of r.tools) {
+          const cls =
+            t.status === "ok"
+              ? "ok"
+              : t.status === "pending"
+                ? "pending"
+                : "no";
+          const li = el(
+            "li",
+            {},
+            el("span", { class: `badge ${cls}`, textContent: t.status }),
+            ` ${t.tool}`,
+          );
+          if (t.ms != null)
+            li.append(
+              el("span", { class: "meta", textContent: ` · ${t.ms} ms` }),
+            );
+          if (t.reason)
+            li.append(el("div", { class: "meta", textContent: t.reason }));
+          ul.append(li);
+        }
+        if (!r.tools.length)
+          ul.append(
+            el("li", { class: "meta", textContent: "No tool called." }),
+          );
+        d.append(ul);
+
+        if (r.pendingAction || r.action) {
+          d.append(el("h3", { textContent: "Action" }));
+          if (r.pendingAction)
+            d.append(
+              el("p", {
+                class: "meta",
+                textContent: `${r.pendingAction.tool} waits for the user's confirmation.`,
+              }),
+            );
+          if (r.action) {
+            const ok = r.action.status === "executed";
+            d.append(
+              el(
+                "p",
+                {},
+                el("span", {
+                  class: `badge ${ok ? "ok" : "no"}`,
+                  textContent: r.action.status,
+                }),
+                ` ${r.action.tool || ""} — ${r.action.decision}`,
+              ),
+            );
+            if (r.action.reason)
+              d.append(
+                el("p", { class: "meta", textContent: r.action.reason }),
+              );
+          }
+        }
+        if (r.guardrails.length) {
+          d.append(el("h3", { textContent: "Guardrails" }));
+          for (const g of r.guardrails) {
+            d.append(
+              el(
+                "p",
+                {},
+                el("span", { class: "badge pending", textContent: g.outcome }),
+                ` ${g.check}`,
+                g.signals.length ? ` · ${g.signals.join(", ")}` : "",
+              ),
+            );
+          }
+        }
+      }
+
+      function confirmBox(p) {
+        const dl = el("dl");
+        for (const [k, v] of Object.entries(p.arguments))
+          dl.append(
+            el("dt", { textContent: k }),
+            el("dd", { textContent: String(v) }),
+          );
+        const yes = el("button", { class: "primary", textContent: "Confirm" });
+        const no = el("button", { textContent: "Decline" });
+        no.style.marginLeft = "6px";
+        const box = el(
+          "div",
+          { class: "confirm" },
+          el("strong", {
+            textContent: `Confirm ${p.tool.replaceAll("_", " ")}?`,
+          }),
+          dl,
+          yes,
+          no,
+        );
+        yes.onclick = (e) => (
+          e.stopPropagation(),
+          send("Yes, confirm.", { actionId: p.id, approve: true }, box)
+        );
+        no.onclick = (e) => (
+          e.stopPropagation(),
+          send("No, cancel it.", { actionId: p.id, approve: false }, box)
+        );
+        return box;
+      }
+
+      function showAnswer(r) {
+        const bubble = el("div", {
+          class: "msg bot",
+          textContent: clean(r.answer || "(no answer)"),
+        });
+        if (r.citations.length) {
+          const files = [...new Set(r.citations.map((c) => c.filename))];
+          bubble.append(
+            el(
+              "div",
+              { class: "sources" },
+              "Sources: ",
+              ...files.map((f) => el("span", { textContent: f })),
+            ),
+          );
+        }
+        if (r.pendingAction) bubble.append(confirmBox(r.pendingAction));
+        bubble.onclick = () => showDetails(r, bubble);
+        add(bubble);
+        showDetails(r, bubble);
+      }
+
+      async function send(text, decision, box) {
+        if (busy || !current) return;
+        busy = true;
+        $("send").disabled = true;
+        if (box)
+          box.querySelectorAll("button").forEach((b) => (b.disabled = true));
+        add(el("div", { class: "msg user", textContent: text }));
+        try {
+          const r = await api("/api/chat", {
+            appId: current.id,
+            user: $("user").value,
+            sessionId,
+            message: text,
+            sessionValues: values(),
+            decision,
+          });
+          sessionId = r.sessionId;
+          $("session").textContent = "conversation " + sessionId;
+          showAnswer(r);
+        } catch (e) {
+          note(e.message, "error");
+        } finally {
+          busy = false;
+          $("send").disabled = false;
+          $("text").focus();
+        }
+      }
+
+      $("form").onsubmit = (e) => {
+        e.preventDefault();
+        const text = $("text").value.trim();
+        if (!text) return;
+        $("text").value = "";
+        send(text);
+      };
+      $("app").onchange = () => select(true);
+      $("reset").onclick = reset;
+
+      loadApps();
+      setInterval(loadApps, 5000); // a newly released app shows up without a reload
+    </script>
+  </body>
+</html>

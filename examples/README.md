@@ -24,6 +24,9 @@ in the Run panel. Every booking waits for Confirm or a "sim".
 - 12 policies, 3 personal documents and one poisoned document;
 - a 100-case golden set (`eval/build_golden.py` writes it and audits it against the documents and the orders).
 
+`integration-app/` is a company chat **outside the Forge** (see `integration-app/README.md`). It lists the released apps
+from `GET /runtime/v1/apps`, asks for the session values each one needs and talks to the chosen one, server to server.
+
 `docs/` holds **fictional** sample documents (invented businesses; all figures made up) used for the live demo:
 upload `sample-travel-policy.txt` as visible to everyone and `sample-salary-bands.txt` as private to show access control;
 `salon-faq.txt` goes with the booking example.

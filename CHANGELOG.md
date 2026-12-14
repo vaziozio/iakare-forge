@@ -5,6 +5,12 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- Runtime app catalog (ADR-0047). `GET /runtime/v1/apps` lists the released apps the caller may run, with the session
+  values each one needs (read from the released version's bound tool arguments), its invoke URL and the tools that
+  ask for confirmation. A design without a release is not listed. `examples/integration-app` is a company chat outside
+  the Forge built on it: its menu and session fields come from the catalog, so a newly released app shows up without a
+  code change. The chat shows the answer without markers and its sources below; a side panel shows how the selected
+  answer was produced (version, model, tools, action, guardrails, cost, the cited passages).
 - Release policy per project (ADR-0046). Project admins set the checks a version must pass to be released
   (`PUT /api/v1/projects/{id}/release-policy`). The release plan carries the version's latest qualifying evaluation
   (finished, every case of the latest version of a fully reviewed golden set) gated again with those checks, and blocks
@@ -114,6 +120,9 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   only; nothing is integrated.
 
 ### Changed
+- Grounded answers put each source marker right after the claim it supports and never make it part of the sentence
+  ("source [1] says"), so a channel can hide the markers and list the sources apart. The citations and their checks
+  are unchanged.
 - Expense example: `expenses_limit` takes the receipt's number, issue date and customer name, and the ERP decides the
   deadline (R3, against its own clock), the name against the employee's record (R7) and duplicates (R8). It answers
   `reimbursable: false` with the rules in `refused_by`. A small model counted days and compared names wrongly and
