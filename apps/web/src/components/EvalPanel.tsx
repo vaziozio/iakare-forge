@@ -66,9 +66,10 @@ export function EvalPanel({ stackId, principal = "local-user", toolkits, evaluat
   const refresh = useCallback(async () => {
     try {
       const [d, r] = await Promise.all([api.evalDatasets(stackId), api.evalRuns(stackId)]);
-      setDatasets(d.items);
+      const active = d.items.filter((x) => x.status !== "inactive"); // ADR-0048: set aside, kept in Quality
+      setDatasets(active);
       setRuns(r.items);
-      setDatasetId((cur) => cur || d.items[0]?.id || "");
+      setDatasetId((cur) => (active.some((x) => x.id === cur) ? cur : active[0]?.id || ""));
     } catch (err) {
       setErrors(problemText(err));
     }

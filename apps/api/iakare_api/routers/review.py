@@ -56,6 +56,8 @@ def queue(auth: TenantRead, session: SessionDep) -> dict[str, Any]:
         if (row.stack_id, row.name) in seen:
             continue  # an older version: the newest one supersedes it
         seen.add((row.stack_id, row.name))
+        if row.status == "inactive":
+            continue  # ADR-0048: set aside, nothing waits on a person
         if not auth.can("stack:edit", project.id):
             continue  # reviewing saves a new version: editors only
         out = evaluation.dataset_out(row)

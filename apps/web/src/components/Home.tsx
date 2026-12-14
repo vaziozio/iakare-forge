@@ -12,6 +12,7 @@ export function Home(props: {
   groups: ProjectStacks[];
   onWizard: () => void;
   onHitl: () => void;
+  onQuality: () => void;
   onDemo: () => void;
   onLocalDemo: () => void;
   onBlank: () => void;
@@ -87,6 +88,12 @@ export function Home(props: {
           <button className="recent-item" onClick={props.onHitl}>
             <strong>HITL actions</strong>
             <span className="muted small">Work that waits on a person: golden-set cases to review, across every project.</span>
+          </button>
+          <button className="recent-item" onClick={props.onQuality}>
+            <strong>Quality</strong>
+            <span className="muted small">
+              Golden sets with every version, the evaluations run on them and what each release relied on.
+            </span>
           </button>
         </section>
 

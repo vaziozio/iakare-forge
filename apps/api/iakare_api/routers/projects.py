@@ -12,6 +12,7 @@ from iakare_api.config import Settings
 from iakare_api.deps import get_session, get_settings_dep
 from iakare_api.errors import ProblemError
 from iakare_api.models import Project, Stack
+from iakare_api.runtime import quality
 from iakare_api.schemas import ProjectCreate, ProjectOut, ProjectStatusUpdate, StackSummary
 from iakare_api.services import audit, get_project, to_summary
 from iakare_core.deploy import ReleasePolicy
@@ -90,6 +91,14 @@ def clear_release_policy(auth: ProjectManage, project_id: str, session: SessionD
         audit(session, auth.tenant, project.id, "project.release_policy.clear", "project", project.id)
         session.commit()
     return {"projectId": project.id, "policy": None, "canEdit": True}
+
+
+@router.get("/{project_id}/quality")
+def project_quality(auth: StackRead, project_id: str, session: SessionDep) -> dict[str, Any]:
+    """The project's golden sets with every version (active or not), the evaluations run on them and the evidence each
+    release relied on (ADR-0048). Read only."""
+    project = get_project(session, auth.tenant, project_id)
+    return quality.overview(session, project, auth.can("project:manage", project.id))
 
 
 @router.get("/{project_id}/stacks")

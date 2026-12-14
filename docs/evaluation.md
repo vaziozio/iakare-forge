@@ -141,6 +141,11 @@ iakare gate --stack <stackId> --run <runId> --junit eval.xml
 **API:** `POST /api/v1/stacks/{id}/eval/datasets?name=…` (body: the JSONL), `POST …/eval/runs`,
 `GET …/eval/runs/{runId}` (report), `GET …/eval/runs/{runId}/gate?format=junit`, `POST …/eval/runs/{runId}/cancel`.
 
+**Versions are kept.** Uploading under the same name adds version N+1; no version is deleted. A project admin can set
+an old or wrong version aside in **Quality** (`PATCH …/eval/datasets/{id}` `{"status": "inactive"}`): it stays
+readable, but no new run starts on it and it is not release evidence. The release plan uses the newest active
+version (ADR-0046, ADR-0048).
+
 ## 4. Read the report
 
 Per version: cases passed, checks passed, writes without confirmation, provider errors per turn (by code), unstable

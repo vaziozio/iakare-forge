@@ -5,6 +5,15 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- Quality screen per project (ADR-0048), from the home page, the editor menu or `#quality`
+  (`GET /api/v1/projects/{id}/quality`). It shows:
+  - each golden set with every version: status, cases, review state, who saved it and when, and the evaluations that
+    used it;
+  - each evaluation with every case (✓/✕ and the reasons) and its gate;
+  - each release with the evidence it relied on, or the override and its reason.
+- Golden-set versions can be set aside instead of deleted (ADR-0048): `PATCH …/eval/datasets/{id}` `{status: inactive}`,
+  by project admins, audited. An inactive version stays readable but is not evaluated, is never release evidence (the
+  plan uses the newest active version) and leaves the review queue; `active` brings it back. Migration 0018.
 - Runtime app catalog (ADR-0047). `GET /runtime/v1/apps` lists the released apps the caller may run, with the session
   values each one needs (read from the released version's bound tool arguments), its invoke URL and the tools that
   ask for confirmation. A design without a release is not listed. `examples/integration-app` is a company chat outside

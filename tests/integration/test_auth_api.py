@@ -51,6 +51,8 @@ EXPECTED: dict[tuple[str, str], str] = {
     ("PATCH", "/api/v1/projects/{project_id}"): "project:manage",
     ("GET", "/api/v1/projects/{project_id}/release-policy"): "stack:read",
     ("GET", "/runtime/v1/apps"): "tenant:read",
+    ("GET", "/api/v1/projects/{project_id}/quality"): "stack:read",
+    ("PATCH", "/api/v1/stacks/{stack_id}/eval/datasets/{dataset_id}"): "project:manage",
     ("PUT", "/api/v1/projects/{project_id}/release-policy"): "project:manage",
     ("DELETE", "/api/v1/projects/{project_id}/release-policy"): "project:manage",
     ("POST", "/api/v1/stacks"): "tenant:design",

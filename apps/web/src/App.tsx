@@ -5,6 +5,7 @@ import type { ProjectStacks } from "./components/Home";
 import { Canvas } from "./components/Canvas";
 import { DiagnosticsPanel } from "./components/DiagnosticsPanel";
 import { HitlScreen } from "./components/HitlScreen";
+import { QualityScreen } from "./components/QualityScreen";
 import { Home } from "./components/Home";
 import { Inspector } from "./components/Inspector";
 import { Palette } from "./components/Palette";
@@ -50,7 +51,7 @@ export function App() {
 }
 
 type Demo = false | "gemini" | "local";
-type View = { name: "home" } | { name: "wizard"; demo: Demo } | { name: "editor" } | { name: "hitl" };
+type View = { name: "home" } | { name: "wizard"; demo: Demo } | { name: "editor" } | { name: "hitl" } | { name: "quality" };
 
 function Studio() {
   const doc = useEditor((s) => s.doc);
@@ -145,6 +146,7 @@ function Studio() {
         const list = await refreshStacks(project.id);
         await refreshGroups();
         if (hash === "#hitl") setView({ name: "hitl" });
+        else if (hash === "#quality") setView({ name: "quality" });
         else if (hash === "#demo") setView({ name: "wizard", demo: "gemini" });
         else if (hash === "#demo-local") setView({ name: "wizard", demo: "local" });
         else if (linked && list.some((s) => s.id === linked)) await openStack(linked);
@@ -359,6 +361,14 @@ function Studio() {
     );
   }
 
+  if (view.name === "quality" && projectId) {
+    return (
+      <div className="app">
+        <QualityScreen projectId={projectId} onHome={goHome} onOpenStack={(id) => void openAnyStack(id)} />
+      </div>
+    );
+  }
+
   if (view.name === "home" || !projectId) {
     return (
       <div className="app">
@@ -368,6 +378,7 @@ function Studio() {
           onLocalDemo={() => setView({ name: "wizard", demo: "local" })}
           onWizard={() => setView({ name: "wizard", demo: false })}
           onHitl={() => setView({ name: "hitl" })}
+          onQuality={() => setView({ name: "quality" })}
           onBlank={() => void newStack()}
           onImport={(f) => void importFile(f)}
           onOpen={(id) => void openAnyStack(id)}
@@ -404,6 +415,7 @@ function Studio() {
       <TopBar
         latestRevision={latestRevision}
         onHitl={() => setView({ name: "hitl" })}
+        onQuality={() => setView({ name: "quality" })}
         busy={busy}
         paletteOpen={paletteOpen}
         runOpen={runOpen}

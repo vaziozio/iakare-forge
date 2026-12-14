@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from iakare_api.auth import StackEdit, StackRead
+from iakare_api.auth import ProjectManage, StackEdit, StackRead
 from iakare_api.config import Settings
 from iakare_api.deps import get_registry, get_session, get_settings_dep
 from iakare_api.errors import ProblemError
@@ -210,6 +210,26 @@ def get_dataset(
             files.export(cases, format), media_type=MEDIA[format], headers={"Content-Disposition": f'attachment; filename="{filename}"'}
         )
     return evaluation.dataset_out(row) | {"items": [c.model_dump(mode="json", exclude_defaults=True) for c in cases]}
+
+
+class DatasetStatusIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["active", "inactive"]
+    reason: str | None = Field(default=None, max_length=300)
+
+
+@router.patch("/datasets/{dataset_id}")
+def set_dataset_status(auth: ProjectManage, stack_id: str, dataset_id: str, body: DatasetStatusIn, session: SessionDep) -> dict[str, Any]:
+    """Set a golden-set version aside, or bring it back (ADR-0048). Nothing is deleted. An inactive version is not
+    evaluated and is never release evidence, so this is for project admins, like the release policy (ADR-0046)."""
+    stack = get_stack(session, auth.tenant, stack_id)
+    row = evaluation.get_dataset(session, stack, dataset_id)
+    if row.status != body.status:
+        row.status = body.status
+        detail = {"name": row.name, "version": row.version, "status": body.status, "reason": (body.reason or "").strip() or None}
+        audit(session, stack.tenant_id, stack.project_id, "eval.dataset.status", "eval_dataset", row.id, detail)
+        session.commit()
+    return evaluation.dataset_out(row)
 
 
 @router.post("/runs", status_code=status.HTTP_202_ACCEPTED)

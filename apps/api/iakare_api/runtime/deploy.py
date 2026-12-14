@@ -81,12 +81,14 @@ def release_policy(session: Session, stack: Stack) -> deploy.ReleasePolicy | Non
 def evidence(session: Session, stack: Stack, revision: int, policy: deploy.ReleasePolicy) -> tuple[deploy.Evidence | None, tuple[str, ...]]:
     """The version's latest qualifying evaluation (ADR-0046), or why none qualifies.
 
-    Qualifying: finished; on the latest version of one of the design's datasets (the one the policy names, if any);
+    Qualifying: finished; on the latest active version of one of the design's datasets (the one the policy names, if any);
     that version has no unreviewed AI-generated case, unless the policy allows them; every case ran (no tag filter);
     and this design's version is one of its targets. Older dataset versions do not count: a new version of the golden
     set asks for a new evaluation."""
     rows = session.scalars(
-        select(EvalDataset).where(EvalDataset.stack_id == stack.id).order_by(EvalDataset.name, EvalDataset.version.desc())
+        select(EvalDataset)
+        .where(EvalDataset.stack_id == stack.id, EvalDataset.status == "active")  # ADR-0048: inactive versions never count
+        .order_by(EvalDataset.name, EvalDataset.version.desc())
     ).all()
     latest: dict[str, EvalDataset] = {}
     for row in rows:

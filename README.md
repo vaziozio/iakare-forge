@@ -112,6 +112,10 @@ requests with 503 or 400 or went past the 30 s deadline during the recording; th
   evaluation on a reviewed golden set and blocks the approval without passing, fresh evidence. The policy may only
   warn instead, and a project admin may override it with a written reason, recorded in the plan and the audit log
   (ADR-0046).
+- **Quality per project** — one screen shows every golden set with all its versions (who saved each one and whether
+  people reviewed it), every evaluation with each case passed or failed and why, and what each release relied on. Old
+  versions are never deleted: a project admin sets one aside, and it stops counting for new evaluations and releases
+  (ADR-0048).
 - **Use released apps from your own systems** — `GET /runtime/v1/apps` lists the released apps a caller may run, with
   the session values each one needs (read from the design) and its invoke URL (ADR-0047). The example
   [`examples/integration-app`](examples/integration-app) is a company chat outside the Forge built on it: a newly
@@ -268,6 +272,7 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 - [x] Deployment plan with a hash, approval bound to that hash, local apply and verify of a release (ADR-0028).
 - [x] Release policy per project: a passing, fresh evaluation on a reviewed golden set gates the release (ADR-0046).
 - [x] Runtime app catalog for channels, with an example integration app outside the Forge (ADR-0047).
+- [x] Quality screen per project; golden-set versions set aside instead of deleted (ADR-0048).
 - [ ] Judge calibration and human review sampling.
 
 **M5 and later**

@@ -2189,3 +2189,93 @@ span.self-judged.small {
   color: var(--warn);
   margin-left: 4px;
 }
+
+/* Quality (ADR-0048) */
+.quality .hitl-top select {
+  max-width: 240px;
+}
+.quality-releases {
+  margin-bottom: 18px;
+}
+.quality h3 {
+  margin: 16px 0 6px;
+  font-size: 15px;
+}
+.quality-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+.quality-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+.quality-table th {
+  text-align: left;
+  color: var(--muted);
+  font-weight: 500;
+  border-bottom: 1px solid var(--border);
+  padding: 4px 8px 4px 0;
+}
+.quality-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 6px 8px 6px 0;
+  vertical-align: top;
+}
+.quality-table tr.inactive td {
+  opacity: 0.6;
+}
+.quality-table .badge {
+  margin-left: 6px;
+}
+.quality-actions {
+  white-space: nowrap;
+}
+.quality-actions button + button {
+  margin-left: 10px;
+}
+.quality-run {
+  cursor: pointer;
+}
+.quality-run:hover td {
+  background: var(--panel);
+}
+.quality-run-detail {
+  background: var(--panel);
+  padding: 8px 12px !important;
+}
+.quality-caselist {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 10px;
+  columns: 2;
+}
+.quality-caselist li {
+  break-inside: avoid;
+  padding: 2px 0;
+}
+.quality-caselist .fail-line {
+  color: #fca5a5;
+}
+.quality-cases {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  max-height: 420px;
+  overflow: auto;
+}
+.quality-cases ol {
+  margin: 0;
+  padding-left: 22px;
+}
+.quality-cases li {
+  margin-bottom: 8px;
+}
+.quality-turn {
+  margin-left: 4px;
+}

@@ -94,6 +94,7 @@ def dataset_out(row: EvalDataset) -> dict[str, Any]:
         "id": row.id,
         "name": row.name,
         "version": row.version,
+        "status": row.status or "active",
         "hash": row.content_hash,
         "cases": row.case_count,
         "turns": sum(len(c.turns) for c in cases),
@@ -125,6 +126,13 @@ def start_run(session: Session, stack: Stack, registry: Registry, config: RunCon
     """Resolve and check every target before anything runs: saved revisions that compile, in the same project, and
     every toolkit named by the environment present in each of them."""
     dataset = get_dataset(session, stack, config.datasetId)
+    if dataset.status == "inactive":
+        raise ProblemError(
+            409,
+            "This golden-set version is inactive",
+            f"{dataset.name} v{dataset.version} is kept for the record but not evaluated; a project admin can make it active "
+            "again in Quality.",
+        )
     cases = _selected(dataset_cases(dataset), config.tags)
     if not cases:
         raise ProblemError(422, "No cases to run", "No case of this dataset has one of the selected tags.")

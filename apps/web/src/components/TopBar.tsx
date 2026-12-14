@@ -13,6 +13,7 @@ interface Props {
   onToggleRunsView: () => void;
   onHome: () => void;
   onHitl: () => void;
+  onQuality: () => void;
   onTogglePalette: () => void;
   onSettings: () => void;
   onSave: () => void;
@@ -111,6 +112,7 @@ export function TopBar(p: Props) {
             <MenuItem label="Architecture settings" onPick={p.onSettings} hint="policies, requirements" close={close} />
             <MenuItem label="Run validation & record" onPick={p.onValidate} close={close} />
             <MenuItem label="HITL actions" onPick={p.onHitl} hint="work that waits on a person" close={close} />
+            <MenuItem label="Quality" onPick={p.onQuality} hint="golden sets, evaluations, release evidence" close={close} />
             <hr />
             <MenuItem
               label="Release…"

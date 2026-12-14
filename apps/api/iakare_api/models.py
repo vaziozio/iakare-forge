@@ -396,6 +396,9 @@ class EvalDataset(Base):
     content_hash: Mapped[str] = mapped_column(String(80))
     cases: Mapped[list[dict[str, Any]]] = mapped_column(JsonType)
     case_count: Mapped[int] = mapped_column(Integer)
+    # active | inactive (ADR-0048): an inactive version is kept and readable, but no new evaluation runs on it and it
+    # is not release evidence; versions are never deleted.
+    status: Mapped[str] = mapped_column(String(16), default="active", server_default="active")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     __table_args__ = (UniqueConstraint("stack_id", "name", "version", name="uq_eval_datasets_version"),)
 

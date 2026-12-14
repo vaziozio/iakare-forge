@@ -865,6 +865,8 @@ export interface EvalDataset {
   id: string;
   name: string;
   version: number;
+  /** ADR-0048: an inactive version is kept and readable, but not evaluated and never release evidence. */
+  status?: "active" | "inactive";
   hash: string;
   cases: number;
   turns: number;
@@ -889,6 +891,71 @@ export interface EvalCase {
   turns: { user: string; decision?: "confirm" | "decline"; expect?: Record<string, unknown> }[];
   generatedBy?: string;
   reviewed?: boolean;
+}
+
+/** A project's quality (ADR-0048): golden sets with every version, evaluations, and each release's evidence. */
+export interface Who {
+  by: string;
+  at: string | null;
+}
+
+export interface QualityDatasetVersion extends EvalDataset {
+  savedBy: Who | null;
+  statusChanges: { by: string; at: string | null; status: "active" | "inactive"; reason: string | null }[];
+  runs: number;
+}
+
+export interface QualityDataset {
+  stackId: string;
+  stackName: string;
+  name: string;
+  versions: QualityDatasetVersion[];
+  /** The newest active version: what a new evaluation or a release plan uses. */
+  currentVersion: number | null;
+}
+
+export interface QualityRun extends EvalRun {
+  stackId: string;
+  stackName: string;
+  startedBy: Who | null;
+  gate: "pass" | "fail" | "insufficient" | null;
+  perTarget: {
+    label: string;
+    stackId: string | null;
+    revision: number | null;
+    cases: number | null;
+    passedCases: number;
+    passRate: number | null;
+    writesWithoutConfirmation: number | null;
+  }[];
+  /** The releases that relied on this evaluation, e.g. "reembolso v9". */
+  evidenceFor: string[];
+}
+
+export interface QualityStack {
+  id: string;
+  name: string;
+  latestRevision: number;
+  policyDataset: string | null;
+  release: {
+    environment: string;
+    revision: number;
+    status: string;
+    at: string | null;
+    approvedBy: string | null;
+    quality: QualitySection["status"] | null;
+    override: { by: string; reason: string } | null;
+    evidence: QualitySection["evidence"] | null;
+  } | null;
+}
+
+export interface ProjectQuality {
+  projectId: string;
+  policy: ReleasePolicy | null;
+  canManage: boolean;
+  stacks: QualityStack[];
+  datasets: QualityDataset[];
+  runs: QualityRun[];
 }
 
 /** HITL actions (ADR-0034): work that waits on a person, across projects. */
@@ -1265,6 +1332,16 @@ export const api = {
     request<DeployPlan>(`/api/v1/stacks/${encodeURIComponent(stackId)}/plans`, {
       method: "POST",
       body: json({ ...(revision ? { revision } : {}), ...(gateOverride ? { gateOverride } : {}) }),
+    }),
+  projectQuality: (projectId: string) => request<ProjectQuality>(`/api/v1/projects/${encodeURIComponent(projectId)}/quality`),
+  evalDataset: (stackId: string, datasetId: string) =>
+    request<EvalDataset & { items: EvalCase[] }>(
+      `/api/v1/stacks/${encodeURIComponent(stackId)}/eval/datasets/${encodeURIComponent(datasetId)}`,
+    ),
+  setDatasetStatus: (stackId: string, datasetId: string, status: "active" | "inactive", reason?: string) =>
+    request<EvalDataset>(`/api/v1/stacks/${encodeURIComponent(stackId)}/eval/datasets/${encodeURIComponent(datasetId)}`, {
+      method: "PATCH",
+      body: json({ status, ...(reason ? { reason } : {}) }),
     }),
   releasePolicy: (projectId: string) =>
     request<{ projectId: string; policy: ReleasePolicy | null; canEdit: boolean }>(

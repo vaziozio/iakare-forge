@@ -1,0 +1,74 @@
+import type { EvalResultRow, QualityDatasetVersion, QualityRun, QualityStack } from "../api/client";
+
+/** "2026-12-14 14:33 UTC": the API stores UTC; the screen says so instead of guessing a zone. */
+export function when(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  // The API stores UTC; a time without a zone (SQLite) is UTC too, never the browser's local time.
+  const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
+  if (Number.isNaN(d.getTime())) return "—";
+  return `${d.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
+export type ReviewState = { label: string; kind: "ok" | "warning" | "muted" };
+
+/** Whether people stand behind a version's cases (ADR-0030): AI-generated cases count only once reviewed. */
+export function reviewState(v: Pick<QualityDatasetVersion, "cases" | "generated" | "unreviewedGenerated">): ReviewState {
+  const generated = v.generated ?? 0;
+  const pending = v.unreviewedGenerated ?? 0;
+  if (pending > 0) return { label: `${pending} of ${generated} AI cases not reviewed`, kind: "warning" };
+  if (generated > 0) return { label: `reviewed (${generated} AI cases)`, kind: "ok" };
+  return { label: "written by people", kind: "muted" };
+}
+
+/** "35/35 cases (100%)" for one target of a run; "—" before the run finished. */
+export function passLine(t: { cases: number | null; passedCases: number; passRate: number | null }): string {
+  if (t.cases === null || t.cases === undefined) return "—";
+  const pct = t.passRate === null ? "" : ` (${Math.round(t.passRate * 1000) / 10}%)`;
+  return `${t.passedCases}/${t.cases} cases${pct}`;
+}
+
+export interface CaseRow {
+  caseId: string;
+  tags: string[];
+  passed: boolean;
+  /** Passed repetitions of the case, out of `runs`. */
+  passedRuns: number;
+  runs: number;
+  /** Why it failed: run errors and failed checks, each once. */
+  failures: string[];
+}
+
+/** Every case of one target, failed first: the results of a run grouped by case across repetitions. */
+export function caseRows(results: EvalResultRow[], target: string): CaseRow[] {
+  const by = new Map<string, CaseRow>();
+  for (const r of results) {
+    if (r.target !== target) continue;
+    const row = by.get(r.caseId) ?? { caseId: r.caseId, tags: r.tags ?? [], passed: true, passedRuns: 0, runs: 0, failures: [] };
+    row.runs += 1;
+    if (r.passed) row.passedRuns += 1;
+    else row.passed = false;
+    const reasons = r.errorCode
+      ? [`run failed (${r.errorCode})${r.note ? `: ${r.note}` : ""}`]
+      : r.turns.flatMap((t) => t.assertions.filter((a) => !a.passed).map((a) => `turn ${t.turn} ${a.name}: ${a.reason ?? "failed"}`));
+    for (const x of reasons) if (!row.failures.includes(x)) row.failures.push(x);
+    by.set(r.caseId, row);
+  }
+  return [...by.values()].sort((a, b) => Number(a.passed) - Number(b.passed) || a.caseId.localeCompare(b.caseId));
+}
+
+/** One line on what a design's release relied on. */
+export function releaseLine(s: QualityStack): string {
+  const r = s.release;
+  if (!r) return `never released · latest saved v${s.latestRevision}`;
+  const base = `v${r.revision} released ${when(r.at)}${r.approvedBy ? ` · approved by ${r.approvedBy}` : ""}`;
+  if (r.override) return `${base} · released without passing evidence: "${r.override.reason}" (${r.override.by})`;
+  if (r.evidence)
+    return `${base} · evidence: ${r.evidence.dataset.name} v${r.evidence.dataset.version}, evaluated ${when(r.evidence.evaluatedAt)}`;
+  if (r.quality === "not_required" || r.quality === null) return `${base} · no release policy applied`;
+  return `${base} · quality ${r.quality}`;
+}
+
+/** The runs of one golden set (any version), newest first. */
+export function runsOf(runs: QualityRun[], stackId: string, name: string): QualityRun[] {
+  return runs.filter((r) => r.stackId === stackId && r.dataset.name === name);
+}
