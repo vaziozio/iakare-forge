@@ -280,7 +280,8 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 - [x] Database-level tenant isolation (PostgreSQL row-level security) (ADR-0032).
 - [x] OIDC tokens and roles per project in the API; audit records who acted and how (ADR-0032).
 - [x] Application keys for `/runtime/v1` (ADR-0051).
-- [ ] Browser login, members screen; *Ask as* recorded as impersonation; external KMS.
+- [x] Conversations bound to their caller; *Ask as* recorded as impersonation (ADR-0052).
+- [ ] Browser login, members screen; external KMS.
 - [ ] Load tests with published, reproducible results; infrastructure as code (OpenTofu); component marketplace.
 
 Details: [BACKLOG.md](BACKLOG.md) · Known limitations: [KNOWN_ISSUES.md](KNOWN_ISSUES.md) · Security: [SECURITY.md](SECURITY.md)

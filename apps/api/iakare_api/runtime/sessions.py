@@ -130,14 +130,23 @@ class DbActions:
         self.session.commit()
 
 
-def load_values(session: Session, stack: Stack, session_id: str) -> dict[str, str]:
-    rows = session.scalars(select(SessionValue).where(SessionValue.stack_id == stack.id, SessionValue.session_id == session_id))
+def owner_of(credential: str, principal: str) -> str:
+    """Who a conversation belongs to (ADR-0051, ADR-0052): the credential that calls and the end user it calls for."""
+    return f"{credential}|{principal}"[:200]
+
+
+def load_values(session: Session, stack: Stack, session_id: str, owner: str | None) -> dict[str, str]:
+    rows = session.scalars(
+        select(SessionValue).where(SessionValue.stack_id == stack.id, SessionValue.session_id == session_id, SessionValue.owner == owner)
+    )
     return {r.key: r.value for r in rows}
 
 
-def save_values(session: Session, stack: Stack, session_id: str, values: dict[str, str]) -> dict[str, str]:
+def save_values(session: Session, stack: Stack, session_id: str, values: dict[str, str], owner: str | None) -> dict[str, str]:
     """Merge new values into the session's (a value given again replaces the old one); at most MAX_VALUES keys."""
-    rows = session.scalars(select(SessionValue).where(SessionValue.stack_id == stack.id, SessionValue.session_id == session_id))
+    rows = session.scalars(
+        select(SessionValue).where(SessionValue.stack_id == stack.id, SessionValue.session_id == session_id, SessionValue.owner == owner)
+    )
     current = {r.key: r for r in rows}
     changed = False
     for key, value in values.items():
@@ -145,7 +154,9 @@ def save_values(session: Session, stack: Stack, session_id: str, values: dict[st
             if current[key].value != value:
                 current[key].value, current[key].updated_at, changed = value, utcnow(), True
         elif len(current) < MAX_VALUES:
-            current[key] = SessionValue(tenant_id=stack.tenant_id, stack_id=stack.id, session_id=session_id, key=key, value=value)
+            current[key] = SessionValue(
+                tenant_id=stack.tenant_id, stack_id=stack.id, session_id=session_id, key=key, value=value, owner=owner
+            )
             session.add(current[key])
             changed = True
     if changed:
@@ -154,10 +165,15 @@ def save_values(session: Session, stack: Stack, session_id: str, values: dict[st
     return {k: r.value for k, r in current.items()}
 
 
-def delete_session(session: Session, stack: Stack, session_id: str) -> dict[str, int]:
+def delete_session(session: Session, stack: Stack, session_id: str, owner: str | None = None) -> dict[str, int]:
+    """Delete a conversation. With `owner` (a request), only that owner's rows; without (the platform: evaluations),
+    every row of the session id."""
     counts = {}
     for name, model in (("turns", SessionTurn), ("values", SessionValue), ("actions", PendingActionRow)):
-        result = session.execute(delete(model).where(model.stack_id == stack.id, model.session_id == session_id))
+        where = [model.stack_id == stack.id, model.session_id == session_id]
+        if owner is not None:
+            where.append(model.owner == owner)
+        result = session.execute(delete(model).where(*where))
         counts[name] = int(getattr(result, "rowcount", 0) or 0)
     session.commit()
     return counts

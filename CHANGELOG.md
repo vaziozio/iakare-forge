@@ -5,6 +5,11 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- Conversations belong to their caller, and *Ask as* is on record (ADR-0052). Memory and session values now carry
+  their owner (credential and end user), like pending actions. Another key, end user or the studio with the same
+  session id sees nothing, and deleting a conversation deletes only the caller's own. A studio user running a
+  request as someone else is recorded on the run (`impersonatedBy`) and in the audit log (`run.ask_as`). The Runs
+  view has a Caller column. Open conversations restart once. Migration 0021.
 - Application keys (ADR-0051, ADR-0032 phase A3). An operator creates a key for one released app in Run → Release →
   Application keys. It is shown once, stored as a hash, and works only on `/runtime/v1` for that app. It can be
   revoked or set to expire, and has a rate per minute (429 over it). Every run records its key. By default a key's

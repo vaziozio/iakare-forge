@@ -423,3 +423,11 @@ def end_user(
 
 
 EndUser = Annotated[str, Depends(end_user)]
+
+
+def asked_as(principal: Principal, end_user: str) -> str | None:
+    """ADR-0052: the studio user behind an *Ask as* request (a person running it as another end user); None for a
+    request as oneself and for application keys, whose asserted end user is recorded with the key."""
+    if principal.app_key is not None or end_user == principal.user_id:
+        return None
+    return principal.user_id

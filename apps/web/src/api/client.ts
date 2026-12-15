@@ -702,6 +702,12 @@ export interface RunRow {
   noEvidence: boolean;
   createdAt: string;
   scores: { metric: string; source: string; status: string; score: number | null; reason: string | null }[];
+  /** The end user whose document access applied. */
+  principal?: string;
+  /** ADR-0052: the studio user who asked as `principal` (Ask as); null for a request as oneself. */
+  impersonatedBy?: string | null;
+  /** ADR-0051: the application key that made the request. */
+  appKeyId?: string | null;
 }
 
 export interface RunFilters {

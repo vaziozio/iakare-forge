@@ -241,16 +241,25 @@ class DbKnowledge:
 
 
 class DbMemory:
-    def __init__(self, session: Session, stack: Stack) -> None:
+    """Conversation memory of one owner (ADR-0052): another credential or end user with the same session id reads
+    nothing of it."""
+
+    def __init__(self, session: Session, stack: Stack, owner: str | None = None) -> None:
         self.session = session
         self.stack = stack
+        self.owner = owner
 
     def load(self, session_id: str, *, max_messages: int, ttl_seconds: int) -> list[ChatMessage]:
         since = utcnow() - timedelta(seconds=ttl_seconds)
         rows = list(
             self.session.scalars(
                 select(SessionTurn)
-                .where(SessionTurn.stack_id == self.stack.id, SessionTurn.session_id == session_id, SessionTurn.created_at >= since)
+                .where(
+                    SessionTurn.stack_id == self.stack.id,
+                    SessionTurn.session_id == session_id,
+                    SessionTurn.created_at >= since,
+                    SessionTurn.owner == self.owner,
+                )
                 .order_by(SessionTurn.created_at.desc())
                 .limit(max_messages)
             )
@@ -261,7 +270,14 @@ class DbMemory:
     def append(self, session_id: str, messages: list[ChatMessage]) -> None:
         for m in messages:
             self.session.add(
-                SessionTurn(tenant_id=self.stack.tenant_id, stack_id=self.stack.id, session_id=session_id, role=m.role, content=m.content)
+                SessionTurn(
+                    tenant_id=self.stack.tenant_id,
+                    stack_id=self.stack.id,
+                    session_id=session_id,
+                    role=m.role,
+                    content=m.content,
+                    owner=self.owner,
+                )
             )
 
 

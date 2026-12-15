@@ -164,8 +164,8 @@ CREATE POLICY tenant_isolation ON x
 both databases; the RLS tests run on PostgreSQL only. `docs/acceptance.md` will say so.
 
 ### 5. The data plane: application keys and asserted principals
-*Implemented by ADR-0051 (keys, `assertPrincipal`, confirmations bound to credential and end user); *Ask as*
-recorded as impersonation is still to do.*
+*Implemented by ADR-0051 (keys, `assertPrincipal`, confirmations bound to credential and end user) and ADR-0052
+(conversations bound to their owner, *Ask as* recorded).*
 
 - **Application keys.** `POST /api/v1/stacks/{id}/app-keys` (operator) creates a key. It is scoped to one stack and,
   optionally, one release.

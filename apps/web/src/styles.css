@@ -1527,6 +1527,9 @@ span.self-judged.small {
 .runs-table tbody tr.on {
   background: var(--panel-2);
 }
+.warning-text {
+  color: #fbbf24;
+}
 .bad-text {
   color: var(--bad);
 }

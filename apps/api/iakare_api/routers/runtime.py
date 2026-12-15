@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from iakare_api.auth import EndUser, SecretsManage, StackEdit, StackRead, StackRun, TenantDesign, TenantRead
+from iakare_api.auth import EndUser, SecretsManage, StackEdit, StackRead, StackRun, TenantDesign, TenantRead, asked_as
 from iakare_api.config import Settings
 from iakare_api.deps import get_registry, get_session, get_settings_dep
 from iakare_api.errors import ProblemError
@@ -439,15 +439,18 @@ async def invoke_app(
         decision=body.to_decision(),
         credential=auth.user_id,
         app_key_id=auth.app_key.key_id if auth.app_key else None,
+        impersonated_by=asked_as(auth, principal),
     )
     return _invoke_body(run_row, result, principal) | {"sessionId": session_id}
 
 
 @runtime.delete("/apps/{stack_id}/sessions/{session_id}")
-def delete_app_session(auth: StackRun, stack_id: str, session_id: str, session: SessionDep) -> dict[str, Any]:
-    """Delete a conversation: its memory, session values and actions (pending or decided)."""
+def delete_app_session(auth: StackRun, stack_id: str, session_id: str, session: SessionDep, principal: PrincipalDep) -> dict[str, Any]:
+    """Delete a conversation: its memory, session values and actions (pending or decided). Only the caller's own
+    (ADR-0052): the same credential and end user that wrote it."""
     stack = get_stack(session, auth.tenant, stack_id)
-    return {"sessionId": session_id, "deleted": sessions.delete_session(session, stack, session_id)}
+    owner = sessions.owner_of(auth.user_id, principal)
+    return {"sessionId": session_id, "deleted": sessions.delete_session(session, stack, session_id, owner)}
 
 
 CustomerId = Annotated[str, StringConstraints(min_length=1, max_length=200)]
@@ -545,6 +548,7 @@ async def invoke_app_stream(
                     decision=body.to_decision(),
                     credential=auth.user_id,
                     app_key_id=auth.app_key.key_id if auth.app_key else None,
+                    impersonated_by=asked_as(auth, principal),
                 )
                 await queue.put(("done", _invoke_body(run_row, result, principal) | {"sessionId": session_id}))
         except ProblemError as exc:
@@ -597,6 +601,9 @@ def run_detail(auth: StackRead, stack_id: str, run_id: str, session: SessionDep)
         "createdAt": row.created_at.isoformat(),
         "spans": row.spans or [],
         "source": row.source,
+        "principal": row.principal,
+        "impersonatedBy": row.impersonated_by,  # ADR-0052: Ask as
+        "appKeyId": row.app_key_id,  # ADR-0051
         "scores": scoring.scores_of(session, row.id),  # judged scores, online or offline (ADR-0021)
     }
 
@@ -659,6 +666,8 @@ def runs_list(
                 "scores": scores.get(r.id, []),
                 "revision": r.revision,
                 "principal": r.principal,
+                "impersonatedBy": r.impersonated_by,
+                "appKeyId": r.app_key_id,
                 "status": r.status,
                 "errorCode": r.error_code,
                 "model": r.model,

@@ -52,3 +52,4 @@
 | [0049](0049-who-reviewed-each-golden-set-case.md) | The server records who reviewed each golden-set case and when (never taken from a file), kept while the case is unchanged; not part of the dataset hash |
 | [0050](0050-keep-evaluation-answers-opt-in.md) | A project can keep the answers of its evaluation turns: opt-in, frozen per run, PII redacted, sealed, expiring, editors only, every read audited; never real requests or tool arguments |
 | [0051](0051-application-keys.md) | Application keys for `/runtime/v1`: one app, shown once, SHA-256 at rest, revocable, rate per key; anonymous unless the key may name the end user; confirmations bound to credential and end user |
+| [0052](0052-conversation-owner-and-ask-as.md) | A conversation (memory, values, pending actions) belongs to `<credential>|<end user>`; *Ask as* recorded on the run and in the audit log |

@@ -289,6 +289,8 @@ class Run(Base):
     source: Mapped[str] = mapped_column(String(10), default="request", server_default="request")
     # ADR-0051: the application key that made this request; None for the studio, evaluations and local mode
     app_key_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    # ADR-0052: *Ask as*: the studio user who ran this request as `principal` (another end user); None otherwise
+    impersonated_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
     # Estimated from the dated price table when the run ended (ADR-0022); None with the reason in cost_note.
     cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
     cost_note: Mapped[str | None] = mapped_column(String(160), nullable=True)  # price table version, or why not
@@ -328,6 +330,8 @@ class SessionTurn(Base):
     role: Mapped[str] = mapped_column(String(16))
     content: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # ADR-0052: "<credential>|<end user>" that wrote it; another owner reading the same session id sees nothing
+    owner: Mapped[str | None] = mapped_column(String(200), nullable=True)
     __table_args__ = (Index("ix_session_turns_session_created", "stack_id", "session_id", "created_at"),)
 
 
@@ -343,6 +347,7 @@ class SessionValue(Base):
     key: Mapped[str] = mapped_column(String(40))
     value: Mapped[str] = mapped_column(String(200))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    owner: Mapped[str | None] = mapped_column(String(200), nullable=True)  # ADR-0052, as SessionTurn.owner
     __table_args__ = (UniqueConstraint("stack_id", "session_id", "key", name="uq_session_values_key"),)
 
 

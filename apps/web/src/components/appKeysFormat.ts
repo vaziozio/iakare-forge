@@ -19,3 +19,10 @@ export function parseExpiry(raw: string): number | null | "invalid" {
   const n = Number(t);
   return Number.isInteger(n) && n >= 1 && n <= 365 ? n : "invalid";
 }
+
+/** Who made a run: an application key, a studio user asking as someone else (ADR-0052), or the user themselves. */
+export function callerLine(r: { principal?: string; impersonatedBy?: string | null; appKeyId?: string | null }): string {
+  if (r.appKeyId) return `app key · ${r.principal ?? "anonymous"}`;
+  if (r.impersonatedBy) return `${r.impersonatedBy} as ${r.principal ?? "?"}`;
+  return r.principal ?? "—";
+}

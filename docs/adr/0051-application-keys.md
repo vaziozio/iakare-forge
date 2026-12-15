@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-15
-- Implements: ADR-0032 §5, phase A3, except recording *Ask as* as impersonation, which is still to do
+- Implements: ADR-0032 §5, phase A3, with ADR-0052
 
 ## Context
 An application outside the studio (a company chat, a WhatsApp adapter, a backend) had two ways to call a released
@@ -71,12 +71,10 @@ calls each app with its own key. It sends the user only to keys that may name it
 development path.
 
 ## Not decided here
-- Recording the studio's *Ask as* as impersonation (the rest of A3).
+- Recording the studio's *Ask as* as impersonation: done in ADR-0052.
 - Verifying an end user's own token from the application's identity provider, instead of trusting the backend's
   claim.
-- Sessions bound to a key. A session id is random and at least 16 characters, and a key reaches only its own
-  design; but two keys of the same design that both knew a session id could both continue it. Confirmations are
-  bound; conversation memory is not yet.
+- Sessions bound to a key: done in ADR-0052 (memory and session values have an owner, like pending actions).
 - A rate limit shared across API processes.
 
 ## Consequences

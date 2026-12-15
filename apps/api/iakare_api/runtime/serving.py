@@ -17,6 +17,7 @@ from iakare_api.models import Document, Release, Run, Stack, StackRevision
 from iakare_api.runtime import budgets, facts, knowledge, sessions, telemetry
 from iakare_api.runtime.deps import RuntimeDeps
 from iakare_api.runtime.secret_store import make_lookup, stored_refs
+from iakare_api.services import audit
 from iakare_core import pricing
 from iakare_core.composition.flatten import flatten
 from iakare_core.ir.models import StackSpec
@@ -229,6 +230,7 @@ async def run(
     source: str = "request",
     credential: str | None = None,
     app_key_id: str | None = None,
+    impersonated_by: str | None = None,
 ) -> tuple[Run, InvokeResult]:
     """One request on a saved revision. `clock`, `toolkit_urls` (toolkit qid -> evaluation baseUrl) and
     `execute_writes` exist for evaluation runs (ADR-0018): they change where tools are reached and whether a confirmed
@@ -244,15 +246,16 @@ async def run(
         plan = replace(plan, toolkits=swapped)
     # ADR-0045: a spent blocking monthly budget (design, project or tenant) refuses the run before any call.
     budgets.enforce(session, stack, budgets.models_of([plan.model, *plan.fallbacks]))
+    # ADR-0051, ADR-0052: the conversation (memory, values, pending actions) belongs to the credential and end user
+    # that started it; another one with the same session id sees none of it.
+    owner = sessions.owner_of(credential or source, principal)
     values: dict[str, str] = {}
     if session_id:
         values = (
-            sessions.save_values(session, stack, session_id, session_values)
+            sessions.save_values(session, stack, session_id, session_values, owner)
             if session_values
-            else sessions.load_values(session, stack, session_id)
+            else sessions.load_values(session, stack, session_id, owner)
         )
-    # ADR-0051: a pending action belongs to the credential and end user that proposed it; only they decide it.
-    owner = f"{credential or source}|{principal}"[:200]
     actions = sessions.DbActions(session, stack, row.revision, owner) if session_id and (plan.toolkits or plan.longterm) else None
 
     tracer = Tracer()
@@ -269,6 +272,7 @@ async def run(
         no_evidence=False,
         source=source,
         app_key_id=app_key_id,
+        impersonated_by=impersonated_by,
     )
     try:
         model_provider = deps.provider_factory(model_kind(plan.model.component), plan.model.config, plan.model.credential_refs, lookup)
@@ -294,7 +298,7 @@ async def run(
                 embed_provider=embed_provider,
                 retriever=deps.index if plan.retrieval else None,
                 knowledge=knowledge.DbKnowledge(session, stack),
-                memory=knowledge.DbMemory(session, stack) if plan.memory else None,
+                memory=knowledge.DbMemory(session, stack, owner) if plan.memory else None,
                 facts=facts.DbFacts(session, stack, deps.session_key, facts.EVAL if source == "eval" else facts.LIVE, cipher=deps.cipher)
                 if plan.longterm
                 else None,
@@ -318,6 +322,7 @@ async def run(
         _cost(run_row, plan)
         session.rollback()
         session.add(run_row)
+        _audit_ask_as(session, stack, run_row)
         session.commit()
         _trace(deps, run_row, plan, started_ns, session_id, question, None)
         log.info(
@@ -341,6 +346,7 @@ async def run(
     run_row.spans = [asdict(s) for s in result.spans]
     _cost(run_row, plan)
     session.add(run_row)
+    _audit_ask_as(session, stack, run_row)
     session.commit()
     _trace(deps, run_row, plan, started_ns, session_id, question, result.answer)
     if source == "request" and plan.evaluation is not None and deps.online is not None:
@@ -350,6 +356,14 @@ async def run(
             session.rollback()
             log.exception("online evaluation offer failed run=%s", run_row.id)
     return run_row, result
+
+
+def _audit_ask_as(session: Session, stack: Stack, run_row: Run) -> None:
+    """ADR-0052: a studio user who ran a request as another end user is on record: on the run and in the audit log."""
+    if run_row.impersonated_by:
+        session.flush()  # the run id is the audit target
+        detail = {"principal": run_row.principal, "revision": run_row.revision, "status": run_row.status}
+        audit(session, stack.tenant_id, stack.project_id, "run.ask_as", "run", run_row.id, detail)
 
 
 def _cost(run_row: Run, plan: ServingPlan) -> None:

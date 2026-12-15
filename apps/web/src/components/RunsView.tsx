@@ -2,6 +2,7 @@
 // Nothing here is estimated in the browser, and no question, answer or tool data exists to show.
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { api, type Dashboard, type DashboardFigures, type RunDetail, type RunFilters, type RunRow } from "../api/client";
+import { callerLine } from "./appKeysFormat";
 import { BudgetPanel } from "./BudgetPanel";
 import { costSumText, rateText, usdText } from "./evalFormat";
 import { DAILY_METRICS, type Metric, niceMax, shortDay, traceLink } from "./runsFormat";
@@ -320,6 +321,7 @@ export function RunsView({ stackId }: { stackId: string }) {
               <th>When (UTC)</th>
               <th>Version</th>
               <th>Model</th>
+              <th>Caller</th>
               <th>Status</th>
               <th>Latency</th>
               <th>Tokens</th>
@@ -340,6 +342,12 @@ export function RunsView({ stackId }: { stackId: string }) {
                   <td>{r.createdAt.replace("T", " ").slice(0, 19)}</td>
                   <td>v{r.revision}</td>
                   <td>{r.model ?? "—"}</td>
+                  <td
+                    className={r.impersonatedBy ? "warning-text" : ""}
+                    title={r.impersonatedBy ? "Ask as: recorded in the audit log" : undefined}
+                  >
+                    {callerLine(r)}
+                  </td>
                   <td className={r.status === "succeeded" ? "" : "bad-text"}>
                     {r.status === "succeeded" ? "✓ succeeded" : `✕ ${r.errorCode ?? r.status}`}
                     {r.noEvidence ? " · no evidence" : ""}
@@ -361,7 +369,7 @@ export function RunsView({ stackId }: { stackId: string }) {
                 </tr>
                 {open?.id === r.id && (
                   <tr className="detail-row">
-                    <td colSpan={9}>
+                    <td colSpan={10}>
                       <div className="run-detail">
                         <div className="row">
                           <strong>Run {open.id.slice(0, 8)}</strong>
