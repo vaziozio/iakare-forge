@@ -227,6 +227,8 @@ async def run(
     toolkit_urls: dict[str, str] | None = None,
     execute_writes: bool = True,
     source: str = "request",
+    credential: str | None = None,
+    app_key_id: str | None = None,
 ) -> tuple[Run, InvokeResult]:
     """One request on a saved revision. `clock`, `toolkit_urls` (toolkit qid -> evaluation baseUrl) and
     `execute_writes` exist for evaluation runs (ADR-0018): they change where tools are reached and whether a confirmed
@@ -249,7 +251,9 @@ async def run(
             if session_values
             else sessions.load_values(session, stack, session_id)
         )
-    actions = sessions.DbActions(session, stack, row.revision) if session_id and (plan.toolkits or plan.longterm) else None
+    # ADR-0051: a pending action belongs to the credential and end user that proposed it; only they decide it.
+    owner = f"{credential or source}|{principal}"[:200]
+    actions = sessions.DbActions(session, stack, row.revision, owner) if session_id and (plan.toolkits or plan.longterm) else None
 
     tracer = Tracer()
     started = time.perf_counter()
@@ -264,6 +268,7 @@ async def run(
         citations=0,
         no_evidence=False,
         source=source,
+        app_key_id=app_key_id,
     )
     try:
         model_provider = deps.provider_factory(model_kind(plan.model.component), plan.model.config, plan.model.credential_refs, lookup)

@@ -25,9 +25,11 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from iakare_api import app_keys
+from iakare_api.app_keys import ANONYMOUS, KeyGrant
 from iakare_api.db import release
 from iakare_api.errors import ProblemError
-from iakare_api.models import EvalDataset, Membership, User
+from iakare_api.models import AppKey, EvalDataset, Membership, User
 from iakare_api.services import get_project, get_stack
 
 log = logging.getLogger("iakare.auth")
@@ -49,6 +51,9 @@ Permission = Literal[
     "stack:run",  # editor in the project: the data plane until application keys (phase A3)
     "deploy",  # operator in the project: plans, approval, apply, verify. Operator does not include editor.
 ]
+# What an application key may do (ADR-0051): run its app and see it in the catalog.
+KEY_PERMISSIONS: frozenset[str] = frozenset({"tenant:read", "stack:run"})
+KEY_PATH = "/runtime/v1/"
 # permission -> (where the role must be held, which roles grant it)
 #   tenant: in any project or for every project; tenant-wide: for every project; project: in the resource's project
 PERMISSIONS: dict[str, tuple[Literal["tenant", "tenant-wide", "project"], frozenset[Role]]] = {
@@ -71,13 +76,19 @@ class Principal:
     user_id: str
     tenant: str
     roles: Mapping[str | None, frozenset[Role]]
-    via: str  # local | token
+    via: str  # local | token | app-key
+    # ADR-0051: set for an application key, which holds no role: it runs one design and lists it, nothing else
+    app_key: KeyGrant | None = None
 
     def roles_in(self, project_id: str | None) -> frozenset[Role]:
         everywhere = self.roles.get(None, frozenset())
         return everywhere | self.roles.get(project_id, frozenset()) if project_id else everywhere
 
     def can(self, permission: Permission, project_id: str | None = None) -> bool:
+        if self.app_key is not None:
+            if permission not in KEY_PERMISSIONS:
+                return False
+            return PERMISSIONS[permission][0] != "project" or project_id == self.app_key.project_id
         where, granted = PERMISSIONS[permission]
         if where == "project":
             return bool(self.roles_in(project_id) & granted)
@@ -86,6 +97,8 @@ class Principal:
         return any(roles & granted for roles in self.roles.values())
 
     def visible(self, project_id: str) -> bool:
+        if self.app_key is not None:
+            return project_id == self.app_key.project_id
         return bool(self.roles_in(project_id))
 
     def check(self, permission: Permission, project_id: str | None = None, not_found: str = "Not found") -> None:
@@ -94,6 +107,8 @@ class Principal:
         if where == "project" and not self.visible(str(project_id)):
             raise ProblemError(404, not_found)
         if not self.can(permission, project_id):
+            if self.app_key is not None:
+                raise ProblemError(403, "Forbidden", "An application key only runs its app.")
             needed = " or ".join(sorted(granted - {"admin"}) or ["admin"])
             scope = "every project" if where == "tenant-wide" else "this project" if where == "project" else "a project"
             raise ProblemError(403, "Forbidden", f"This needs the {needed} role in {scope}.")
@@ -246,14 +261,43 @@ def current_principal(request: Request) -> Principal:
     if cached is not None:
         return cached
     settings = request.app.state.settings
-    if settings.auth_mode == "local":
-        if not request.app.state.local_policy.allows(request.client.host if request.client else None):
-            raise ProblemError(403, "Local mode", "The API runs without authentication and accepts loopback clients only.")
+    key = _app_key_token(request)
+    if settings.auth_mode == "local" and not request.app.state.local_policy.allows(request.client.host if request.client else None):
+        raise ProblemError(403, "Local mode", "The API runs without authentication and accepts loopback clients only.")
+    if key is not None:
+        principal = _key_principal(request, key)
+    elif settings.auth_mode == "local":
         principal = Principal(LOCAL_USER, settings.tenant_id, {None: frozenset({"admin"})}, via="local")
     else:
         principal = _token_principal(request)
     request.state.principal = principal
     return principal
+
+
+def _app_key_token(request: Request) -> str | None:
+    """An application key in `Authorization: Bearer`, in either mode; a JWT or no header gives None."""
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    token = token.strip()
+    return token if scheme.lower() == "bearer" and app_keys.is_app_key(token) else None
+
+
+def _key_principal(request: Request, key: str) -> Principal:
+    if not request.url.path.startswith(KEY_PATH):
+        raise ProblemError(403, "Forbidden", "Application keys work only on /runtime/v1.")
+    with request.app.state.db.auth() as session:
+        try:
+            row = app_keys.authenticate(session, key)
+        except app_keys.KeyRejected as exc:
+            log.info("application key rejected: %s", exc.reason)
+            raise ProblemError(401, "Invalid key", headers={"WWW-Authenticate": 'Bearer error="invalid_token"'}) from exc
+        grant = KeyGrant(row.id, row.project_id, row.stack_id, row.assert_principal)
+        tenant, per_minute = row.tenant_id, row.rate_per_minute
+    request.app.state.key_limiter.check(grant.key_id, per_minute)
+    with request.app.state.db.tenant(tenant) as session:
+        current = session.get(AppKey, grant.key_id)
+        if current is not None:
+            app_keys.touch(session, current)
+    return Principal(f"app-key:{grant.key_id}", tenant, {}, via="app-key", app_key=grant)
 
 
 def _token_principal(request: Request) -> Principal:
@@ -318,6 +362,9 @@ def require(permission: Permission) -> Callable[..., Principal]:
 
         def project_dependency(request: Request, principal: CurrentPrincipal, session: SessionDep) -> Principal:
             project_id, not_found = project_of(request.path_params, session, principal.tenant)
+            if principal.app_key is not None and request.path_params.get("stack_id") != principal.app_key.stack_id:
+                release(session)
+                raise ProblemError(404, not_found)  # another design of the same project: as if it did not exist
             # Back to the pool at once: dependencies run in threads, and a connection held here until the route body
             # starts made threads wait for connections while the routes holding them waited for threads.
             release(session)
@@ -360,6 +407,12 @@ def end_user(
     value = x_iakare_principal.strip() if x_iakare_principal is not None else None
     if value is not None and not END_USER.match(value):
         raise ProblemError(422, "Invalid principal", "X-Iakare-Principal must be 1-120 characters of [A-Za-z0-9._@-].")
+    if principal.app_key is not None:  # ADR-0051: the end user is the application's claim, only if the key allows it
+        if value is None or value == ANONYMOUS:
+            return ANONYMOUS
+        if not principal.app_key.assert_principal:
+            raise ProblemError(403, "Forbidden", "This application key cannot name the end user (assertPrincipal is off).")
+        return value
     if principal.via == "local":
         return value or LOCAL_USER
     if value is None or value == principal.user_id:

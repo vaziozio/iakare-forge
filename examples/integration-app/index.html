@@ -265,6 +265,7 @@
 
         <label for="user">Signed-in user (sent as X-Iakare-Principal)</label>
         <input id="user" value="ana@acme.example" />
+        <div id="userNote" class="meta"></div>
 
         <div id="fields"></div>
 
@@ -402,6 +403,11 @@
       }
 
       function renderFields() {
+        // ADR-0051: an anonymous application key does not send the user; the app sees shared documents only.
+        $("userNote").textContent =
+          current && current.endUser === "anonymous"
+            ? "This app's key is anonymous: the user is not sent to the Forge."
+            : "";
         const box = $("fields");
         box.innerHTML = "";
         if (!current) {

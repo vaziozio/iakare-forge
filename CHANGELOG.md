@@ -5,6 +5,12 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- Application keys (ADR-0051, ADR-0032 phase A3). An operator creates a key for one released app in Run → Release →
+  Application keys. It is shown once, stored as a hash, and works only on `/runtime/v1` for that app. It can be
+  revoked or set to expire, and has a rate per minute (429 over it). Every run records its key. By default a key's
+  requests are anonymous (shared documents only); a key for a trusted backend may name the end user. A pending
+  action is now decided only by the credential and end user that proposed it. The integration example takes
+  `IAKARE_APP_KEYS`. Migration 0020.
 - Evaluation answers, opt-in per project (ADR-0050). An admin chooses to keep the answers of evaluation turns for 1–90
   days. They are kept only for runs started after that: question and answer with personal identifiers redacted,
   sealed with the secrets master key, deleted when they expire or when the project stops keeping them. Never real

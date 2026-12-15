@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, type DeployOperation, type DeployPlan, type Release, type ReleasePolicy } from "../api/client";
+import { AppKeys } from "./AppKeys";
 import { checkLine, policySummary, policyText, qualityBadge, qualityHeadline } from "./deployFormat";
 import { parsePolicies } from "./evalFormat";
 
@@ -370,6 +371,7 @@ export function DeployPanel({ stackId, projectId, latestRevision, onChange }: Pr
           <p className="muted small">{operation.note}</p>
         </div>
       )}
+      <AppKeys stackId={stackId} />
     </div>
   );
 }

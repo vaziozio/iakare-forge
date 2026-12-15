@@ -957,6 +957,25 @@ export interface QualityStack {
   } | null;
 }
 
+/** ADR-0051: a key an application outside the studio uses on /runtime/v1 for one app; the secret is never listed. */
+export interface AppKey {
+  id: string;
+  name: string;
+  /** e.g. "iak_3f9a0c1b2d4e_…": enough to recognise it. */
+  prefix: string;
+  status: "active" | "revoked" | "expired";
+  assertPrincipal: boolean;
+  ratePerMinute: number;
+  createdBy: string;
+  createdAt: string;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  revokedBy: string | null;
+  lastUsedAt: string | null;
+  requests24h: number;
+  requests30d: number;
+}
+
 /** ADR-0050: whether a project keeps the answers of its evaluation turns (sealed, redacted, expiring). */
 export interface EvalAnswersSetting {
   projectId: string;
@@ -1400,6 +1419,12 @@ export const api = {
     request<RunAnswers>(
       `/api/v1/stacks/${encodeURIComponent(stackId)}/eval/runs/${encodeURIComponent(runId)}/transcripts?caseId=${encodeURIComponent(caseId)}`,
     ),
+  appKeys: (stackId: string) => request<{ items: AppKey[]; maxActive: number }>(`/api/v1/stacks/${encodeURIComponent(stackId)}/app-keys`),
+  /** The response is the only time the key itself is sent. */
+  createAppKey: (stackId: string, body: { name: string; assertPrincipal: boolean; expiresInDays: number | null; ratePerMinute: number }) =>
+    request<AppKey & { key: string }>(`/api/v1/stacks/${encodeURIComponent(stackId)}/app-keys`, { method: "POST", body: json(body) }),
+  revokeAppKey: (stackId: string, keyId: string) =>
+    request<AppKey>(`/api/v1/stacks/${encodeURIComponent(stackId)}/app-keys/${encodeURIComponent(keyId)}`, { method: "DELETE" }),
   releasePolicy: (projectId: string) =>
     request<{ projectId: string; policy: ReleasePolicy | null; canEdit: boolean }>(
       `/api/v1/projects/${encodeURIComponent(projectId)}/release-policy`,

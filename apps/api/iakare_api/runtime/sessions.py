@@ -44,10 +44,11 @@ class DbActions:
     """ActionStore over `pending_actions`. Every change is committed at once: a claimed action stays claimed even if
     the rest of the request fails, so a confirmation can never run twice."""
 
-    def __init__(self, session: Session, stack: Stack, revision: int) -> None:
+    def __init__(self, session: Session, stack: Stack, revision: int, owner: str | None = None) -> None:
         self.session = session
         self.stack = stack
         self.revision = revision
+        self.owner = owner  # ADR-0051: "<credential>|<end user>"; actions of another owner are not seen here
 
     def propose(self, action: PendingAction) -> None:
         self.session.execute(
@@ -56,6 +57,7 @@ class DbActions:
                 PendingActionRow.stack_id == self.stack.id,
                 PendingActionRow.session_id == action.session_id,
                 PendingActionRow.status == "pending",
+                PendingActionRow.owner == self.owner,
             )
             .values(status="superseded", decided_at=utcnow())
         )
@@ -72,6 +74,7 @@ class DbActions:
                 arguments_hash=action.arguments_hash,
                 schema_hash=action.schema_hash,
                 status="pending",
+                owner=self.owner,
                 created_at=action.created_at.astimezone(UTC),
                 expires_at=action.expires_at.astimezone(UTC),
             )
@@ -86,6 +89,7 @@ class DbActions:
                 PendingActionRow.session_id == session_id,
                 PendingActionRow.status == "pending",
                 PendingActionRow.expires_at > now.astimezone(UTC),
+                PendingActionRow.owner == self.owner,
             )
             .order_by(PendingActionRow.created_at)
         ).all()
@@ -102,6 +106,7 @@ class DbActions:
                 PendingActionRow.session_id == session_id,
                 PendingActionRow.status == "pending",
                 PendingActionRow.expires_at > now.astimezone(UTC),
+                PendingActionRow.owner == self.owner,
             )
             .values(status="executing" if approve else "rejected", decided_at=utcnow())
             .execution_options(synchronize_session=False)
@@ -110,8 +115,8 @@ class DbActions:
         row = self.session.get(PendingActionRow, action_id)
         if row is not None:
             self.session.refresh(row)
-        if row is None or row.stack_id != self.stack.id or row.session_id != session_id:
-            return "there is no such action in this conversation"
+        if row is None or row.stack_id != self.stack.id or row.session_id != session_id or row.owner != self.owner:
+            return "there is no such action in this conversation"  # another caller's action: as if it did not exist
         if getattr(done, "rowcount", 0) != 1:
             return "it expired; ask for it again" if row.status == "pending" else f"it was already handled ({row.status})"
         return _action(row)

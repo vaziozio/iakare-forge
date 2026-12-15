@@ -121,7 +121,7 @@ requests with 503 or 400 or went past the 30 s deadline during the recording; th
   the session values each one needs (read from the design) and its invoke URL (ADR-0047). The example
   [`examples/integration-app`](examples/integration-app) is a company chat outside the Forge built on it: a newly
   released app shows up in its menu without a code change, and a side panel shows each answer's sources, tools and
-  cost. Channels still sign in as an end user; application keys are not there yet.
+  cost. It calls the Forge with application keys, one per app (ADR-0051).
 - **Run traces in your observability stack (M4)** — set `IAKARE_OTEL_ENDPOINT` and every run is exported over OTLP
   with the same steps as the Run panel (GenAI semantic conventions, trace id = run id), to Jaeger (Compose profile
   `tracing`), Langfuse or any collector. Counts, names and codes only: no question, answer or tool data
@@ -279,7 +279,8 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 **M5 and later**
 - [x] Database-level tenant isolation (PostgreSQL row-level security) (ADR-0032).
 - [x] OIDC tokens and roles per project in the API; audit records who acted and how (ADR-0032).
-- [ ] Browser login, members screen, application keys for `/runtime/v1`; external KMS.
+- [x] Application keys for `/runtime/v1` (ADR-0051).
+- [ ] Browser login, members screen; *Ask as* recorded as impersonation; external KMS.
 - [ ] Load tests with published, reproducible results; infrastructure as code (OpenTofu); component marketplace.
 
 Details: [BACKLOG.md](BACKLOG.md) · Known limitations: [KNOWN_ISSUES.md](KNOWN_ISSUES.md) · Security: [SECURITY.md](SECURITY.md)

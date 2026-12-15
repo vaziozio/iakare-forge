@@ -287,6 +287,8 @@ class Run(Base):
     spans: Mapped[list[dict[str, Any]]] = mapped_column(JsonType)
     # "request" (a real request) or "eval" (an offline evaluation turn): online figures count requests only.
     source: Mapped[str] = mapped_column(String(10), default="request", server_default="request")
+    # ADR-0051: the application key that made this request; None for the studio, evaluations and local mode
+    app_key_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     # Estimated from the dated price table when the run ended (ADR-0022); None with the reason in cost_note.
     cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
     cost_note: Mapped[str | None] = mapped_column(String(160), nullable=True)  # price table version, or why not
@@ -383,6 +385,8 @@ class PendingActionRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # ADR-0051: the credential and end user that proposed it; only the same pair may confirm or decline it
+    owner: Mapped[str | None] = mapped_column(String(200), nullable=True)
     __table_args__ = (Index("ix_pending_actions_session", "stack_id", "session_id", "status"),)
 
 
@@ -422,6 +426,29 @@ class EvalRun(Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     __table_args__ = (Index("ix_eval_runs_stack_created", "stack_id", "created_at"),)
+
+
+class AppKey(Base):
+    """A credential for one released app (ADR-0051): `/runtime/v1` only, one design, shown once, stored as a hash,
+    revoked rather than deleted."""
+
+    __tablename__ = "app_keys"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    project_id: Mapped[str] = mapped_column(String(36))
+    stack_id: Mapped[str] = mapped_column(ForeignKey("stacks.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    # Random, platform-generated: the lookup part of the key, safe to show (never the secret part)
+    prefix: Mapped[str] = mapped_column(String(24), unique=True)
+    key_hash: Mapped[str] = mapped_column(String(64))  # SHA-256 of the whole key, hex
+    assert_principal: Mapped[bool] = mapped_column(Boolean, default=False)
+    rate_per_minute: Mapped[int] = mapped_column(Integer, default=60)
+    created_by: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class EvalTranscript(Base):

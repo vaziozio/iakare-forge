@@ -75,4 +75,8 @@ def apps(session: Session, auth: Principal, registry: Registry) -> list[dict[str
         .where(Stack.tenant_id == auth.tenant, Project.status == "active")
         .order_by(Release.updated_at.desc())
     ).all()
-    return [_entry(stack, project, rel, row, registry) for stack, project, rel, row in rows if auth.can("stack:run", project.id)]
+    return [
+        _entry(stack, project, rel, row, registry)
+        for stack, project, rel, row in rows
+        if auth.can("stack:run", project.id) and (auth.app_key is None or auth.app_key.stack_id == stack.id)
+    ]

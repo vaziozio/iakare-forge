@@ -51,3 +51,4 @@
 | [0048](0048-project-quality-and-inactive-golden-sets.md) | A project's Quality screen: golden sets with every version, evaluations with every case, each release's evidence; a golden-set version is set aside (inactive) by a project admin, never deleted |
 | [0049](0049-who-reviewed-each-golden-set-case.md) | The server records who reviewed each golden-set case and when (never taken from a file), kept while the case is unchanged; not part of the dataset hash |
 | [0050](0050-keep-evaluation-answers-opt-in.md) | A project can keep the answers of its evaluation turns: opt-in, frozen per run, PII redacted, sealed, expiring, editors only, every read audited; never real requests or tool arguments |
+| [0051](0051-application-keys.md) | Application keys for `/runtime/v1`: one app, shown once, SHA-256 at rest, revocable, rate per key; anonymous unless the key may name the end user; confirmations bound to credential and end user |

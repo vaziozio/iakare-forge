@@ -2294,3 +2294,38 @@ span.self-judged.small {
 .quality-turn {
   margin-left: 4px;
 }
+
+/* Application keys (ADR-0051) */
+.app-keys {
+  margin-top: 12px;
+}
+.app-key-list {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0;
+}
+.app-key-list li {
+  border-top: 1px solid var(--border);
+  padding: 6px 0;
+}
+.app-key-shown {
+  border: 1px solid #f59e0b;
+  border-radius: 6px;
+  padding: 8px;
+  margin: 6px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.app-key-shown code {
+  word-break: break-all;
+  user-select: all;
+}
+.app-key-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 6px;
+}

@@ -26,11 +26,28 @@ browser (index.html)  ──►  this backend (server.py, :8099)  ──►  For
   never message text.
 
 ## Run
-Standard library only (Python 3.11+). With the Forge API on `127.0.0.1:8001` in `local` auth mode:
+Standard library only (Python 3.11+). With the Forge API on `127.0.0.1:8001`:
 
 ```
 python examples/integration-app/server.py          # FORGE_URL=http://127.0.0.1:8001 PORT=8099 by default
 ```
+
+**With application keys (ADR-0051)**, the way a real application calls the Forge:
+1. For each app, in the studio: **Run → Release → Application keys** → name it, tick *may name the end user* (this
+   backend says who the user is), **Create key**, and copy it. It is shown once.
+2. Give the keys to this backend, comma-separated, in the environment of the process that runs it (PowerShell):
+
+   ```powershell
+   $env:IAKARE_APP_KEYS = "iak_…,iak_…"; python examples/integration-app/server.py
+   ```
+
+   Each key lists only its own app: the menu shows the apps of the keys given. A revoked or expired key drops its
+   app from the menu.
+3. Keys stay in this backend: not sent to the browser, not logged. A key created without *may name the end user*
+   runs every request as the anonymous principal (shared documents only), and the page says so.
+
+Without `IAKARE_APP_KEYS` it uses the development path: no key, the user in `X-Iakare-Principal`, accepted only by a
+Forge in `local` auth mode on this machine.
 
 Open http://127.0.0.1:8099. The apps' own dependencies must be up: the booking example's MCP server for the salon, and
 the expenses example's ERP and receipt parser for the expense claims (see their READMEs).
@@ -43,8 +60,7 @@ the expenses example's ERP and receipt parser for the expense claims (see their 
    answer to see its details.
 
 ## Limits
-- **Authentication.** The Forge has no application keys yet. The backend names the end user with the development
-  header `X-Iakare-Principal`, which only a Forge in `local` auth mode accepts. With keys, `forge()` in `server.py`
-  sends the key; the rest stays as it is.
+- **Authentication.** With keys, the Forge trusts this backend's word on who the user is (*may name the end user*).
+  A real backend takes the user from its own sign-in, never from a text field as this example does.
 - Example only: no sign-in of its own (the user is a text field), conversations live in the page, one environment
   (`local`).

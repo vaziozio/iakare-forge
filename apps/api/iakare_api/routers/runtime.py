@@ -408,7 +408,10 @@ def _invoke_body(run_row: Run, result: InvokeResult, principal: str) -> dict[str
 def list_apps(auth: TenantRead, session: SessionDep, registry: RegistryDep) -> dict[str, Any]:
     """The released apps the caller may run (ADR-0047), with the session values each needs: a channel lists them and
     asks its user for exactly those. A design without a release is not listed."""
-    return {"items": catalog.apps(session, auth, registry), "environment": catalog.ENV}
+    out: dict[str, Any] = {"items": catalog.apps(session, auth, registry), "environment": catalog.ENV}
+    if auth.app_key is not None:  # ADR-0051: what this key may do, so the caller knows whether to name its user
+        out["credential"] = {"kind": "app-key", "assertPrincipal": auth.app_key.assert_principal}
+    return out
 
 
 @runtime.post("/apps/{stack_id}/invoke")
@@ -434,6 +437,8 @@ async def invoke_app(
         principal=principal,
         session_values=body.sessionValues,
         decision=body.to_decision(),
+        credential=auth.user_id,
+        app_key_id=auth.app_key.key_id if auth.app_key else None,
     )
     return _invoke_body(run_row, result, principal) | {"sessionId": session_id}
 
@@ -538,6 +543,8 @@ async def invoke_app_stream(
                     on_tool=on_tool,
                     session_values=body.sessionValues,
                     decision=body.to_decision(),
+                    credential=auth.user_id,
+                    app_key_id=auth.app_key.key_id if auth.app_key else None,
                 )
                 await queue.put(("done", _invoke_body(run_row, result, principal) | {"sessionId": session_id}))
         except ProblemError as exc:

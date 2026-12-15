@@ -8,9 +8,14 @@ The browser talks only to this backend; this backend talks to the Forge, server 
 
 Standard library only. Run: python examples/integration-app/server.py, then open http://127.0.0.1:8099.
 
-Authentication: the Forge has no application keys yet, so this backend names the end user with the development
-header `X-Iakare-Principal`, which a Forge in `local` auth mode accepts. With application keys, `forge()` sends the
-key instead; nothing else changes.
+Authentication (ADR-0051): give this backend the Forge application keys of the apps it serves, comma-separated, in
+`IAKARE_APP_KEYS` (one key per app; create them in the studio, Release panel → Application keys). Each key lists only
+its own app, so the dropdown shows the apps of the keys given. A key created with "may name the end user" lets this
+backend say who the user is (`X-Iakare-Principal`); with any other key every request is anonymous and the user field
+is not sent. Keys stay in this process: never sent to the browser, never logged.
+
+Without `IAKARE_APP_KEYS` it falls back to the development path: no key, the user in `X-Iakare-Principal`, which only
+a Forge in `local` auth mode accepts, from this machine.
 """
 
 from __future__ import annotations
@@ -33,6 +38,9 @@ APP_ID = re.compile(r"^[0-9a-f-]{36}$")
 SESSION_ID = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 USER = re.compile(r"^[A-Za-z0-9._@-]{1,120}$")
 TIMEOUT_S = 120
+APP_KEYS = [k.strip() for k in os.environ.get("IAKARE_APP_KEYS", "").split(",") if k.strip()]
+if any(not k.startswith("iak_") for k in APP_KEYS):
+    raise SystemExit("IAKARE_APP_KEYS: Forge application keys start with iak_")
 
 
 class ForgeError(Exception):
@@ -41,10 +49,12 @@ class ForgeError(Exception):
         self.status, self.title, self.detail = status, title, detail
 
 
-def forge(method: str, path: str, body: dict[str, Any] | None = None, user: str | None = None) -> Any:
+def forge(method: str, path: str, body: dict[str, Any] | None = None, user: str | None = None, key: str | None = None) -> Any:
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
     if user:
-        headers["X-Iakare-Principal"] = user  # with application keys: the key goes here, the user in the body
+        headers["X-Iakare-Principal"] = user
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(FORGE_URL + path, data=data, method=method, headers=headers)  # noqa: S310 - http(s) only, checked above
     try:
@@ -61,8 +71,37 @@ def forge(method: str, path: str, body: dict[str, Any] | None = None, user: str 
         raise ForgeError(502, "The Forge did not answer", str(exc)[:200]) from None
 
 
+# app id -> (its key, whether that key may name the end user); refreshed with every catalog read
+_ROUTES: dict[str, tuple[str | None, bool]] = {}
+
+
 def apps() -> list[dict[str, Any]]:
-    return list(forge("GET", "/runtime/v1/apps")["items"])
+    if not APP_KEYS:  # development: no key, the local Forge lists every released app
+        items = list(forge("GET", "/runtime/v1/apps")["items"])
+        _ROUTES.clear()
+        _ROUTES.update({a["id"]: (None, True) for a in items})
+        return items
+    items, routes = [], {}
+    for key in APP_KEYS:
+        try:
+            out = forge("GET", "/runtime/v1/apps", key=key)
+        except ForgeError as exc:
+            if exc.status in (401, 403):  # revoked or expired: its app leaves the dropdown, the others stay
+                continue
+            raise
+        named = bool((out.get("credential") or {}).get("assertPrincipal"))
+        for a in out["items"]:
+            items.append(a | {"endUser": "named" if named else "anonymous"})
+            routes[a["id"]] = (key, named)
+    _ROUTES.clear()
+    _ROUTES.update(routes)
+    return items
+
+
+def _route(app_id: str) -> tuple[str | None, bool]:
+    if app_id not in _ROUTES:
+        raise ForgeError(404, "This app is not released any more", None)
+    return _ROUTES[app_id]
 
 
 def chat(req: dict[str, Any]) -> dict[str, Any]:
@@ -74,6 +113,7 @@ def chat(req: dict[str, Any]) -> dict[str, Any]:
     # Only released apps: the same list the dropdown shows, read again so a stale page cannot reach another app.
     if app_id not in {a["id"] for a in apps()}:
         raise ForgeError(404, "This app is not released any more", None)
+    key, named = _route(app_id)
     values = {str(k): str(v) for k, v in (req.get("sessionValues") or {}).items() if str(v).strip()}
     body: dict[str, Any] = {"question": str(req.get("message") or "").strip()[:4000], "sessionValues": values}
     if req.get("sessionId") and SESSION_ID.match(str(req["sessionId"])):
@@ -84,7 +124,7 @@ def chat(req: dict[str, Any]) -> dict[str, Any]:
         body["question"] = body["question"] or ("Yes, confirm." if decision["approve"] else "No, cancel it.")
     if not body["question"]:
         raise ForgeError(400, "Type a message", None)
-    out = forge("POST", f"/runtime/v1/apps/{app_id}/invoke", body, user)
+    out = forge("POST", f"/runtime/v1/apps/{app_id}/invoke", body, user if named else None, key)
     # The browser gets what the chat and its details panel show; run ids, spans and token counts stay here.
     tools = out.get("toolCalls") or []
     return {
@@ -113,8 +153,10 @@ def chat(req: dict[str, Any]) -> dict[str, Any]:
 
 def end(req: dict[str, Any]) -> dict[str, Any]:
     app_id, session_id = str(req.get("appId", "")), str(req.get("sessionId", ""))
-    if APP_ID.match(app_id) and SESSION_ID.match(session_id):
-        forge("DELETE", f"/runtime/v1/apps/{app_id}/sessions/{session_id}", user=str(req.get("user") or "") or None)
+    if APP_ID.match(app_id) and SESSION_ID.match(session_id) and app_id in _ROUTES:
+        key, named = _ROUTES[app_id]
+        user = str(req.get("user") or "") or None
+        forge("DELETE", f"/runtime/v1/apps/{app_id}/sessions/{session_id}", user=user if named else None, key=key)
     return {"ended": True}
 
 

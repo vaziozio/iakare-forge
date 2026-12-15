@@ -14,10 +14,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from iakare_api import dbadmin
+from iakare_api.app_keys import RateLimiter
 from iakare_api.auth import LocalPolicy, OidcVerifier, discover
 from iakare_api.config import Settings, get_settings
 from iakare_api.db import Database
 from iakare_api.errors import install_error_handlers
+from iakare_api.routers import app_keys as app_key_routes
 from iakare_api.routers import budgets, deployments, evaluations, health, projects, review, stacks, validations, wizard
 from iakare_api.routers import registry as registry_routes
 from iakare_api.routers import runtime as runtime_routes
@@ -94,6 +96,7 @@ def create_app(settings: Settings | None = None, registry: Registry | None = Non
     app.state.runtime = build_runtime(settings)
     app.state.verifier = verifier
     app.state.local_policy = LocalPolicy.from_setting(settings.local_trusted_proxies)
+    app.state.key_limiter = RateLimiter()  # requests per minute per application key (ADR-0051)
 
     app.add_middleware(
         CORSMiddleware,
@@ -156,6 +159,7 @@ def create_app(settings: Settings | None = None, registry: Registry | None = Non
         deployments.router,
         review.router,
         budgets.router,
+        app_key_routes.router,
     ):
         app.include_router(r)
     return app
