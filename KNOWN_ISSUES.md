@@ -108,8 +108,8 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
   - **OIDC mode** (`IAKARE_AUTH_MODE=oidc`, PostgreSQL only) checks bearer tokens and takes roles from memberships.
     The first admin is granted with `python -m iakare_api.dbadmin grant`; after that, admins of every project use the
     studio's *Members* screen (ADR-0055).
-  - The studio signs in through the API (ADR-0054). A person with roles in several tenants works in the first one (no
-    tenant switch yet).
+  - The studio signs in through the API (ADR-0054). A person with roles in several tenants picks one in the account bar
+    (ADR-0056). The choice is per browser: two tabs follow whichever was chosen last once they reload.
   - A role goes only to someone who has signed in once; there are no invitations ahead of time. Only admins of every
     project manage members. A person whose role was removed while the studio is open sees errors until they reload.
   - Signing out at the identity provider does not end a studio session at once; it ends at its idle (60 min) or

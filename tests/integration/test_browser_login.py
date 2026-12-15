@@ -227,3 +227,27 @@ def test_without_a_client_id_there_is_no_browser_sign_in(db_url):
     assert client.get("/auth/login").status_code == 404
     assert client.get("/auth/me").json() == {"mode": "oidc", "signIn": False, "signedIn": False}
     app.state.db.engine.dispose()
+
+
+def test_a_person_in_two_tenants_switches_between_them(studio):
+    """ADR-0056: the session is the person's; each request names its tenant, checked against their roles."""
+    client = studio["client"]
+    dbadmin.grant(studio["settings"], ISSUER, "ana", "viewer", tenant="acme")
+    assert sign_in(studio).status_code == 302
+    first = client.get("/auth/me", headers=STUDIO).json()
+    assert first["tenants"] == ["acme", "local"] and first["tenant"] == "acme"
+    assert first["tenantNames"] == {"acme": "acme", "local": "local"}
+    assert first["roles"] == [{"projectId": None, "role": "viewer"}]
+    local = client.get("/auth/me", headers=STUDIO | {"X-Iakare-Tenant": "local"}).json()
+    assert local["tenant"] == "local" and local["roles"] == [{"projectId": None, "role": "admin"}]
+
+    assert client.get("/api/v1/projects", headers=STUDIO).status_code == 400  # which tenant must be said
+    in_local = STUDIO | {"X-Iakare-Tenant": "local"}
+    in_acme = STUDIO | {"X-Iakare-Tenant": "acme"}
+    made = client.post("/api/v1/projects", json={"name": "only-in-local"}, headers=in_local)
+    assert made.status_code in (200, 201)
+    assert "only-in-local" not in [p["name"] for p in client.get("/api/v1/projects", headers=in_acme).json()]
+    assert client.post("/api/v1/projects", json={"name": "x"}, headers=in_acme).status_code == 403  # a viewer there
+    elsewhere = client.get("/api/v1/projects", headers=STUDIO | {"X-Iakare-Tenant": "globex"})
+    assert elsewhere.status_code == 403
+    assert client.get("/auth/me", headers=STUDIO | {"X-Iakare-Tenant": "globex"}).json()["tenant"] == "acme"

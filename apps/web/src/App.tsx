@@ -81,7 +81,7 @@ function Studio() {
   const [validating, setValidating] = useState(false);
   const [toast, setToast] = useState<{ kind: "info" | "error"; text: string } | null>(null);
   const [conflict, setConflict] = useState(false);
-  const [bootError, setBootError] = useState<string | null>(null);
+  const [bootError, setBootError] = useState<{ title: string; detail: string } | null>(null);
   const validationSeq = useRef(0);
 
   const notify = (kind: "info" | "error", text: string) => setToast({ kind, text });
@@ -141,6 +141,16 @@ function Studio() {
           try {
             project = await api.createProject("Default");
           } catch (err) {
+            if (err instanceof ApiError && err.problem.status === 403) {
+              // A viewer or operator in a tenant with no project yet (ADR-0056): nothing to show, nothing they may create.
+              setBootError({
+                title: "No projects here yet",
+                detail:
+                  "This tenant has no project, and your role cannot create one. Someone with the editor or admin role " +
+                  "in every project creates the first one.",
+              });
+              return;
+            }
             // Another tab created it concurrently.
             if (!(err instanceof ApiError && err.problem.status === 409)) throw err;
             project = (await api.projects())[0];
@@ -157,7 +167,11 @@ function Studio() {
         else if (hash === "#demo-local") setView({ name: "wizard", demo: "local" });
         else if (linked && list.some((s) => s.id === linked)) await openStack(linked);
       } catch (err) {
-        setBootError(err instanceof Error ? err.message : String(err));
+        const denied = err instanceof ApiError && (err.problem.status === 401 || err.problem.status === 403);
+        setBootError({
+          title: denied ? "No access" : "Cannot reach the Iakare Forge API",
+          detail: err instanceof Error ? err.message : String(err),
+        });
       }
     })();
   }, [refreshStacks, refreshGroups, openStack]);
@@ -361,8 +375,8 @@ function Studio() {
   if (bootError) {
     return (
       <div className="boot-error">
-        <h2>Cannot reach the Iakare Forge API</h2>
-        <p>{bootError}</p>
+        <h2>{bootError.title}</h2>
+        <p>{bootError.detail}</p>
         <p className="muted">Then reload this page.</p>
       </div>
     );

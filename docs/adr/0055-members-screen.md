@@ -46,6 +46,6 @@ remove one without a shell on the API host.
 - Someone given a role must sign in once before being added. The screen says so.
 - With several tenants on one installation, people are found only by email or id, not listed while waiting.
 - Not done:
-  - a tenant switch for a person in several tenants;
+  - a tenant switch for a person in several tenants (done in ADR-0056);
   - a project admin managing members of their own project (only tenant-wide admins do);
   - removing a person entirely (their `users` row stays, with no role).

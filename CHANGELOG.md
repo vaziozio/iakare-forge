@@ -5,6 +5,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- Tenant switch (ADR-0056). A person with roles in several tenants picks one in the studio's account bar.
+  - The choice is remembered per person in the browser and sent with every request; the API checks it against their
+    roles, as before.
+  - `/auth/me` answers for the tenant asked and gives the tenants' names.
 - Members screen (ADR-0055). Admins of every project see who has which role and when each person last signed in, give a
   role (everywhere or in one project) to someone who has signed in once, and remove roles.
   - It is reached from *Members* in the account bar, backed by `/api/v1/members` with the new permission
@@ -189,6 +193,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   created the default project at once.
 
 ### Fixed
+- A viewer or operator in a tenant with no project saw "Cannot reach the Iakare Forge API". The studio now says the
+  tenant has no project yet and who can create one. A 401 or 403 at start-up is titled "No access".
 - A design built on a blank canvas could not run: the studio had no way to declare its entrypoint, and the readiness
   check stopped at "the architecture has no entrypoint". Adding the first entry component (`runtime.http`) at the
   top level now declares its request port as the entrypoint, and removing that component removes the entrypoint.

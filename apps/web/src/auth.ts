@@ -10,6 +10,8 @@ export interface Me {
   via?: "local" | "session" | "token";
   tenant?: string | null;
   tenants?: string[];
+  /** Display names of the person's tenants (only when there are several). */
+  tenantNames?: Record<string, string>;
   roles?: { projectId: string | null; role: string }[];
 }
 
@@ -67,4 +69,29 @@ export function signInProblem(hash: string): string | null {
 /** Whether the members screen is offered (ADR-0055): signed in with OIDC as an admin of every project. */
 export function canManageMembers(me: Me | null): boolean {
   return me?.mode === "oidc" && !!me.roles?.some((r) => r.role === "admin" && r.projectId === null);
+}
+
+/** ADR-0056: the tenant a person chose last, remembered per person in this browser. */
+function tenantKey(userId: string): string {
+  return `iakare.tenant.${userId}`;
+}
+
+/** The remembered tenant to ask for, if it is still one of theirs and not already the current one. */
+export function rememberedTenant(me: Me): string | null {
+  if (me.mode !== "oidc" || !me.user || (me.tenants?.length ?? 0) < 2) return null;
+  const chosen = localStorage.getItem(tenantKey(me.user.id));
+  if (!chosen) return null;
+  if (!me.tenants?.includes(chosen)) {
+    localStorage.removeItem(tenantKey(me.user.id));
+    return null;
+  }
+  return chosen === me.tenant ? null : chosen;
+}
+
+export function rememberTenant(me: Me, tenant: string): void {
+  if (me.user) localStorage.setItem(tenantKey(me.user.id), tenant);
+}
+
+export function tenantName(me: Me, tenant: string): string {
+  return me.tenantNames?.[tenant] ?? tenant;
 }

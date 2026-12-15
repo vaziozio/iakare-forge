@@ -85,6 +85,6 @@ such an application can keep cookie-based sessions with the backend and use OIDC
   Back-channel logout can come later.
 - **Still to do:**
   - the members screen (done in ADR-0055);
-  - a tenant switch for a person in several tenants (the studio works in the first one);
+  - a tenant switch for a person in several tenants (done in ADR-0056);
   - a live run against a real identity provider (A5). This one was checked against a test provider with a private
     CA, through the production package, in Chromium.

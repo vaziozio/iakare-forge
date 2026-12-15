@@ -1,6 +1,19 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api } from "../api/client";
-import { canManageMembers, displayName, roleLine, setMe, SESSION_ENDED, signInProblem, signInUrl, type Me } from "../auth";
+import {
+  canManageMembers,
+  displayName,
+  rememberedTenant,
+  rememberTenant,
+  roleLine,
+  setMe,
+  SESSION_ENDED,
+  signInProblem,
+  signInUrl,
+  tenantName,
+  type Me,
+} from "../auth";
+import { editorStore } from "../store";
 
 /** ADR-0054: in OIDC mode the studio is shown only to a signed-in person with a role; local mode passes through. */
 export function AuthGate({ children }: { children: ReactNode }) {
@@ -9,14 +22,21 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [problem] = useState(() => signInProblem(window.location.hash));
 
   const load = useCallback(() => {
-    api.me().then(
-      (m) => {
-        setMe(m);
-        setState(m);
-        setError(null);
-      },
-      (e: unknown) => setError(e instanceof Error ? e.message : String(e)),
-    );
+    api
+      .me()
+      .then(async (first) => {
+        // ADR-0056: a person in several tenants comes back to the one they chose last.
+        const chosen = rememberedTenant(first);
+        return chosen ? await api.me(chosen) : first;
+      })
+      .then(
+        (m) => {
+          setMe(m);
+          setState(m);
+          setError(null);
+        },
+        (e: unknown) => setError(e instanceof Error ? e.message : String(e)),
+      );
   }, []);
 
   useEffect(() => {
@@ -86,7 +106,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           {me.user?.email && me.user.name ? <span className="muted"> · {me.user.email}</span> : null}
         </span>
         <span className="muted">{roleLine(me)}</span>
-        {(me.tenants?.length ?? 0) > 1 && <span className="muted">tenant {me.tenant}</span>}
+        {(me.tenants?.length ?? 0) > 1 && <TenantSwitch me={me} />}
         {canManageMembers(me) && (
           <a className="link" href="#members">
             Members
@@ -96,6 +116,28 @@ export function AuthGate({ children }: { children: ReactNode }) {
       </div>
       <div className="account-body">{children}</div>
     </div>
+  );
+}
+
+/** ADR-0056: switch tenant. The studio reloads at home: projects, designs and runs all belong to one tenant. */
+function TenantSwitch({ me }: { me: Me }) {
+  const change = (tenant: string) => {
+    if (tenant === me.tenant) return;
+    if (editorStore.getState().dirty && !window.confirm("Switch tenant? Unsaved changes stay in this browser's autosave.")) return;
+    rememberTenant(me, tenant);
+    window.location.assign(window.location.pathname);
+  };
+  return (
+    <label className="tenant-switch muted">
+      tenant
+      <select value={me.tenant ?? ""} onChange={(e) => change(e.target.value)} aria-label="Tenant">
+        {(me.tenants ?? []).map((t) => (
+          <option key={t} value={t}>
+            {tenantName(me, t)}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

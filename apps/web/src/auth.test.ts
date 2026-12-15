@@ -1,5 +1,16 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { canManageMembers, defaultPrincipal, principalStorageKey, roleLine, setMe, signInProblem, signInUrl, type Me } from "./auth";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  canManageMembers,
+  defaultPrincipal,
+  rememberedTenant,
+  rememberTenant,
+  principalStorageKey,
+  roleLine,
+  setMe,
+  signInProblem,
+  signInUrl,
+  type Me,
+} from "./auth";
 
 const oidc = (roles: Me["roles"]): Me => ({
   mode: "oidc",
@@ -50,5 +61,35 @@ describe("canManageMembers", () => {
     expect(canManageMembers({ ...base, roles: [{ projectId: null, role: "operator" }] })).toBe(false);
     expect(canManageMembers({ ...base, mode: "local", roles: [{ projectId: null, role: "admin" }] })).toBe(false);
     expect(canManageMembers(null)).toBe(false);
+  });
+});
+
+describe("tenant switch", () => {
+  const me: Me = {
+    mode: "oidc",
+    signIn: true,
+    signedIn: true,
+    user: { id: "u9", name: null, email: null },
+    tenant: "acme",
+    tenants: ["acme", "globex"],
+    roles: [{ projectId: null, role: "viewer" }],
+  };
+  beforeEach(() => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  it("asks for the tenant chosen last, only if it is still one of theirs", () => {
+    expect(rememberedTenant(me)).toBeNull();
+    rememberTenant(me, "globex");
+    expect(rememberedTenant(me)).toBe("globex");
+    expect(rememberedTenant({ ...me, tenant: "globex" })).toBeNull();
+    expect(rememberedTenant({ ...me, user: { id: "other", name: null, email: null } })).toBeNull();
+    expect(rememberedTenant({ ...me, tenants: ["acme", "initech"] })).toBeNull();
+    expect(localStorage.getItem("iakare.tenant.u9")).toBeNull();
   });
 });

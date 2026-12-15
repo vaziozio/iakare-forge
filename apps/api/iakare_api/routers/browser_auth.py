@@ -17,7 +17,7 @@ from sqlalchemy import select
 from iakare_api import browser_login
 from iakare_api.auth import LOCAL_USER, TENANT_HEADER, _token_principal, _user, current_principal, roles_of
 from iakare_api.errors import ProblemError
-from iakare_api.models import Membership, User
+from iakare_api.models import Membership, Tenant, User
 from iakare_api.services import audit
 
 log = logging.getLogger("iakare.auth")
@@ -161,11 +161,16 @@ def me(request: Request) -> dict[str, Any]:
     tenants = sorted({r.tenant_id for r in rows})
     asked = request.headers.get("x-iakare-tenant")
     tenant = asked if asked and TENANT_HEADER.match(asked) and asked in tenants else (tenants[0] if tenants else None)
+    names: dict[str, str] = {}
+    if len(tenants) > 1:  # ADR-0056: the studio's tenant switch shows names; only the person's own tenants
+        with request.app.state.db.worker() as session:
+            names = {i: n for i, n in session.execute(select(Tenant.id, Tenant.name).where(Tenant.id.in_(tenants)))}
     return base | {
         "signedIn": True,
         "user": {"id": user_id, "name": user.name if user else None, "email": user.email if user else None},
         "via": via,
         "tenant": tenant,
         "tenants": tenants,
+        "tenantNames": {t: names.get(t) or t for t in tenants},
         "roles": _roles_out(dict(roles_of(rows, tenant))) if tenant else [],
     }

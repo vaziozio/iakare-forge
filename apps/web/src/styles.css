@@ -2423,3 +2423,15 @@ a.button.primary {
 .members .badge {
   margin-left: 6px;
 }
+
+/* Tenant switch (ADR-0056) */
+.tenant-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.tenant-switch select {
+  font-size: 12px;
+  padding: 0 4px;
+  height: 20px;
+}

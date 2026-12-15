@@ -525,7 +525,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set(CLIENT_HEADER, CLIENT_VALUE);
   const tenant = tenantHeader();
-  if (tenant) headers.set("X-Iakare-Tenant", tenant);
+  if (tenant && !headers.has("X-Iakare-Tenant")) headers.set("X-Iakare-Tenant", tenant);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   let res: Response;
   try {
@@ -1294,7 +1294,8 @@ export interface EvalRun {
 
 export const api = {
   /** ADR-0054: who the studio is signed in as, or how to sign in (never a 401). */
-  me: () => request<Me>("/auth/me"),
+  /** `tenant`: ask as this tenant (ADR-0056); otherwise the current one, or the person's first. */
+  me: (tenant?: string) => request<Me>("/auth/me", tenant ? { headers: { "X-Iakare-Tenant": tenant } } : {}),
   /** Ends the studio session; the answer says where to send the browser (the identity provider's sign-out). */
   logout: () => request<{ redirect: string }>("/auth/logout", { method: "POST" }),
   members: () => request<Members>("/api/v1/members"),
