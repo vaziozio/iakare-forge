@@ -3,7 +3,8 @@
 [![CI](https://github.com/vaziozio/iakare-forge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/vaziozio/iakare-forge/actions/workflows/ci.yml) ![Status: experimental](https://img.shields.io/badge/status-experimental-orange) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 > 🧪 **Experimental — a portfolio project in continuous development.** It exists to reproduce and explore an idea, not
-> as a finished product. Local use only.
+> as a finished product. Local use by default. A production package for your own infrastructure exists, but it has
+> not yet run against a real identity provider or under load.
 
 **Building an LLM or agentic application means wiring many hard pieces correctly: document ingestion, chunking,
 embeddings, vector search with access control, a model gateway across providers, agents and tools, guardrails,
@@ -38,11 +39,13 @@ requests with 503 or 400 or went past the 30 s deadline during the recording; th
 > runtime slice** — a saved design with a model, document ingestion and vector search really runs, answers cite your
 > documents and respect per-document access lists — and **M3 adds agents with MCP tools**: the agent calls tools on a real MCP
 > server; read tools run when allowlisted, and a write runs only after the user confirms that exact action. The Gemini adapter is verified against
-> the live API (*implemented*); the other 17 runnable components are *experimental*, including deterministic
+> the live API (*implemented*); the other 22 runnable components are *experimental*, including deterministic
 > input/output guardrails; agents can be evaluated offline on scripted conversations and online on a sample of real
 > requests (the evaluator node runs, *experimental*), runs carry an estimated cost, and no infrastructure is provisioned. By default it runs in **local mode**: no login, and the API answers
-> only this machine (and the Compose network). The API can also check tokens from your OIDC identity provider, with
-> roles per project ([ADR-0032](docs/adr/0032-authentication-rbac-and-row-level-security.md)); the browser has no login screen yet. See [roadmap](#roadmap-and-next-steps).
+> only this machine (and the Compose network). In **OIDC mode** people sign in to the studio with your identity
+> provider and get roles per project, granted on a *Members* screen; applications call the runtime with application
+> keys ([ADR-0032](docs/adr/0032-authentication-rbac-and-row-level-security.md), ADR-0051, ADR-0054). See
+> [roadmap](#roadmap-and-next-steps).
 
 ## What works today
 
@@ -52,7 +55,7 @@ requests with 503 or 400 or went past the 30 s deadline during the recording; th
   your consent) fills the answers as validated JSON, marking what was stated or inferred, and you review them first.
 - **Visual editor** — React Flow canvas with typed ports: incompatible connections are rejected, edges are styled by kind
   (data, dependency, control, telemetry), subgraphs can be opened and edited, undo/redo, autosave.
-- **Structural harness** — 31 versioned rules (types, cardinality, cycles, config schemas, credentials, inline secrets,
+- **Structural harness** — 33 versioned rules (types, cardinality, cycles, config schemas, credentials, inline secrets,
   egress consent…). Findings link to the offending component.
 - **Architecture IR as source of truth** — one versioned schema (`iakare-forge/v2alpha1`) behind the canvas, the wizard,
   YAML import/export and the API. Layout changes never change the semantic hash.
@@ -122,6 +125,21 @@ requests with 503 or 400 or went past the 30 s deadline during the recording; th
   [`examples/integration-app`](examples/integration-app) is a company chat outside the Forge built on it: a newly
   released app shows up in its menu without a code change, and a side panel shows each answer's sources, tools and
   cost. It calls the Forge with application keys, one per app (ADR-0051).
+- **Retrieval beyond dense search** — `retrieval.hybrid` adds BM25 lexical search fused in Qdrant, an optional
+  cross-encoder reranker you run (`reranker.tei`) and MMR (ADR-0038). An agent can fall back to another model on a
+  timeout, 429 or 5xx, within its deadline and budget (ADR-0039).
+- **Long-term customer memory** — the agent proposes a fact about the customer, stored only after the customer
+  confirms, sealed at rest, with an expiry and erasure; the design decides which identifiers a fact may hold
+  (ADR-0041, ADR-0043).
+- **Monthly cost budgets** — per tenant, project and design, nested: block (fail closed when a price is unknown) or
+  only alert, with threshold and forecast alerts and the month's cost drivers (ADR-0045). Alerts are shown in the
+  studio and the API; they are not sent anywhere yet.
+- **Version history** — every saved version with a semantic diff against another (ADR-0035).
+- **Sign-in, roles and tenants (M5)** — in OIDC mode people sign in to the studio through the API, which keeps the
+  session on the server and gives the browser only an HttpOnly cookie (ADR-0054). Roles (viewer, editor, operator,
+  admin) are per project or for every project; an admin grants and removes them on the *Members* screen (ADR-0055),
+  and a person in several tenants switches between them (ADR-0056). On PostgreSQL, row-level security keeps tenants
+  apart in the database itself (ADR-0032). *Ask as* is recorded in the run and the audit log (ADR-0052).
 - **Run traces in your observability stack (M4)** — set `IAKARE_OTEL_ENDPOINT` and every run is exported over OTLP
   with the same steps as the Run panel (GenAI semantic conventions, trace id = run id), to Jaeger (Compose profile
   `tracing`), Langfuse or any collector. Counts, names and codes only: no question, answer or tool data
@@ -165,6 +183,8 @@ packages/core   pure Python (Pydantic)               IR, registry, composition, 
 packages/runtime adapters + executor                 model providers, ingestion, Qdrant with ACL, RAG, MCP tools, agent loop
 apps/mcp-demo   MCP server (official SDK)            read-only demo tools over fictional data
 packages/schemas JSON Schemas generated from the IR  contract for external tools
+examples        MCP servers, parser, integration app  fictional data, used by the demos and tests
+infra           Compose (local), production package  infra/compose, infra/production
 ```
 
 A modular monolith with a framework-free core: the same validation runs in the API, the CLI (`iakare validate`) and CI.
@@ -195,12 +215,15 @@ Details in [docs/architecture/overview.md](docs/architecture/overview.md).
 | The wizard reads files locally and suggests chunking by rules; file text reaches a model only through the description | Files may be private, and a chunk size is a rule of thumb, not a measured result | [0031](docs/adr/0031-wizard-files-local-profile-and-chunking.md) |
 | Generated test cases get their labels from construction, and stay "not reviewed" until a person checks them | A model must not decide what is true about the documents or who may read them | [0030](docs/adr/0030-golden-set-generation-review-and-files.md) |
 | Retrieval metrics only where the dataset has labels | No ground truth is inferred; a design without retrieval is skipped, never scored zero | [0029](docs/adr/0029-label-based-retrieval-metrics.md) |
+| Tenants apart in the database, not only in queries | PostgreSQL row-level security for a non-owner role; a missed filter returns nothing instead of another tenant's rows | [0032](docs/adr/0032-authentication-rbac-and-row-level-security.md) |
+| Applications get their own keys, shown once and stored as a hash | A leaked key opens one app, is revoked alone and never names an end user unless allowed | [0051](docs/adr/0051-application-keys.md) |
+| The API signs the studio in (Backend-for-Frontend) and keeps no provider token | RFC 10017's recommended pattern: page scripts cannot read the session or any token | [0054](docs/adr/0054-studio-browser-sign-in.md) |
 
 All decisions: [docs/adr](docs/adr/README.md).
 
 ## Quality
 
-Lint (ruff, eslint, Prettier), strict typing (mypy, tsc), 520+ Python tests (unit, provider contract fixtures including
+Lint (ruff, eslint, Prettier), strict typing (mypy, tsc), 830+ Python tests (unit, provider contract fixtures including
 streaming, ACL against an in-memory and a real Qdrant, API end-to-end with test-only fake providers, migrations on
 SQLite and PostgreSQL), frontend tests, schema drift check, secret scanning (gitleaks) and dependency audits — see
 [.github/workflows/ci.yml](.github/workflows/ci.yml). A **Playwright browser test of the whole flow on the local model
@@ -219,9 +242,13 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
   hosted model sends the question and the retrieved passages to that provider, under your own account; the wizard and
   the canvas mark it as *Data sent to provider*. With a self-hosted (OpenAI-compatible) model, nothing leaves your machine.
 - **Runs keep metadata only** (latency, token counts, estimated cost, number of citations, judge scores), never the
-  question, the answer or document text. Conversation memory is stored only when the design includes a memory component.
+  question, the answer or document text. Content is stored only where you turn it on:
+  - conversation memory, when the design includes a memory component;
+  - customer facts, after the customer confirms each one (long-term memory, sealed);
+  - evaluation answers, when a project admin opts in (redacted, sealed, expiring, ADR-0050);
+  - question and answer in Langfuse, with `IAKARE_LANGFUSE_CONTENT=redacted` (ADR-0040).
 - **Access is per document.** In local mode the principal ("Ask as") is whatever you type; with OIDC it is the
-  signed-in user, and only editors may ask as someone else.
+  signed-in user, and only editors may ask as someone else, which is recorded on the run and in the audit log.
 
 ## Roadmap and next steps
 
@@ -233,8 +260,8 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 | M2 | Model adapters, ingestion, vector search with ACL, answers with citations | done (experimental) |
 | M2.5 | Fully local mode, browser tests, streaming, release hardening | in progress |
 | M3 | MCP tools, agent with tools, guardrails, LLM-assisted wizard | done (experimental) |
-| M4 | Traces, evaluation, CI quality gate, plan/apply | in progress (traces, offline and online evaluation, judge, cost and gate done) |
-| M5 | Login, roles, multi-tenant isolation | in progress (tenant isolation in the database, OIDC tokens and roles, application keys, browser sign-in, members screen, tenant switch; a live run with a real identity provider next) |
+| M4 | Traces, evaluation, CI quality gate, plan/apply | in progress (traces, evaluation, judge, cost, gate, local release and release policy done; judge calibration, embedding cost and debug capture open) |
+| M5 | Login, roles, multi-tenant isolation | in progress (tenant isolation in the database, OIDC tokens and roles, application keys, browser sign-in, members screen, tenant switch and production package done; a live run with a real identity provider, a rate limit shared between replicas and an external KMS open) |
 
 **Next (M2.5 — make it easy and private to try)**
 - [x] Record a run against the live Gemini API and promote the verified adapter (`model.gemini`) to *implemented*.
@@ -246,7 +273,7 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 - [x] Streaming answers (server-sent events) for Gemini, OpenAI and compatible servers.
 - [x] GIF of a cited answer; CI badge.
 - [x] Re-chunk on reindex when the chunker settings change.
-- [ ] A hosted, read-only demo (needs login first, see M5).
+- [ ] A hosted, read-only demo. Sign-in now exists (ADR-0054); nothing is hosted.
 - [ ] Close the DNS-rebinding window for custom endpoints (pin the resolved address per request).
 
 **M3 — agents that act, safely**
@@ -255,6 +282,9 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
       a booking reference scenario run live (ADR-0017).
 - [x] Bounded agent loop with tools (step, tool-call and time limits) — unblocks the *support agent* designs.
 - [x] Input/output guardrails, including PII redaction before data is sent to a hosted model — unblocks *Balanced* and *Robust*.
+- [x] Design-owned injection checks, also on retrieved passages and tool results (ADR-0044).
+- [x] Hybrid retrieval, reranking and MMR (ADR-0038); model fallback (ADR-0039).
+- [x] Long-term customer memory with confirmation, sealed facts and erasure (ADR-0041, ADR-0043).
 - [x] LLM-assisted wizard (Gemini by default; OpenAI, Anthropic or a custom endpoint): structured JSON only, validated by
       the same harness, rule-based wizard kept as fallback and baseline. Private documents are never sent without consent.
 
@@ -279,6 +309,11 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 - [x] Release policy per project: a passing, fresh evaluation on a reviewed golden set gates the release (ADR-0046).
 - [x] Runtime app catalog for channels, with an example integration app outside the Forge (ADR-0047).
 - [x] Quality screen per project; golden-set versions set aside instead of deleted (ADR-0048).
+- [x] The server records who reviewed each golden-set case (ADR-0049).
+- [x] Evaluation answers kept per project, opt-in, redacted, sealed and expiring (ADR-0050).
+- [x] Monthly cost budgets per tenant, project and design (ADR-0045).
+- [x] Langfuse export with scores; content only opt-in and redacted (ADR-0040).
+- [ ] Budget alerts delivered to a channel (webhook or e-mail); today they are shown in the studio only.
 - [ ] Judge calibration and human review sampling.
 
 **M5 and later**
@@ -290,6 +325,8 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 - [x] Studio sign-in in the browser: the API as Backend-for-Frontend (ADR-0054).
 - [x] Members screen: roles granted and removed in the studio (ADR-0055).
 - [x] Tenant switch in the studio (ADR-0056).
+- [ ] A live run against a real identity provider, recorded in PROGRESS (M5-A5).
+- [ ] Application keys' rate limit shared between API replicas (today it is per process).
 - [ ] External KMS.
 - [ ] Load tests with published, reproducible results; infrastructure as code (OpenTofu); component marketplace.
 
