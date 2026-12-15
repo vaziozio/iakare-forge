@@ -124,6 +124,8 @@ EXPECTED: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/review/golden-sets/{dataset_id}/sources"): "stack:edit",
 }
 OPEN = {"/health/live", "/health/ready"}  # no data: Compose and load balancers probe them
+# Studio sign-in (ADR-0054): how a person gets a session; each route checks its own login state or session cookie.
+OPEN |= {"/auth/login", "/auth/callback", "/auth/logout", "/auth/me"}
 
 
 def _routes(app: Any) -> list[APIRoute]:

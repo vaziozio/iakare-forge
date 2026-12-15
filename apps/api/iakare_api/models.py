@@ -433,6 +433,21 @@ class EvalRun(Base):
     __table_args__ = (Index("ix_eval_runs_stack_created", "stack_id", "created_at"),)
 
 
+class BrowserSession(Base):
+    """A studio session after sign-in in the browser (ADR-0054). The browser holds a random token in an HttpOnly
+    cookie; only its SHA-256 is stored. No tenant, like `users`: roles are read from memberships on every request.
+    No token from the identity provider is kept."""
+
+    __tablename__ = "browser_sessions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class AppKey(Base):
     """A credential for one released app (ADR-0051): `/runtime/v1` only, one design, shown once, stored as a hash,
     revoked rather than deleted."""

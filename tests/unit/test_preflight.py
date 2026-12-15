@@ -21,6 +21,9 @@ GOOD: dict[str, Any] = {
     "secrets_master_key": KEY,
     "cors_origins": ["https://forge.example.com"],
     "qdrant_url": "http://qdrant:6333",
+    "oidc_client_id": "iakare-studio",
+    "oidc_client_secret": "client-secret-value",
+    "public_url": "https://forge.example.com",
 }
 
 
@@ -52,6 +55,10 @@ def test_development_is_not_checked_and_an_unknown_environment_is_an_error() -> 
         ({"secrets_master_key": "not-a-fernet-key"}, "IAKARE_SECRETS_MASTER_KEY"),
         ({"cors_origins": ["https://forge.example.com", "http://localhost:5173"]}, "IAKARE_CORS_ORIGINS"),
         ({"cors_origins": ["https://127.0.0.1"]}, "IAKARE_CORS_ORIGINS"),
+        ({"oidc_client_secret": None}, "IAKARE_OIDC_CLIENT_SECRET"),
+        ({"public_url": "http://forge.example.com"}, "IAKARE_PUBLIC_URL"),
+        ({"public_url": "https://localhost"}, "IAKARE_PUBLIC_URL"),
+        ({"public_url": None}, "IAKARE_PUBLIC_URL"),
         (
             {
                 "migration_database_url": "postgresql+psycopg://iakare:owner@db.internal/iakare",
@@ -71,6 +78,7 @@ def test_warnings_do_not_stop_the_installation() -> None:
         qdrant_url="https://vectors.example.com",
         log_level="DEBUG",
         demo_mcp_url="http://mcp-demo:8090/mcp",
+        oidc_client_id=None,
     )
     assert {f.level for f in check(s)} == {"warning"}
     assert flagged(s) == {
@@ -78,13 +86,14 @@ def test_warnings_do_not_stop_the_installation() -> None:
         ("warning", "IAKARE_QDRANT_API_KEY"),
         ("warning", "IAKARE_LOG_LEVEL"),
         ("warning", "IAKARE_DEMO_MCP_URL"),
+        ("warning", "IAKARE_OIDC_CLIENT_ID"),
     }
 
 
 def test_findings_never_carry_a_value() -> None:
     s = settings(secrets_master_key="not-a-fernet-key", database_url="sqlite:///secret-path.db", cors_origins=["http://leak.example"])
     text = repr(check(s))
-    for value in ("not-a-fernet-key", "secret-path", "leak.example", "app-pass"):
+    for value in ("not-a-fernet-key", "secret-path", "leak.example", "app-pass", "client-secret-value"):
         assert value not in text
 
 

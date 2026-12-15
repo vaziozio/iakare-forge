@@ -125,6 +125,8 @@ def test_the_migration_covers_every_tenant_table_and_unique_constraints_are_scop
     for table in Base.metadata.sorted_tables:
         if table.name == "users":  # no tenant and no row-level security: (issuer, subject) is the identity itself
             continue
+        if table.name == "browser_sessions":  # a person's studio session (ADR-0054): no tenant, like users
+            continue
         uniques = [set(c.columns.keys()) for c in table.constraints if c.__class__.__name__ == "UniqueConstraint"]
         uniques += [{c.name} for c in table.columns if c.unique]
         for cols in uniques:

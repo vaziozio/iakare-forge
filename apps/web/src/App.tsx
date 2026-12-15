@@ -2,6 +2,7 @@ import { ReactFlowProvider } from "@xyflow/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, problemDiagnostics, type Candidate, type StackSummary, type WizardInput } from "./api/client";
 import type { ProjectStacks } from "./components/Home";
+import { AuthGate } from "./components/AuthGate";
 import { Canvas } from "./components/Canvas";
 import { DiagnosticsPanel } from "./components/DiagnosticsPanel";
 import { HitlScreen } from "./components/HitlScreen";
@@ -44,9 +45,11 @@ function download(name: string, text: string, type: string) {
 
 export function App() {
   return (
-    <ReactFlowProvider>
-      <Studio />
-    </ReactFlowProvider>
+    <AuthGate>
+      <ReactFlowProvider>
+        <Studio />
+      </ReactFlowProvider>
+    </AuthGate>
   );
 }
 

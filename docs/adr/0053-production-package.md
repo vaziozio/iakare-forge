@@ -78,7 +78,6 @@ A hosted (SaaS) installation needs all of this too, plus its own layers on top.
 - Compromising the API does not give the owner's credentials. The API cannot alter the schema or bypass row-level
   security.
 - **Gaps, stated in the runbook:**
-  - The studio has no browser login (M5-A4), so in production it cannot call the API yet. Applications (application
-    keys) and API clients with tokens can.
+  - The studio had no browser login when this was written; ADR-0054 added it.
   - Several API replicas need a shared rate limiter for application keys.
   - No Helm chart or infrastructure as code yet (M6).

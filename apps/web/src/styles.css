@@ -106,7 +106,7 @@ code {
 .app {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: calc(100vh - var(--account-bar, 0px));
 }
 .app > .workspace {
   flex: 1;
@@ -775,7 +775,7 @@ ul.plain {
 .wizard {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: calc(100vh - var(--account-bar, 0px));
 }
 .wizard-head {
   display: flex;
@@ -1808,7 +1808,7 @@ span.self-judged.small {
 .hitl {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: calc(100vh - var(--account-bar, 0px));
 }
 .hitl-top {
   display: flex;
@@ -2331,4 +2331,45 @@ span.self-judged.small {
   gap: 6px;
   align-items: center;
   margin-top: 6px;
+}
+
+/* Studio sign-in (ADR-0054) */
+.signin {
+  max-width: 440px;
+  margin: 18vh auto 0;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
+}
+.signin h1 {
+  margin: 0;
+  font-size: 22px;
+}
+a.button {
+  display: inline-block;
+  padding: 8px 18px;
+  border-radius: 6px;
+  text-decoration: none;
+  background: var(--panel-2);
+  color: inherit;
+}
+a.button.primary {
+  background: var(--accent, #3b82f6);
+  color: #fff;
+}
+.account-shell {
+  --account-bar: 28px;
+}
+.account-bar {
+  height: var(--account-bar);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 14px;
+  justify-content: flex-end;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border, #2a303b);
 }

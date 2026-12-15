@@ -77,6 +77,14 @@ class Settings(BaseSettings):
     auth_mode: Literal["local", "oidc"] = "local"
     oidc_issuer: str | None = None  # e.g. https://login.example.com/realms/iakare (https only, exact match)
     oidc_audience: str | None = None  # the `aud` this API expects in access tokens
+    # Studio sign-in in the browser (ADR-0054): the API is a confidential client of the issuer (authorization code with
+    # PKCE) and keeps a server-side session; the browser holds only an HttpOnly cookie. Off without a client id.
+    oidc_client_id: str | None = None
+    oidc_client_secret: SecretStr | None = None  # never logged
+    oidc_scopes: str = "openid profile email"
+    public_url: str | None = None  # e.g. https://forge.example.com: the redirect URI is <public_url>/auth/callback
+    browser_session_hours: float = 8.0  # absolute lifetime of a studio session
+    browser_session_idle_minutes: int = 60  # a session unused this long ends
     # Local mode: client addresses besides loopback, comma-separated CIDRs (Compose sets its own network range so the
     # web container's proxy can reach the API).
     local_trusted_proxies: str = ""

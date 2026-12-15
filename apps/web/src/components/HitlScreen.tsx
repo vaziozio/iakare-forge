@@ -1,9 +1,8 @@
+import { defaultPrincipal, principalStorageKey } from "../auth";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type EvalCase, type ReviewGoldenSet, type ReviewItem, type ReviewSources } from "../api/client";
 import { caseKind, editCase, reviewLabel } from "./goldenFormat";
 import { type Decision, expectations, highlight, needsReview, reviewedCases, summarize } from "./hitlFormat";
-
-const PRINCIPAL_KEY = "iakare.principal";
 
 const KIND_LABEL: Record<ReturnType<typeof caseKind>, string> = {
   answerable: "answerable",
@@ -118,7 +117,7 @@ function GoldenSetReview({
   const [current, setCurrent] = useState<EvalCase[]>([]);
   const [decisions, setDecisions] = useState<(Decision | null)[]>([]);
   const [filter, setFilter] = useState<"todo" | "all">("todo");
-  const [principal, setPrincipal] = useState(() => localStorage.getItem(PRINCIPAL_KEY) || "local-user");
+  const [principal, setPrincipal] = useState(() => localStorage.getItem(principalStorageKey()) || defaultPrincipal());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -276,7 +275,7 @@ function CaseCard({
   const check = async () => {
     setSourceError(null);
     try {
-      setSources(await api.reviewSources(datasetId, c.id, principal || "local-user"));
+      setSources(await api.reviewSources(datasetId, c.id, principal || defaultPrincipal()));
     } catch (err) {
       setSourceError(errorText(err));
     }

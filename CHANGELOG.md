@@ -5,6 +5,15 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- Studio sign-in in the browser (ADR-0054), following RFC 10017's Backend-for-Frontend pattern.
+  - In OIDC mode the API runs the authorization code flow with PKCE, `state` and `nonce` as a confidential client,
+    verifies the ID token, and keeps a server-side session.
+  - The browser holds only an HttpOnly, Secure, SameSite=Strict `__Host-Http-` cookie. Requests on the session must
+    send `X-Iakare-Client: studio` (CSRF). No provider token is kept.
+  - The studio shows *Sign in*, the person and their roles, and *Sign out*, and returns to the sign-in screen when the
+    session ends. *Ask as* defaults to oneself.
+  - Sign-in and sign-out are audited. New settings: `IAKARE_OIDC_CLIENT_ID`, `IAKARE_OIDC_CLIENT_SECRET`,
+    `IAKARE_PUBLIC_URL` and the session limits. Migration 0022.
 - Production package for your own infrastructure (ADR-0053, `infra/production`, `docs/runbooks/install.md`). A
   migrate job is the only service with the database owner's credentials. The API (OIDC) and a separate worker connect
   as the application role. Web is the only published service. Overlays add TLS with your certificate, bundled

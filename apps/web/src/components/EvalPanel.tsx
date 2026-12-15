@@ -1,4 +1,5 @@
 // Evaluate: run a JSONL dataset of scripted conversations against saved versions and gate on the result (ADR-0018).
+import { defaultPrincipal } from "../auth";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   api,
@@ -47,7 +48,7 @@ function problemText(err: unknown): string[] {
   return [err instanceof Error ? err.message : String(err)];
 }
 
-export function EvalPanel({ stackId, principal = "local-user", toolkits, evaluation = null }: Props) {
+export function EvalPanel({ stackId, principal = defaultPrincipal(), toolkits, evaluation = null }: Props) {
   const [goldenOpen, setGoldenOpen] = useState(false);
   const [exportFormat, setExportFormat] = useState<DatasetFormat>("csv");
   const [datasets, setDatasets] = useState<EvalDataset[]>([]);

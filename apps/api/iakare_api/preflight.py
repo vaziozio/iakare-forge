@@ -52,6 +52,15 @@ def check(settings: Settings) -> list[Finding]:
         error("IAKARE_OIDC_ISSUER", "must be the https URL of your identity provider's issuer")
     if not settings.oidc_audience:
         error("IAKARE_OIDC_AUDIENCE", "must name the audience your identity provider puts in access tokens")
+    # Studio sign-in in the browser (ADR-0054): a confidential client with an https redirect URI on this site.
+    if not settings.oidc_client_id:
+        warning("IAKARE_OIDC_CLIENT_ID", "is empty: the studio cannot sign in; only tokens and application keys work")
+    else:
+        if not settings.oidc_client_secret or not settings.oidc_client_secret.get_secret_value().strip():
+            error("IAKARE_OIDC_CLIENT_SECRET", "is required with IAKARE_OIDC_CLIENT_ID (the API is a confidential client)")
+        public = urlsplit(settings.public_url or "")
+        if public.scheme != "https" or (public.hostname or "") in LOOPBACK_HOSTS or public.path not in ("", "/"):
+            error("IAKARE_PUBLIC_URL", "must be the studio's https origin (the redirect URI is <it>/auth/callback)")
 
     # Where data lives: PostgreSQL with row-level security, as an application role, not the owner.
     if not settings.database_url.startswith("postgresql"):

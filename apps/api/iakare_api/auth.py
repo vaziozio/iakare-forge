@@ -25,7 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from iakare_api import app_keys
+from iakare_api import app_keys, browser_login
 from iakare_api.app_keys import ANONYMOUS, KeyGrant
 from iakare_api.db import release
 from iakare_api.errors import ProblemError
@@ -76,7 +76,7 @@ class Principal:
     user_id: str
     tenant: str
     roles: Mapping[str | None, frozenset[Role]]
-    via: str  # local | token | app-key
+    via: str  # local | token | session (studio sign-in, ADR-0054) | app-key
     # ADR-0051: set for an application key, which holds no role: it runs one design and lists it, nothing else
     app_key: KeyGrant | None = None
 
@@ -138,6 +138,10 @@ class OidcVerifier:
     audience: str
     algorithms: list[str]
     jwks: jwt.PyJWKClient
+    # ADR-0054: from the discovery document, for sign-in in the browser; None when the issuer does not publish them
+    authorization_endpoint: str | None = None
+    token_endpoint: str | None = None
+    end_session_endpoint: str | None = None
 
     def verify(self, token: str) -> dict[str, Any]:
         try:
@@ -188,7 +192,20 @@ def discover(issuer: str, audience: str, timeout: float = 5.0) -> OidcVerifier:
     if not algorithms:
         raise ValueError(f"the issuer offers none of {', '.join(ALLOWED_ALGORITHMS)}")
     jwks = jwt.PyJWKClient(jwks_uri, cache_jwk_set=True, lifespan=300, timeout=int(timeout))
-    return OidcVerifier(issuer=issuer, audience=audience, algorithms=algorithms, jwks=jwks)
+
+    def endpoint(name: str) -> str | None:
+        value = doc.get(name)
+        return value if isinstance(value, str) and value.startswith("https://") else None  # https only, else unused
+
+    return OidcVerifier(
+        issuer=issuer,
+        audience=audience,
+        algorithms=algorithms,
+        jwks=jwks,
+        authorization_endpoint=endpoint("authorization_endpoint"),
+        token_endpoint=endpoint("token_endpoint"),
+        end_session_endpoint=endpoint("end_session_endpoint"),
+    )
 
 
 # --- Resolving the caller -----------------------------------------------------------------------------------------
@@ -268,6 +285,8 @@ def current_principal(request: Request) -> Principal:
         principal = _key_principal(request, key)
     elif settings.auth_mode == "local":
         principal = Principal(LOCAL_USER, settings.tenant_id, {None: frozenset({"admin"})}, via="local")
+    elif not request.headers.get("authorization") and request.cookies.get(browser_login.SESSION_COOKIE):
+        principal = _session_principal(request, str(request.cookies.get(browser_login.SESSION_COOKIE)))
     else:
         principal = _token_principal(request)
     request.state.principal = principal
@@ -316,6 +335,24 @@ def _token_principal(request: Request) -> Principal:
     with request.app.state.db.auth() as session:
         user = _user(session, verifier.issuer, claims)
         rows = list(session.scalars(select(Membership).where(Membership.user_id == user.id)))
+    return _member_principal(request, user.id, rows, "token")
+
+
+def _session_principal(request: Request, token: str) -> Principal:
+    """ADR-0054: the studio's session cookie. A request it authenticates must name the studio in X-Iakare-Client, a
+    header a cross-site page cannot add without a CORS preflight (CSRF, RFC 10017 §6.1.3.3)."""
+    if request.headers.get(browser_login.CLIENT_HEADER) != browser_login.CLIENT_VALUE:
+        raise ProblemError(403, "Forbidden", "A request signed in with the studio's session must send X-Iakare-Client: studio.")
+    with request.app.state.db.auth() as session:
+        user_id = browser_login.user_of(session, request.app.state.settings, token)
+        if user_id is None:
+            raise ProblemError(401, "Session ended", "Sign in again.", headers={"WWW-Authenticate": 'Bearer realm="iakare"'})
+        rows = list(session.scalars(select(Membership).where(Membership.user_id == user_id)))
+    return _member_principal(request, user_id, rows, "session")
+
+
+def _member_principal(request: Request, user_id: str, rows: list[Membership], via: str) -> Principal:
+    """The principal of a signed-in person in the tenant the request names (or their only one)."""
     tenants = sorted({r.tenant_id for r in rows})
     asked = request.headers.get("x-iakare-tenant")
     if asked is not None and not TENANT_HEADER.match(asked):
@@ -325,7 +362,7 @@ def _token_principal(request: Request) -> Principal:
     if asked is None and len(tenants) > 1:
         raise ProblemError(400, "Tenant required", "This user belongs to several tenants: send X-Iakare-Tenant.")
     tenant = asked or tenants[0]
-    return Principal(user.id, tenant, roles_of(rows, tenant), via="token")
+    return Principal(user_id, tenant, roles_of(rows, tenant), via=via)
 
 
 CurrentPrincipal = Annotated[Principal, Depends(current_principal)]

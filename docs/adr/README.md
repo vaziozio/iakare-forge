@@ -54,3 +54,4 @@
 | [0051](0051-application-keys.md) | Application keys for `/runtime/v1`: one app, shown once, SHA-256 at rest, revocable, rate per key; anonymous unless the key may name the end user; confirmations bound to credential and end user |
 | [0052](0052-conversation-owner-and-ask-as.md) | A conversation (memory, values, pending actions) belongs to `<credential>|<end user>`; *Ask as* recorded on the run and in the audit log |
 | [0053](0053-production-package.md) | Production package for the client's infrastructure: migrate job with the owner's credentials, OIDC API and worker as the application role, TLS, external or bundled PostgreSQL and Qdrant, preflight that refuses an unsafe configuration |
+| [0054](0054-studio-browser-sign-in.md) | Studio sign-in in the browser: the API as Backend-for-Frontend (RFC 10017), code flow with PKCE, server-side session in an HttpOnly SameSite=Strict cookie, CSRF header, no provider token kept |

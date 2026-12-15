@@ -1,5 +1,6 @@
 // Thin typed client for /api/v1. Never sends or receives secret values: only secret:// references.
 import type { ComponentManifest, Diagnostic, StackSpec, SubgraphTemplate, ValidationReport } from "../ir/types";
+import { CLIENT_HEADER, CLIENT_VALUE, getMe, SESSION_ENDED, type Me } from "../auth";
 
 export interface Problem {
   reasons?: { node: string; reason: string }[];
@@ -479,8 +480,22 @@ async function problemFrom(res: Response): Promise<Problem> {
   }
 }
 
+/** A person with roles in several tenants works in the one /auth/me chose (the first; ADR-0054). */
+function tenantHeader(): string | null {
+  const me = getMe();
+  return me?.tenant && (me.tenants?.length ?? 0) > 1 ? me.tenant : null;
+}
+
+/** A 401 to a signed-in studio means its session ended: the sign-in screen takes over (ADR-0054). */
+function noticeSessionEnd(res: Response): void {
+  if (res.status === 401 && getMe()?.mode === "oidc") window.dispatchEvent(new Event(SESSION_ENDED));
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
+  headers.set(CLIENT_HEADER, CLIENT_VALUE);
+  const tenant = tenantHeader();
+  if (tenant) headers.set("X-Iakare-Tenant", tenant);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   let res: Response;
   try {
@@ -490,6 +505,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new ApiError({ ...API_UNREACHABLE, detail: "The web server stopped responding. Restart it and reload the page." });
   }
   if (!res.ok) {
+    noticeSessionEnd(res);
     throw new ApiError(await problemFrom(res));
   }
   const type = res.headers.get("content-type") ?? "";
@@ -1247,6 +1263,10 @@ export interface EvalRun {
 }
 
 export const api = {
+  /** ADR-0054: who the studio is signed in as, or how to sign in (never a 401). */
+  me: () => request<Me>("/auth/me"),
+  /** Ends the studio session; the answer says where to send the browser (the identity provider's sign-out). */
+  logout: () => request<{ redirect: string }>("/auth/logout", { method: "POST" }),
   localModels: () => request<LocalModels>("/api/v1/local-models"),
   components: () => request<ComponentManifest[]>("/api/v1/registry/components"),
   templates: () => request<SubgraphTemplate[]>("/api/v1/registry/templates"),
@@ -1541,14 +1561,22 @@ async function readStream(
     res = await fetch(`/runtime/v1/apps/${encodeURIComponent(stackId)}/invoke/stream`, {
       method: "POST",
       body: json({ question, ...options }),
-      headers: { "Content-Type": "application/json", "X-Iakare-Principal": principal },
+      headers: {
+        "Content-Type": "application/json",
+        "X-Iakare-Principal": principal,
+        [CLIENT_HEADER]: CLIENT_VALUE,
+        ...(tenantHeader() ? { "X-Iakare-Tenant": tenantHeader() as string } : {}),
+      },
       signal,
     });
   } catch (err) {
     if (signal.aborted) throw err;
     throw new ApiError({ ...API_UNREACHABLE, detail: "The web server stopped responding. Restart it and reload the page." });
   }
-  if (!res.ok || !res.body) throw new ApiError(await problemFrom(res));
+  if (!res.ok || !res.body) {
+    noticeSessionEnd(res);
+    throw new ApiError(await problemFrom(res));
+  }
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   for (;;) {

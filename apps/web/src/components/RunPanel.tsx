@@ -1,3 +1,4 @@
+import { defaultPrincipal, getMe, principalStorageKey } from "../auth";
 import { DeployPanel } from "./DeployPanel";
 import { EvalPanel } from "./EvalPanel";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -20,8 +21,6 @@ import { editorStore } from "../store";
 import { parsePairs } from "./SchemaForm";
 import { answerSegments, guardrailLine } from "./answerText";
 import { SELF_JUDGED_NOTE, costText, judgeText, scoreText } from "./evalFormat";
-
-const PRINCIPAL_KEY = "iakare.principal";
 
 interface Props {
   stackId: string;
@@ -46,7 +45,7 @@ function errorText(err: unknown): { text: string; reasons: Reason[] } {
 export function RunPanel({ stackId, projectId, latestRevision, draftVersion, onSaveVersion }: Props) {
   const [status, setStatus] = useState<RuntimeStatus | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
-  const [principal, setPrincipal] = useState(() => localStorage.getItem(PRINCIPAL_KEY) ?? "local-user");
+  const [principal, setPrincipal] = useState(() => localStorage.getItem(principalStorageKey()) ?? defaultPrincipal());
   const [docs, setDocs] = useState<KnowledgeDoc[]>([]);
   const [hidden, setHidden] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -81,7 +80,7 @@ export function RunPanel({ stackId, projectId, latestRevision, draftVersion, onS
     return () => clearInterval(t);
   }, [pending, refresh]);
 
-  useEffect(() => localStorage.setItem(PRINCIPAL_KEY, principal), [principal]);
+  useEffect(() => localStorage.setItem(principalStorageKey(), principal), [principal]);
 
   const saveVersion = async () => {
     setBusy(true);
@@ -173,8 +172,14 @@ export function RunPanel({ stackId, projectId, latestRevision, draftVersion, onS
       <h4>Ask</h4>
       <div className="field">
         <label htmlFor="run-principal">Ask as (principal for document access)</label>
-        <input id="run-principal" value={principal} onChange={(e) => setPrincipal(e.target.value.trim() || "local-user")} />
-        <span className="muted small">Not a login: local mode trusts this value. It filters which documents can be retrieved.</span>
+        <input id="run-principal" value={principal} onChange={(e) => setPrincipal(e.target.value.trim() || defaultPrincipal())} />
+        <span className="muted small">
+          {getMe()?.mode === "oidc"
+            ? principal === defaultPrincipal()
+              ? "You. Another person's id runs the request as them (editors only); it is recorded in the audit log."
+              : "Asking as someone else: recorded on the run and in the audit log."
+            : "Not a login: local mode trusts this value. It filters which documents can be retrieved."}
+        </span>
       </div>
       {status.serving.runnable && status.serving.evaluation && <EvaluationLine evaluation={status.serving.evaluation} />}
       <Ask

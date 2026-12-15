@@ -10,13 +10,10 @@ The package contains:
 It is also the base of a hosted (SaaS) installation, which adds its own layers on top: tenant sign-up, billing, and
 operations at scale.
 
-> **Studio sign-in is not done yet (BACKLOG M5-A4).**
-> - In production the API requires OIDC tokens. The studio in the browser has no login screen yet, so it cannot call
->   the API there.
-> - What works today:
->   - your applications, with application keys on `/runtime/v1` (ADR-0051);
->   - the `iakare` CLI and any API client, with an access token from your identity provider.
-> - Until M5-A4, design and evaluate in a local installation (README, Quick start) and serve from this one.
+People sign in to the studio with your identity provider (ADR-0054).
+- Your applications use application keys on `/runtime/v1` (ADR-0051).
+- The `iakare` CLI and other API clients use an access token from your identity provider.
+- The members screen is still to do: grant roles with `dbadmin grant` (below).
 
 ## What you need
 
@@ -25,7 +22,7 @@ operations at scale.
 | A Linux host | Docker Engine with Compose v2.24+ (`!override` in `compose.tls.yml`). Size it by measuring your own load; this project publishes no capacity figures. |
 | PostgreSQL 15+ | An owner that migrates, and a database. Managed (RDS, Cloud SQL, Azure) or yours. Or `compose.bundled.yml`. |
 | Qdrant | v1.20 or later, reachable from the host. With an API key if it is outside the host. Or `compose.bundled.yml`. |
-| An OIDC identity provider | An https issuer with a discovery document, RS256/ES256 tokens, and an audience for this API (Keycloak, Entra ID, Okta, Auth0, Google…). |
+| An OIDC identity provider | An https issuer with a discovery document, RS256/ES256 tokens, and an audience for this API (Keycloak, Entra ID, Okta, Auth0, Google…). For the studio, a **confidential client** (authorization code, PKCE S256). Redirect URI `https://<IAKARE_PUBLIC_HOST>/auth/callback`; post-logout redirect URI `https://<IAKARE_PUBLIC_HOST>/`. Its id and secret go in `IAKARE_OIDC_CLIENT_ID` and `IAKARE_OIDC_CLIENT_SECRET`. |
 | A DNS name | `IAKARE_PUBLIC_HOST`, with a TLS certificate: yours (`compose.tls.yml`) or your load balancer's. |
 | Model providers | Keys entered later in the studio or through the API (stored encrypted), or your own OpenAI-compatible server (`IAKARE_LOCAL_MODEL_URL`). |
 
@@ -92,6 +89,16 @@ The package was checked this way on 2026-12-15:
 - all overlays together;
 - a test identity provider with a private CA;
 - a self-signed certificate.
+
+Browser sign-in was checked the same way on the same day, with headless Chromium. In order:
+1. A person without a session saw *Sign in*.
+2. The provider got S256 and the exact redirect URI.
+3. Back in the studio, the bar showed the person and "admin in every project".
+4. The session cookie was HttpOnly, Secure, SameSite=Strict and invisible to page scripts.
+5. A request without `X-Iakare-Client` got 403. With it, 200; creating a project, 201.
+6. A blank canvas opened, and the design was created through the session.
+7. After *Sign out*, the provider's logout led back to *Sign in*, and the API answered 401.
+8. A person with no role saw "no role yet".
 
 Results:
 
