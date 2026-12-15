@@ -2373,3 +2373,53 @@ a.button.primary {
   background: var(--panel);
   border-bottom: 1px solid var(--border, #2a303b);
 }
+
+/* Members (ADR-0055) */
+.members-body {
+  padding: 16px 24px;
+  overflow: auto;
+  max-width: 1000px;
+}
+.members-body h3 {
+  font-size: 14px;
+  margin: 18px 0 8px;
+}
+.members-grant {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+  padding: 4px 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+.members-grant h3 {
+  flex-basis: 100%;
+  margin-top: 0;
+}
+.members-grant label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.members-grant input {
+  min-width: 260px;
+}
+.members-grant p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.member-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 8px 4px 0;
+  padding: 1px 4px 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 12px;
+}
+.members .badge {
+  margin-left: 6px;
+}

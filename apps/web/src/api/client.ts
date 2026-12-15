@@ -491,6 +491,36 @@ function noticeSessionEnd(res: Response): void {
   if (res.status === 401 && getMe()?.mode === "oidc") window.dispatchEvent(new Event(SESSION_ENDED));
 }
 
+/** Members of the tenant (ADR-0055). */
+export interface MemberPerson {
+  userId: string;
+  name: string | null;
+  email: string | null;
+  subject: string;
+  lastSignInAt: string | null;
+}
+export interface MemberRole {
+  id: string;
+  role: "viewer" | "editor" | "operator" | "admin";
+  projectId: string | null;
+  projectName: string | null;
+  grantedBy: string;
+  grantedAt: string | null;
+}
+export interface Members {
+  mode: "local" | "oidc";
+  items: (MemberPerson & { roles: MemberRole[] })[];
+  /** People who signed in and have no role; null when not listed (local mode, or several tenants). */
+  waiting: MemberPerson[] | null;
+  projects: { id: string; name: string }[];
+}
+export interface GrantRole {
+  email?: string;
+  userId?: string;
+  role: MemberRole["role"];
+  projectId: string | null;
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set(CLIENT_HEADER, CLIENT_VALUE);
@@ -1267,6 +1297,9 @@ export const api = {
   me: () => request<Me>("/auth/me"),
   /** Ends the studio session; the answer says where to send the browser (the identity provider's sign-out). */
   logout: () => request<{ redirect: string }>("/auth/logout", { method: "POST" }),
+  members: () => request<Members>("/api/v1/members"),
+  grantRole: (body: GrantRole) => request<{ id: string; created: boolean }>("/api/v1/members", { method: "POST", body: json(body) }),
+  removeRole: (membershipId: string) => request<void>(`/api/v1/members/${encodeURIComponent(membershipId)}`, { method: "DELETE" }),
   localModels: () => request<LocalModels>("/api/v1/local-models"),
   components: () => request<ComponentManifest[]>("/api/v1/registry/components"),
   templates: () => request<SubgraphTemplate[]>("/api/v1/registry/templates"),

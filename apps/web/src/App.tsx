@@ -6,6 +6,7 @@ import { AuthGate } from "./components/AuthGate";
 import { Canvas } from "./components/Canvas";
 import { DiagnosticsPanel } from "./components/DiagnosticsPanel";
 import { HitlScreen } from "./components/HitlScreen";
+import { MembersScreen } from "./components/MembersScreen";
 import { QualityScreen } from "./components/QualityScreen";
 import { Home } from "./components/Home";
 import { Inspector } from "./components/Inspector";
@@ -54,7 +55,8 @@ export function App() {
 }
 
 type Demo = false | "gemini" | "local";
-type View = { name: "home" } | { name: "wizard"; demo: Demo } | { name: "editor" } | { name: "hitl" } | { name: "quality" };
+type View =
+  { name: "home" } | { name: "wizard"; demo: Demo } | { name: "editor" } | { name: "hitl" } | { name: "quality" } | { name: "members" };
 
 function Studio() {
   const doc = useEditor((s) => s.doc);
@@ -150,6 +152,7 @@ function Studio() {
         await refreshGroups();
         if (hash === "#hitl") setView({ name: "hitl" });
         else if (hash === "#quality") setView({ name: "quality" });
+        else if (hash === "#members") setView({ name: "members" });
         else if (hash === "#demo") setView({ name: "wizard", demo: "gemini" });
         else if (hash === "#demo-local") setView({ name: "wizard", demo: "local" });
         else if (linked && list.some((s) => s.id === linked)) await openStack(linked);
@@ -158,6 +161,15 @@ function Studio() {
       }
     })();
   }, [refreshStacks, refreshGroups, openStack]);
+
+  // The account bar's Members link (ADR-0055) works from any screen.
+  useEffect(() => {
+    const onHash = () => {
+      if (window.location.hash === "#members") setView({ name: "members" });
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
 
   // Autosave to localStorage so a refresh never loses the draft.
   useEffect(() => {
@@ -360,6 +372,19 @@ function Studio() {
     return (
       <div className="app">
         <HitlScreen onHome={goHome} onOpenStack={(id) => void openAnyStack(id)} />
+      </div>
+    );
+  }
+
+  if (view.name === "members") {
+    return (
+      <div className="app">
+        <MembersScreen
+          onHome={() => {
+            if (window.location.hash === "#members") history.replaceState(null, "", window.location.pathname + window.location.search);
+            goHome();
+          }}
+        />
       </div>
     );
   }

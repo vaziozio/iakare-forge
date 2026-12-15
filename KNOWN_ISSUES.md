@@ -106,9 +106,12 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
   - **Local mode** (the default) has no login: one user, admin of the tenant `IAKARE_TENANT_ID`. The API refuses every
     client except loopback and the Compose network.
   - **OIDC mode** (`IAKARE_AUTH_MODE=oidc`, PostgreSQL only) checks bearer tokens and takes roles from memberships.
-    Grant them with `python -m iakare_api.dbadmin grant`. Membership has no HTTP API or screen until A4.
-  - The studio signs in through the API (ADR-0054). There is no members screen yet: roles are granted with
-    `dbadmin grant`. A person with roles in several tenants works in the first one (no tenant switch yet).
+    The first admin is granted with `python -m iakare_api.dbadmin grant`; after that, admins of every project use the
+    studio's *Members* screen (ADR-0055).
+  - The studio signs in through the API (ADR-0054). A person with roles in several tenants works in the first one (no
+    tenant switch yet).
+  - A role goes only to someone who has signed in once; there are no invitations ahead of time. Only admins of every
+    project manage members. A person whose role was removed while the studio is open sees errors until they reload.
   - Signing out at the identity provider does not end a studio session at once; it ends at its idle (60 min) or
     absolute (8 h) limit.
   - Neither mode has been run against a real identity provider yet (A5). The tests use a local key pair, and the

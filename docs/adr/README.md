@@ -55,3 +55,4 @@
 | [0052](0052-conversation-owner-and-ask-as.md) | A conversation (memory, values, pending actions) belongs to `<credential>|<end user>`; *Ask as* recorded on the run and in the audit log |
 | [0053](0053-production-package.md) | Production package for the client's infrastructure: migrate job with the owner's credentials, OIDC API and worker as the application role, TLS, external or bundled PostgreSQL and Qdrant, preflight that refuses an unsafe configuration |
 | [0054](0054-studio-browser-sign-in.md) | Studio sign-in in the browser: the API as Backend-for-Frontend (RFC 10017), code flow with PKCE, server-side session in an HttpOnly SameSite=Strict cookie, CSRF header, no provider token kept |
+| [0055](0055-members-screen.md) | Members screen: admins of every project grant and remove roles in the studio, only to people who signed in once; last admin kept; audited |

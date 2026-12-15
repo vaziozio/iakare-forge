@@ -234,7 +234,7 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 | M2.5 | Fully local mode, browser tests, streaming, release hardening | in progress |
 | M3 | MCP tools, agent with tools, guardrails, LLM-assisted wizard | done (experimental) |
 | M4 | Traces, evaluation, CI quality gate, plan/apply | in progress (traces, offline and online evaluation, judge, cost and gate done) |
-| M5 | Login, roles, multi-tenant isolation | in progress (tenant isolation in the database, OIDC tokens and roles, application keys, browser sign-in; members screen next) |
+| M5 | Login, roles, multi-tenant isolation | in progress (tenant isolation in the database, OIDC tokens and roles, application keys, browser sign-in, members screen; tenant switch next) |
 
 **Next (M2.5 — make it easy and private to try)**
 - [x] Record a run against the live Gemini API and promote the verified adapter (`model.gemini`) to *implemented*.
@@ -288,7 +288,8 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 - [x] Conversations bound to their caller; *Ask as* recorded as impersonation (ADR-0052).
 - [x] Production package for your own infrastructure: migrate job, OIDC, TLS, external or bundled databases, preflight (ADR-0053).
 - [x] Studio sign-in in the browser: the API as Backend-for-Frontend (ADR-0054).
-- [ ] Members screen; external KMS.
+- [x] Members screen: roles granted and removed in the studio (ADR-0055).
+- [ ] Tenant switch; external KMS.
 - [ ] Load tests with published, reproducible results; infrastructure as code (OpenTofu); component marketplace.
 
 Details: [BACKLOG.md](BACKLOG.md) · Known limitations: [KNOWN_ISSUES.md](KNOWN_ISSUES.md) · Security: [SECURITY.md](SECURITY.md)

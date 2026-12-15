@@ -13,7 +13,7 @@ operations at scale.
 People sign in to the studio with your identity provider (ADR-0054).
 - Your applications use application keys on `/runtime/v1` (ADR-0051).
 - The `iakare` CLI and other API clients use an access token from your identity provider.
-- The members screen is still to do: grant roles with `dbadmin grant` (below).
+- Grant the first administrator on the server (below); after that, admins use the studio's *Members* screen.
 
 ## What you need
 
@@ -73,6 +73,9 @@ People sign in to the studio with your identity provider (ADR-0054).
 
    Roles: viewer, editor, operator, admin. Add `--project <id>` to limit a role to one project. Use `members` to list
    grants and `revoke` to remove one.
+
+   After that, an admin of every project gives and removes roles in the studio: *Members* in the account bar
+   (ADR-0055). A person signs in once, sees "no role yet", and then appears there.
 
 ## Check it
 

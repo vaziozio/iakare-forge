@@ -46,6 +46,7 @@ Permission = Literal[
     "project:create",  # editor or admin of every project
     "project:manage",  # admin in the project: make it inactive (hidden from lists) or active again
     "secrets:manage",  # admin of every project
+    "members:manage",  # admin of every project: grant and remove roles (ADR-0055)
     "stack:read",  # any role in the stack's project
     "stack:edit",  # editor in the project: designs, documents, datasets, evaluations, Ask as
     "stack:run",  # editor in the project: the data plane until application keys (phase A3)
@@ -62,6 +63,7 @@ PERMISSIONS: dict[str, tuple[Literal["tenant", "tenant-wide", "project"], frozen
     "project:create": ("tenant-wide", EDIT),
     "project:manage": ("project", frozenset({"admin"})),
     "secrets:manage": ("tenant-wide", frozenset({"admin"})),
+    "members:manage": ("tenant-wide", frozenset({"admin"})),
     "stack:read": ("project", ANY),
     "stack:edit": ("project", EDIT),
     "stack:run": ("project", EDIT),
@@ -242,7 +244,8 @@ def _bearer(request: Request) -> str:
 
 def _user(session: Session, issuer: str, claims: dict[str, Any]) -> User:
     """The user of these claims, created on first sight (no role: that comes from a grant)."""
-    email = claims.get("email") if isinstance(claims.get("email"), str) else None
+    # ADR-0055: an email the provider marks unverified is not kept (an admin finds people by email to give them a role)
+    email = claims.get("email") if isinstance(claims.get("email"), str) and claims.get("email_verified") is not False else None
     name = claims.get("name") if isinstance(claims.get("name"), str) else None
     for _ in range(2):
         user = session.scalar(select(User).where(User.issuer == issuer, User.subject == claims["sub"]))
@@ -425,6 +428,7 @@ TenantDesign = Annotated[Principal, Depends(require("tenant:design"))]
 NewProject = Annotated[Principal, Depends(require("project:create"))]
 ProjectManage = Annotated[Principal, Depends(require("project:manage"))]
 SecretsManage = Annotated[Principal, Depends(require("secrets:manage"))]
+MembersManage = Annotated[Principal, Depends(require("members:manage"))]
 StackRead = Annotated[Principal, Depends(require("stack:read"))]
 StackEdit = Annotated[Principal, Depends(require("stack:edit"))]
 StackRun = Annotated[Principal, Depends(require("stack:run"))]

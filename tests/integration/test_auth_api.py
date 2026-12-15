@@ -80,6 +80,9 @@ EXPECTED: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/secrets"): "tenant:design",
     ("PUT", "/api/v1/secrets"): "secrets:manage",
     ("DELETE", "/api/v1/secrets"): "secrets:manage",
+    ("GET", "/api/v1/members"): "members:manage",
+    ("POST", "/api/v1/members"): "members:manage",
+    ("DELETE", "/api/v1/members/{membership_id}"): "members:manage",
     ("POST", "/api/v1/connections/models"): "tenant:design",
     ("POST", "/api/v1/connections/tools"): "tenant:design",
     ("GET", "/api/v1/local-models"): "tenant:read",
@@ -288,9 +291,12 @@ def test_a_project_you_have_no_role_in_does_not_exist_for_you(oidc):
 @pytest.mark.parametrize(
     ("sub", "refused"),
     [
-        ("viewer", {"stack:edit", "stack:run", "deploy", "tenant:design", "project:create", "project:manage", "secrets:manage"}),
-        ("editor", {"deploy", "project:create", "project:manage", "secrets:manage"}),
-        ("operator", {"stack:edit", "stack:run", "tenant:design", "project:create", "project:manage", "secrets:manage"}),
+        (
+            "viewer",
+            {"stack:edit", "stack:run", "deploy", "tenant:design", "project:create", "project:manage", "secrets:manage", "members:manage"},
+        ),
+        ("editor", {"deploy", "project:create", "project:manage", "secrets:manage", "members:manage"}),
+        ("operator", {"stack:edit", "stack:run", "tenant:design", "project:create", "project:manage", "secrets:manage", "members:manage"}),
     ],
 )
 def test_each_role_is_refused_what_it_does_not_grant(oidc, sub, refused):

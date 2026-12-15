@@ -38,7 +38,7 @@ def test_tenant_wide_roles_grant_exactly_the_matrix(role):
 @pytest.mark.parametrize("role", list(MATRIX))
 def test_a_project_role_stays_in_its_project(role):
     p = Principal("u", "t", {"p1": frozenset({role})}, via="token")
-    tenant_wide = {"project:create", "secrets:manage"}  # need a role in every project
+    tenant_wide = {"project:create", "secrets:manage", "members:manage"}  # need a role in every project
     assert {perm for perm in PERMISSIONS if p.can(perm, "p1")} == MATRIX[role] - tenant_wide  # type: ignore[arg-type]
     assert not any(p.can(perm, "p2") for perm in ("stack:read", "stack:edit", "stack:run", "deploy"))  # type: ignore[arg-type]
 

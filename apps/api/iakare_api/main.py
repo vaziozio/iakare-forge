@@ -20,7 +20,19 @@ from iakare_api.config import Settings, get_settings
 from iakare_api.db import Database
 from iakare_api.errors import install_error_handlers
 from iakare_api.routers import app_keys as app_key_routes
-from iakare_api.routers import browser_auth, budgets, deployments, evaluations, health, projects, review, stacks, validations, wizard
+from iakare_api.routers import (
+    browser_auth,
+    budgets,
+    deployments,
+    evaluations,
+    health,
+    members,
+    projects,
+    review,
+    stacks,
+    validations,
+    wizard,
+)
 from iakare_api.routers import registry as registry_routes
 from iakare_api.routers import runtime as runtime_routes
 from iakare_api.runtime import telemetry
@@ -175,6 +187,7 @@ def create_app(settings: Settings | None = None, registry: Registry | None = Non
         budgets.router,
         app_key_routes.router,
         browser_auth.router,
+        members.router,
     ):
         app.include_router(r)
     return app

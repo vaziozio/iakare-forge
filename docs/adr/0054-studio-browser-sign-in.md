@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-15
-- Implements: ADR-0032 phase A4 (sign-in; the members screen is still to do)
+- Implements: ADR-0032 phase A4 (sign-in; the members screen is ADR-0055)
 - Guidance read first: RFC 10017 *OAuth 2.0 for Browser-Based Applications* (BCP 212, August 2026),
   §6.1 and §7.1
 
@@ -84,7 +84,7 @@ such an application can keep cookie-based sessions with the backend and use OIDC
   RFC ties session lifetime to refresh tokens; this design keeps none, and keeps the limits short instead.
   Back-channel logout can come later.
 - **Still to do:**
-  - the members screen (grants are still made with `dbadmin grant`);
+  - the members screen (done in ADR-0055);
   - a tenant switch for a person in several tenants (the studio works in the first one);
   - a live run against a real identity provider (A5). This one was checked against a test provider with a private
     CA, through the production package, in Chromium.

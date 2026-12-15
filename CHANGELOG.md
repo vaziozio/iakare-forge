@@ -5,6 +5,12 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- Members screen (ADR-0055). Admins of every project see who has which role and when each person last signed in, give a
+  role (everywhere or in one project) to someone who has signed in once, and remove roles.
+  - It is reached from *Members* in the account bar, backed by `/api/v1/members` with the new permission
+    `members:manage`.
+  - Changes apply at the next request and are audited. The last admin of every project cannot be removed.
+  - An email the identity provider marks unverified is no longer stored.
 - Studio sign-in in the browser (ADR-0054), following RFC 10017's Backend-for-Frontend pattern.
   - In OIDC mode the API runs the authorization code flow with PKCE, `state` and `nonce` as a confidential client,
     verifies the ID token, and keeps a server-side session.

@@ -63,3 +63,8 @@ export function roleLine(me: Me): string {
 export function signInProblem(hash: string): string | null {
   return /(^|[#&])signin=failed/.test(hash) ? "Sign-in did not complete. Try again; if it keeps failing, ask your administrator." : null;
 }
+
+/** Whether the members screen is offered (ADR-0055): signed in with OIDC as an admin of every project. */
+export function canManageMembers(me: Me | null): boolean {
+  return me?.mode === "oidc" && !!me.roles?.some((r) => r.role === "admin" && r.projectId === null);
+}

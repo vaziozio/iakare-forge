@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api } from "../api/client";
-import { displayName, roleLine, setMe, SESSION_ENDED, signInProblem, signInUrl, type Me } from "../auth";
+import { canManageMembers, displayName, roleLine, setMe, SESSION_ENDED, signInProblem, signInUrl, type Me } from "../auth";
 
 /** ADR-0054: in OIDC mode the studio is shown only to a signed-in person with a role; local mode passes through. */
 export function AuthGate({ children }: { children: ReactNode }) {
@@ -87,6 +87,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
         </span>
         <span className="muted">{roleLine(me)}</span>
         {(me.tenants?.length ?? 0) > 1 && <span className="muted">tenant {me.tenant}</span>}
+        {canManageMembers(me) && (
+          <a className="link" href="#members">
+            Members
+          </a>
+        )}
         <SignOut />
       </div>
       <div className="account-body">{children}</div>
