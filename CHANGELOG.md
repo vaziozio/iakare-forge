@@ -5,6 +5,12 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- Production package for your own infrastructure (ADR-0053, `infra/production`, `docs/runbooks/install.md`). A
+  migrate job is the only service with the database owner's credentials. The API (OIDC) and a separate worker connect
+  as the application role. Web is the only published service. Overlays add TLS with your certificate, bundled
+  PostgreSQL and Qdrant, or a private CA. The API's new preflight (`python -m iakare_api.preflight`) refuses to start
+  a production installation on an unsafe setting and names the setting, never its value. Checked end to end against a
+  test identity provider. The nginx site configuration is now shared by plain HTTP and TLS (`nginx-site.conf`).
 - Conversations belong to their caller, and *Ask as* is on record (ADR-0052). Memory and session values now carry
   their owner (credential and end user), like pending actions. Another key, end user or the studio with the same
   session id sees nothing, and deleting a conversation deletes only the caller's own. A studio user running a

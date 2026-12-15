@@ -13,7 +13,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from iakare_api import dbadmin
+from iakare_api import dbadmin, preflight
 from iakare_api.app_keys import RateLimiter
 from iakare_api.auth import LocalPolicy, OidcVerifier, discover
 from iakare_api.config import Settings, get_settings
@@ -51,6 +51,12 @@ def create_app(settings: Settings | None = None, registry: Registry | None = Non
     """`verifier`: in `oidc` mode, built from the issuer's discovery document at startup unless given (tests)."""
     settings = settings or get_settings()
     logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    # ADR-0053: a production installation does not start on a setting that would expose it; findings name settings only.
+    findings = preflight.check(settings)
+    for finding in findings:
+        log.log(logging.ERROR if finding.level == "error" else logging.WARNING, "preflight %s: %s", finding.setting, finding.message)
+    if preflight.errors(findings):
+        raise RuntimeError("preflight failed: " + "; ".join(f"{f.setting} {f.message}" for f in preflight.errors(findings)))
     if settings.auth_mode == "oidc":
         # ADR-0032: SQLite has no row-level security, and a shared installation needs both barriers.
         if not settings.database_url.startswith("postgresql"):

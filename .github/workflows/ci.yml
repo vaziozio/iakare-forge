@@ -101,6 +101,12 @@ jobs:
           curl -fsS -X POST http://127.0.0.1:8000/api/v1/connections/tools -H "Content-Type: application/json" \
             -d '{"baseUrl":"http://mcp-demo:8090/mcp"}' | grep -q '"get_order_status"'
           docker compose -f infra/compose/docker-compose.yml down -v
+      - name: Production package config (ADR-0053)
+        run: |
+          sed -e 's/^\(IAKARE_DB_OWNER_PASSWORD\|IAKARE_DB_APP_PASSWORD\|IAKARE_SECRETS_MASTER_KEY\)=$/\1=ci-placeholder/' \
+              -e 's/^# \(IAKARE_TLS_DIR\|IAKARE_CA_BUNDLE\)=/\1=/' infra/production/env.example > "$RUNNER_TEMP/prod.env"
+          docker compose --env-file "$RUNNER_TEMP/prod.env" -f infra/production/compose.yml -f infra/production/compose.tls.yml \
+            -f infra/production/compose.bundled.yml -f infra/production/compose.ca.yml config -q
 
   secrets:
     runs-on: ubuntu-latest

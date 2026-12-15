@@ -1,0 +1,10 @@
+# TLS terminated by the web container, with your certificate (ADR-0053). IAKARE_TLS_DIR holds tls.crt (full chain)
+# and tls.key, readable by uid 101 (nginx). Port 80 only redirects to https.
+services:
+  web:
+    volumes:
+      - ./nginx-tls.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${IAKARE_TLS_DIR:?Set IAKARE_TLS_DIR}:/etc/iakare/tls:ro
+    ports: !override
+      - "${IAKARE_HTTPS_BIND:-0.0.0.0}:${IAKARE_HTTPS_PORT:-443}:8443"
+      - "${IAKARE_HTTP_BIND:-0.0.0.0}:${IAKARE_HTTP_PORT:-80}:8080"

@@ -1,0 +1,12 @@
+# Your own certificate authority (ADR-0053), e.g. for an identity provider or a model endpoint signed by a corporate
+# CA. IAKARE_CA_BUNDLE is a PEM file that REPLACES the default trust store of the API and the worker, so it must also
+# hold the public roots your providers need (start from the system bundle and append your CA).
+x-ca: &ca
+  volumes:
+    - ${IAKARE_CA_BUNDLE:?Set IAKARE_CA_BUNDLE}:/etc/iakare/ca-bundle.pem:ro
+  environment:
+    SSL_CERT_FILE: /etc/iakare/ca-bundle.pem
+
+services:
+  api: *ca
+  worker: *ca

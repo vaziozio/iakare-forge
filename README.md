@@ -151,6 +151,12 @@ docker compose --env-file .env -f infra/compose/docker-compose.yml --profile loc
 Then **Try it locally — no API key** on the home page (or http://127.0.0.1:8080/#demo-local). Local development
 without Docker: [docs/getting-started.md](docs/getting-started.md).
 
+**On your own infrastructure:** [docs/runbooks/install.md](docs/runbooks/install.md) (`infra/production`).
+- Sign-in with your OIDC provider, your PostgreSQL and Qdrant (or bundled ones), and TLS.
+- A preflight that refuses an unsafe configuration.
+- The studio's browser login is not done yet (M5-A4). Applications with application keys and API clients with tokens
+  work there today.
+
 ## How it is built
 
 ```
@@ -281,6 +287,7 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 - [x] OIDC tokens and roles per project in the API; audit records who acted and how (ADR-0032).
 - [x] Application keys for `/runtime/v1` (ADR-0051).
 - [x] Conversations bound to their caller; *Ask as* recorded as impersonation (ADR-0052).
+- [x] Production package for your own infrastructure: migrate job, OIDC, TLS, external or bundled databases, preflight (ADR-0053).
 - [ ] Browser login, members screen; external KMS.
 - [ ] Load tests with published, reproducible results; infrastructure as code (OpenTofu); component marketplace.
 

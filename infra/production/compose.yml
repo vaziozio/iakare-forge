@@ -1,0 +1,100 @@
+# Iakare Forge on your own infrastructure (ADR-0053, docs/runbooks/install.md).
+#
+#   cp infra/production/env.example infra/production/.env    # fill it in; never commit it
+#   docker compose --env-file infra/production/.env -f infra/production/compose.yml [-f compose.tls.yml] \
+#       [-f compose.bundled.yml] [-f compose.ca.yml] up -d --build --wait
+#
+# Services: migrate (a job: migrates as the database owner, then exits), api (sign-in with your OIDC provider, the
+# application role only), worker (document ingestion and evaluations) and web (the studio and the proxy to the API).
+# PostgreSQL and Qdrant are yours (managed or not); compose.bundled.yml runs both here instead.
+# The API refuses to start on a setting that would expose the installation (python -m iakare_api.preflight).
+
+name: ${COMPOSE_PROJECT_NAME:-iakare-forge}
+
+x-hardening: &hardening
+  read_only: true
+  tmpfs: ["/tmp"]
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
+x-api-image: &api-image
+  image: ${IAKARE_IMAGE_PREFIX:-iakare-forge}/api:${IAKARE_VERSION:?Set IAKARE_VERSION in .env}
+  build:
+    context: ../..
+    dockerfile: apps/api/Dockerfile
+    args: { IAKARE_VERSION: "${IAKARE_VERSION}" }
+
+# What the API and the worker read. Everything else keeps its default (see .env.example at the repository root).
+x-runtime-env: &runtime-env
+  IAKARE_ENVIRONMENT: production
+  IAKARE_AUTH_MODE: oidc
+  IAKARE_OIDC_ISSUER: ${IAKARE_OIDC_ISSUER:?Set IAKARE_OIDC_ISSUER}
+  IAKARE_OIDC_AUDIENCE: ${IAKARE_OIDC_AUDIENCE:?Set IAKARE_OIDC_AUDIENCE}
+  IAKARE_REQUIRE_SECOND_APPROVER: ${IAKARE_REQUIRE_SECOND_APPROVER:-true}
+  IAKARE_DATABASE_URL: postgresql+psycopg://${IAKARE_DB_APP_ROLE:-iakare_app}:${IAKARE_DB_APP_PASSWORD:?Set IAKARE_DB_APP_PASSWORD}@${IAKARE_DB_HOST:?Set IAKARE_DB_HOST}:${IAKARE_DB_PORT:-5432}/${IAKARE_DB_NAME:-iakare}?sslmode=${IAKARE_DB_SSLMODE:-require}
+  IAKARE_DB_APP_ROLE: ${IAKARE_DB_APP_ROLE:-iakare_app}
+  IAKARE_QDRANT_URL: ${IAKARE_QDRANT_URL:?Set IAKARE_QDRANT_URL}
+  IAKARE_QDRANT_API_KEY: ${IAKARE_QDRANT_API_KEY:-}
+  IAKARE_SECRETS_MASTER_KEY: ${IAKARE_SECRETS_MASTER_KEY:?Set IAKARE_SECRETS_MASTER_KEY}
+  IAKARE_CORS_ORIGINS: '["https://${IAKARE_PUBLIC_HOST:?Set IAKARE_PUBLIC_HOST}"]'
+  IAKARE_DEMO_MCP_URL: ""
+  IAKARE_LOG_LEVEL: ${IAKARE_LOG_LEVEL:-INFO}
+  IAKARE_SESSION_RETENTION_HOURS: ${IAKARE_SESSION_RETENTION_HOURS:-168}
+  IAKARE_EXTRA_ENDPOINT_PORTS: ${IAKARE_EXTRA_ENDPOINT_PORTS:-}
+  IAKARE_LOCAL_MODEL_URL: ${IAKARE_LOCAL_MODEL_URL:-}
+  IAKARE_OTEL_ENDPOINT: ${IAKARE_OTEL_ENDPOINT:-}
+  IAKARE_OTEL_HEADERS: ${IAKARE_OTEL_HEADERS:-}
+  IAKARE_TRACE_UI_URL: ${IAKARE_TRACE_UI_URL:-}
+
+services:
+  migrate:
+    <<: [*api-image, *hardening]
+    # The only service with the owner's credentials: it migrates, creates or updates the application role, and exits.
+    command: ["python", "-m", "iakare_api.dbadmin", "setup"]
+    environment:
+      IAKARE_MIGRATION_DATABASE_URL: postgresql+psycopg://${IAKARE_DB_OWNER:-iakare}:${IAKARE_DB_OWNER_PASSWORD:?Set IAKARE_DB_OWNER_PASSWORD}@${IAKARE_DB_HOST}:${IAKARE_DB_PORT:-5432}/${IAKARE_DB_NAME:-iakare}?sslmode=${IAKARE_DB_SSLMODE:-require}
+      IAKARE_DB_APP_ROLE: ${IAKARE_DB_APP_ROLE:-iakare_app}
+      IAKARE_DB_APP_PASSWORD: ${IAKARE_DB_APP_PASSWORD}
+    healthcheck: { disable: true }
+    restart: "no"
+
+  api:
+    <<: [*api-image, *hardening]
+    command: ["uvicorn", "iakare_api.main:app_factory", "--factory", "--host", "0.0.0.0", "--port", "8000",
+              "--no-server-header", "--proxy-headers", "--forwarded-allow-ips", "*"]
+    environment:
+      <<: *runtime-env
+      IAKARE_WORKER_ENABLED: "false"  # the worker service runs the jobs
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+    # Not published: only web reaches it, on this network.
+
+  worker:
+    <<: [*api-image, *hardening]
+    command: ["python", "-m", "iakare_api.worker"]
+    environment:
+      <<: *runtime-env
+      IAKARE_WORKER_LANES: ${IAKARE_WORKER_LANES:-ingest,reindex:2;eval:1}
+    healthcheck: { disable: true }
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  web:
+    <<: *hardening
+    image: ${IAKARE_IMAGE_PREFIX:-iakare-forge}/web:${IAKARE_VERSION}
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+      args: { IAKARE_VERSION: "${IAKARE_VERSION}" }
+    tmpfs: ["/tmp", "/var/cache/nginx"]
+    depends_on:
+      api: { condition: service_healthy }
+    # Plain HTTP for your load balancer or ingress, which terminates TLS. To terminate it here, add compose.tls.yml.
+    ports:
+      - "${IAKARE_HTTP_BIND:-127.0.0.1}:${IAKARE_HTTP_PORT:-8080}:8080"
+    restart: unless-stopped

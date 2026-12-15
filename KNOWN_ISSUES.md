@@ -108,7 +108,9 @@ Status as of 2026-12-08 (M0, M1, M2, M3: MCP tools, guardrails, LLM-assisted wiz
   - **OIDC mode** (`IAKARE_AUTH_MODE=oidc`, PostgreSQL only) checks bearer tokens and takes roles from memberships.
     Grant them with `python -m iakare_api.dbadmin grant`. Membership has no HTTP API or screen until A4.
   - The studio has no browser login yet (A4), so in OIDC mode only the CLI and API clients with a token work.
-  - Neither mode has been run against a real identity provider yet (A5). The tests use a local key pair.
+  - Neither mode has been run against a real identity provider yet (A5). The tests use a local key pair, and the
+    production package (ADR-0053) was checked against a test provider with a private CA, not a real one.
+  - Application keys' rate limit is per API process (in memory). Several API replicas each count on their own.
   - Tenant scoping exists in every query and, on PostgreSQL, also as row-level security for a non-owner role. On
     SQLite the application filter is the only barrier.
 - Secret detection (inline secrets) is heuristic (key names + common token formats); it is a guard, not a guarantee.

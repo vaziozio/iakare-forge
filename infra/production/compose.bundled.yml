@@ -1,0 +1,50 @@
+# PostgreSQL and Qdrant run here, on this host's volumes, instead of yours (ADR-0053). Neither is published. Set in
+# .env: IAKARE_DB_HOST=postgres, IAKARE_DB_SSLMODE=disable, IAKARE_QDRANT_URL=http://qdrant:6333. Back up both
+# volumes (docs/runbooks/install.md).
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${IAKARE_DB_NAME:-iakare}
+      POSTGRES_USER: ${IAKARE_DB_OWNER:-iakare}
+      POSTGRES_PASSWORD: ${IAKARE_DB_OWNER_PASSWORD:?Set IAKARE_DB_OWNER_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.3
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    read_only: true
+    tmpfs: ["/tmp", "/qdrant/snapshots"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  migrate:
+    depends_on:
+      postgres: { condition: service_healthy }
+  api:
+    depends_on:
+      qdrant: { condition: service_healthy }
+  worker:
+    depends_on:
+      qdrant: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  qdrant_data:
