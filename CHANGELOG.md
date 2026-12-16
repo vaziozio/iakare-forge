@@ -5,6 +5,9 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- Studio light mode: a switch in the home sidebar, kept in the browser; dark stays the default. Hard-coded colours became
+  semantic variables, so both themes share one stylesheet.
+- Home sidebar with HITL actions and Quality.
 - Application keys' rate limit shared by every API replica (ADR-0057). It is kept in the database as one counter per
   key and minute, with a sliding-window estimate, so several replicas no longer multiply a key's rate. A refused
   request is not counted. Migration 0023.
@@ -196,6 +199,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   created the default project at once.
 
 ### Fixed
+- Quality and HITL lists: long golden-set names wrap instead of widening the list past its column and clipping the
+  cards.
 - A viewer or operator in a tenant with no project saw "Cannot reach the Iakare Forge API". The studio now says the
   tenant has no project yet and who can create one. A 401 or 403 at start-up is titled "No access".
 - A design built on a blank canvas could not run: the studio had no way to declare its entrypoint, and the readiness

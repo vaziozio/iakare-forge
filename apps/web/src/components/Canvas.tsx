@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react
 import { autoLayout, checkConnection, getContainer, itemPorts, positionOf, qualify } from "../ir/graph";
 import type { EdgeKind } from "../ir/types";
 import { editorStore, useEditor } from "../store";
+import { readTheme } from "../theme";
 import { nodeTypes, type ComponentFlowNode, type SubgraphFlowNode } from "./nodes";
 
 export const DND_COMPONENT = "application/x-iakare-component";
@@ -232,7 +233,7 @@ export function Canvas() {
         minZoom={0.1}
         maxZoom={2.5}
         fitView
-        colorMode="dark"
+        colorMode={readTheme()}
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
         <Controls />
