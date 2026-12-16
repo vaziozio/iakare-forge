@@ -4,14 +4,20 @@ proposed it, revoked and expired keys refused, a rate per minute."""
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 
-from iakare_api.models import AppKey, AuditEvent, Run, utcnow
+from iakare_api import app_keys
+from iakare_api.errors import ProblemError
+from iakare_api.main import create_app
+from iakare_api.models import AppKey, AppKeyUsage, AuditEvent, Run, utcnow
 from iakare_runtime.providers.base import Completion
+from tests.integration.loopback import LOOPBACK
 from tests.integration.test_actions_api import DONE, PROPOSE, booking_rt  # noqa: F401 - the fixture is used by name
 from tests.runtime.fakes import ScriptedProvider
 from tests.runtime.test_agent_actions import VALUES, booking_stack
@@ -114,3 +120,55 @@ def test_requests_per_minute_are_limited_per_key(booking_rt):  # noqa: F811
     assert [r.status_code for r in codes] == [200, 200, 429]
     assert int(codes[-1].headers["Retry-After"]) >= 1
     assert client.post(f"/runtime/v1/apps/{sid}/invoke", json={"question": "oi"}).status_code != 429  # not the studio
+
+
+def test_the_rate_is_shared_by_every_api_replica(booking_rt):  # noqa: F811
+    """ADR-0057: two API processes on one database count against the same limit, not one limit each."""
+    client, _, sid, _, app = booking_rt
+    key = new_key(client, sid, ratePerMinute=4)["key"]
+    other = create_app(app.state.settings)  # a second replica: its own process state, the same database
+    replicas = [TestClient(app, client=LOOPBACK), TestClient(other, client=LOOPBACK)]
+    codes = [replicas[i % 2].get("/runtime/v1/apps", headers=as_key(key)).status_code for i in range(6)]
+    assert codes[:4] == [200, 200, 200, 200] and codes[4:] == [429, 429]
+    other.state.db.engine.dispose()
+
+
+def test_the_window_slides_over_the_previous_minute(booking_rt):  # noqa: F811
+    """The previous minute still counts for the part of it inside the last 60 seconds; a refused request is not counted."""
+    client, _, sid, _, app = booking_rt
+    key_id = new_key(client, sid, ratePerMinute=4)["id"]
+    start = 1_800_000_000.0  # a minute boundary (divisible by 60)
+    with app.state.db.auth() as s:
+        for _ in range(4):
+            app_keys.check_rate(s, key_id, 4, now=start + 50)  # 4 requests late in minute m
+        with pytest.raises(ProblemError) as refused:
+            app_keys.check_rate(s, key_id, 4, now=start + 59)
+        assert refused.value.status == 429 and refused.value.headers["Retry-After"] == "1"
+        # 15 s into the next minute, 3/4 of the previous one is still in the window: 3 + 1 = 4 fits, a fifth does not.
+        app_keys.check_rate(s, key_id, 4, now=start + 75)
+        with pytest.raises(ProblemError) as again:
+            app_keys.check_rate(s, key_id, 4, now=start + 75)
+        assert int(again.value.headers["Retry-After"]) == 15  # when the previous minute's share has shrunk to 2
+        app_keys.check_rate(s, key_id, 4, now=start + 115)  # a twelfth of the old 4 left: 0.3 + 2 fits
+        rows = s.execute(select(AppKeyUsage.minute, AppKeyUsage.count).where(AppKeyUsage.key_id == key_id)).all()
+        assert sorted(rows) == [(int(start // 60), 4), (int(start // 60) + 1, 2)]
+        assert app_keys.purge_usage(s, now=start + 150) == 1  # minute m is no longer in any window
+
+
+def test_concurrent_requests_never_pass_the_limit_together(booking_rt):  # noqa: F811
+    """Simultaneous checks from many threads (as from several replicas): the atomic increment lets exactly the rate in."""
+    client, _, sid, _, app = booking_rt
+    key_id = new_key(client, sid, ratePerMinute=10)["id"]
+    now = 1_800_000_030.0
+
+    def one(_: int) -> bool:
+        with app.state.db.auth() as s:
+            try:
+                app_keys.check_rate(s, key_id, 10, now=now)
+                return True
+            except ProblemError:
+                return False
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        allowed = list(pool.map(one, range(40)))
+    assert sum(allowed) == 10

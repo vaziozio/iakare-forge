@@ -161,5 +161,5 @@ The API runs it at startup when `IAKARE_ENVIRONMENT=production`. Findings name t
   - The owner: change it in PostgreSQL first, then in `.env`.
 - **Renew the TLS certificate.** Replace the files in `IAKARE_TLS_DIR`, then
   `docker compose --env-file .env $F restart web`.
-- **Scale.** Run more workers by adding services with `--lanes` (ADR-0042). Running several API replicas needs a
-  shared rate limiter for application keys (in memory today, per process).
+- **Scale.** Run more workers by adding services with `--lanes` (ADR-0042). Several API replicas share the
+  application keys' rate limit through the database (ADR-0057); keep their clocks synchronised (NTP).

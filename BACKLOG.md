@@ -120,7 +120,7 @@ policy engine + CI gate CLI (exit 0/1/2, JUnit), compiler → DeploymentPlan wit
 local apply/verify. Demo of `docs/spec/18-acceptance-demo.md` end to end.
 
 ## M5+
-Done: A1–A4 of ADR-0032 (tenancy, tokens and roles, application keys, sign-in, members, tenant switch) and the production package. Open: A5 (a real identity provider), the shared rate limit, an external KMS, load tests, Datadog export, OpenTofu (M6), marketplace (M7).
+Done: A1–A4 of ADR-0032 (tenancy, tokens and roles, application keys, sign-in, members, tenant switch) and the production package. Open: A5 (a real identity provider), an external KMS, load tests, Datadog export, OpenTofu (M6), marketplace (M7).
 
 | ID | Item | Priority | Acceptance |
 |---|---|---|---|
@@ -130,7 +130,7 @@ Done: A1–A4 of ADR-0032 (tenancy, tokens and roles, application keys, sign-in,
 | M5-4 ✅ | Production package for the client's infrastructure (ADR-0053): migrate job with the owner's credentials only, OIDC API and separate worker as the application role, TLS overlay, external or bundled PostgreSQL and Qdrant, private-CA overlay, preflight at startup | P0 before a client installation | Run end to end against a test identity provider (runbook); unit tests hold the invariants; CI validates every overlay |
 | M5-A4 ✅ | Sign-in (ADR-0054, RFC 10017 BFF): login, logout, expired session, role shown in the studio. Members screen (ADR-0055): grant and remove roles, last admin kept. Tenant switch (ADR-0056). Browser login (authorization code with PKCE) and members screen; its own ADR after reading current OAuth browser-app guidance | P1 | Login, logout, expired session, role shown in the studio |
 | M5-A5 | Live run against a real identity provider, recorded in PROGRESS | P1 | Evidence, not fixtures |
-| M5-A6 | Application keys' rate limit shared between API replicas (a counter per key and minute in PostgreSQL, or Redis), so the limit no longer multiplies with replicas | P1 before several API replicas | Two replicas together let through at most the key's rate |
+| M5-A6 ✅ | Application keys' rate limit shared between API replicas (ADR-0057): a counter per key and minute in the database, sliding-window estimate, refused requests not counted. Checked with two real replicas on PostgreSQL | P1 before several API replicas | Two replicas together let through at most the key's rate |
 | M5-5 | External KMS for the secret store's master key (ADR-0010 today: Fernet with the key in an environment variable) | P2 | Keys unwrapped by the KMS; rotation without downtime |
 | M4-18 | Budget alerts delivered to a channel: signed webhook (`alert.webhook`, planned) or e-mail, with the outbound secret by reference (ADR-0045 records and shows them only) | P2 | Alert received once per threshold; retries bounded; no figures beyond the budget's |
 | M5-1 | Channel entrypoints (generic): an inbound adapter (webhook) that maps the identity the channel verifies (e.g. a phone number) to a server-side session, session values and the approver of pending actions, and sends the answer back; signature verification of the channel's webhooks; per-channel rate limits. First adapter chosen after verifying the channel's official API and terms (e.g. WhatsApp Cloud API) | P1 | Tests with recorded, sanitized fixtures: a forged signature is refused; two senders never share a session; a confirmation from another identity does not run the action |

@@ -75,7 +75,7 @@ development path.
 - Verifying an end user's own token from the application's identity provider, instead of trusting the backend's
   claim.
 - Sessions bound to a key: done in ADR-0052 (memory and session values have an owner, like pending actions).
-- A rate limit shared across API processes.
+- A rate limit shared across API processes: done in ADR-0057.
 
 ## Consequences
 - A released app can be called from another machine in `oidc` mode with a credential that is not a person.

@@ -119,8 +119,9 @@ Status as of 2026-12-15. M0–M3 are done; M4 (evaluation and release) and M5 (s
     absolute (8 h) limit.
   - OIDC mode has not been run against a real identity provider yet (A5). The tests use a local key pair, and the
     production package (ADR-0053) was checked against a test provider with a private CA, not a real one.
-  - Application keys' rate limit is per API process (in memory). Several API replicas each count on their own, so the
-    effective limit grows with the number of replicas.
+  - Application keys' rate limit is shared by every API replica through the database (ADR-0057). It estimates the
+    last 60 seconds from two per-minute counters, so it can be off by a few requests near a minute boundary, and it
+    needs the replicas' clocks synchronised.
   - Monthly budget alerts (ADR-0045) are recorded and shown in the studio and the API only; nothing sends them to an
     e-mail, webhook or chat yet.
   - Tenant scoping exists in every query and, on PostgreSQL, also as row-level security for a non-owner role. On

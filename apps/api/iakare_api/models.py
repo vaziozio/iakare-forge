@@ -471,6 +471,16 @@ class AppKey(Base):
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class AppKeyUsage(Base):
+    """Requests of one application key in one UTC minute (ADR-0057): the rate limit every API replica shares.
+    No tenant and no row-level security: it is read while the key is authenticated, before a tenant is known."""
+
+    __tablename__ = "app_key_usage"
+    key_id: Mapped[str] = mapped_column(ForeignKey("app_keys.id", ondelete="CASCADE"), primary_key=True)
+    minute: Mapped[int] = mapped_column(Integer, primary_key=True)  # floor(Unix time / 60)
+    count: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class EvalTranscript(Base):
     """One evaluation turn as the agent answered it (ADR-0050), kept only where the project opted in: the question and
     the answer with personal identifiers redacted, sealed like a secret, deleted at `expires_at`. Never for real

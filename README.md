@@ -261,7 +261,7 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 | M2.5 | Fully local mode, browser tests, streaming, release hardening | in progress |
 | M3 | MCP tools, agent with tools, guardrails, LLM-assisted wizard | done (experimental) |
 | M4 | Traces, evaluation, CI quality gate, plan/apply | in progress (traces, evaluation, judge, cost, gate, local release and release policy done; judge calibration, embedding cost and debug capture open) |
-| M5 | Login, roles, multi-tenant isolation | in progress (tenant isolation in the database, OIDC tokens and roles, application keys, browser sign-in, members screen, tenant switch and production package done; a live run with a real identity provider, a rate limit shared between replicas and an external KMS open) |
+| M5 | Login, roles, multi-tenant isolation | in progress (tenant isolation in the database, OIDC tokens and roles, application keys, browser sign-in, members screen, tenant switch, production package and a rate limit shared between replicas done; a live run with a real identity provider and an external KMS open) |
 
 **Next (M2.5 — make it easy and private to try)**
 - [x] Record a run against the live Gemini API and promote the verified adapter (`model.gemini`) to *implemented*.
@@ -326,7 +326,7 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 - [x] Members screen: roles granted and removed in the studio (ADR-0055).
 - [x] Tenant switch in the studio (ADR-0056).
 - [ ] A live run against a real identity provider, recorded in PROGRESS (M5-A5).
-- [ ] Application keys' rate limit shared between API replicas (today it is per process).
+- [x] Application keys' rate limit shared between API replicas, in the database (ADR-0057).
 - [ ] External KMS.
 - [ ] Load tests with published, reproducible results; infrastructure as code (OpenTofu); component marketplace.
 

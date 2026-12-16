@@ -5,6 +5,9 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- Application keys' rate limit shared by every API replica (ADR-0057). It is kept in the database as one counter per
+  key and minute, with a sliding-window estimate, so several replicas no longer multiply a key's rate. A refused
+  request is not counted. Migration 0023.
 - Tenant switch (ADR-0056). A person with roles in several tenants picks one in the studio's account bar.
   - The choice is remembered per person in the browser and sent with every request; the API checks it against their
     roles, as before.

@@ -14,7 +14,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from iakare_api import dbadmin, preflight
-from iakare_api.app_keys import RateLimiter
 from iakare_api.auth import LocalPolicy, OidcVerifier, discover
 from iakare_api.config import Settings, get_settings
 from iakare_api.db import Database
@@ -114,7 +113,6 @@ def create_app(settings: Settings | None = None, registry: Registry | None = Non
     app.state.runtime = build_runtime(settings)
     app.state.verifier = verifier
     app.state.local_policy = LocalPolicy.from_setting(settings.local_trusted_proxies)
-    app.state.key_limiter = RateLimiter()  # requests per minute per application key (ADR-0051)
 
     app.add_middleware(
         CORSMiddleware,

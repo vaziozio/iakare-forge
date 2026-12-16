@@ -79,5 +79,5 @@ A hosted (SaaS) installation needs all of this too, plus its own layers on top.
   security.
 - **Gaps, stated in the runbook:**
   - The studio had no browser login when this was written; ADR-0054 added it.
-  - Several API replicas need a shared rate limiter for application keys.
+  - Several API replicas needed a shared rate limiter for application keys; ADR-0057 added it.
   - No Helm chart or infrastructure as code yet (M6).

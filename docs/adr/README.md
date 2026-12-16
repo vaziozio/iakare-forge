@@ -57,3 +57,4 @@
 | [0054](0054-studio-browser-sign-in.md) | Studio sign-in in the browser: the API as Backend-for-Frontend (RFC 10017), code flow with PKCE, server-side session in an HttpOnly SameSite=Strict cookie, CSRF header, no provider token kept |
 | [0055](0055-members-screen.md) | Members screen: admins of every project grant and remove roles in the studio, only to people who signed in once; last admin kept; audited |
 | [0056](0056-tenant-switch.md) | Tenant switch in the studio: each request names its tenant (checked against memberships), the choice remembered per person; clear message for an empty tenant |
+| [0057](0057-shared-rate-limit.md) | Application-key rate limit shared by every API replica: a counter per key and minute in the database, sliding-window estimate, refused requests not counted |

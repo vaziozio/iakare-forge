@@ -313,8 +313,8 @@ def _key_principal(request: Request, key: str) -> Principal:
             log.info("application key rejected: %s", exc.reason)
             raise ProblemError(401, "Invalid key", headers={"WWW-Authenticate": 'Bearer error="invalid_token"'}) from exc
         grant = KeyGrant(row.id, row.project_id, row.stack_id, row.assert_principal)
-        tenant, per_minute = row.tenant_id, row.rate_per_minute
-    request.app.state.key_limiter.check(grant.key_id, per_minute)
+        tenant = row.tenant_id
+        app_keys.check_rate(session, grant.key_id, row.rate_per_minute)  # shared by every replica (ADR-0057)
     with request.app.state.db.tenant(tenant) as session:
         current = session.get(AppKey, grant.key_id)
         if current is not None:

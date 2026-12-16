@@ -14,26 +14,26 @@ Who the end user is, is the calling application's claim:
 - a key created with `assertPrincipal` (a backend the operator trusts) may name the end user in `X-Iakare-Principal`,
   and each run records the key that did.
 
-Requests per minute are limited per key, in this process. Several API processes each apply the limit; a shared limit
-needs a shared store, which is not here yet.
+Requests per minute are limited per key in the database (ADR-0057), so every API replica counts against the same
+limit.
 """
 
 from __future__ import annotations
 
 import hashlib
 import hmac
+import math
 import secrets
-import threading
 import time
-from collections import deque
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
 from iakare_api.errors import ProblemError
-from iakare_api.models import AppKey, utcnow
+from iakare_api.models import AppKey, AppKeyUsage, utcnow
 
 KEY_PREFIX = "iak_"
 ANONYMOUS = "anonymous"
@@ -110,25 +110,55 @@ def touch(session: Session, row: AppKey, now: datetime | None = None) -> None:
         session.commit()
 
 
-class RateLimiter:
-    """Requests per minute per key, a sliding window in memory (this process)."""
+def check_rate(session: Session, key_id: str, per_minute: int, now: float | None = None) -> None:
+    """Count this request against the key's limit, shared by every API replica (ADR-0057), or refuse it with 429.
 
-    def __init__(self) -> None:
-        self._seen: dict[str, deque[float]] = {}
-        self._lock = threading.Lock()
+    One row per key and UTC minute, incremented atomically. The last 60 seconds are estimated as this minute's count
+    plus the previous minute's, weighted by how much of it is still inside the window (a sliding-window counter): no
+    burst of twice the rate at a minute boundary, and two rows per key instead of one per request. A refused request is
+    not counted, so a client that waits for Retry-After gets through.
+    """
+    now = time.time() if now is None else now
+    minute = int(now // 60)
+    into = now - minute * 60
+    dialect = session.get_bind().dialect.name
+    insert = postgresql.insert if dialect == "postgresql" else sqlite.insert
+    upsert = (
+        insert(AppKeyUsage)
+        .values(key_id=key_id, minute=minute, count=1)
+        .on_conflict_do_update(index_elements=[AppKeyUsage.key_id, AppKeyUsage.minute], set_={"count": AppKeyUsage.count + 1})
+        .returning(AppKeyUsage.count)
+    )
+    current = int(session.execute(upsert).scalar_one())
+    previous = int(session.scalar(select(AppKeyUsage.count).where(AppKeyUsage.key_id == key_id, AppKeyUsage.minute == minute - 1)) or 0)
+    weight = (60 - into) / 60
+    if previous * weight + current <= per_minute:
+        session.commit()
+        return
+    session.execute(
+        update(AppKeyUsage).where(AppKeyUsage.key_id == key_id, AppKeyUsage.minute == minute).values(count=AppKeyUsage.count - 1)
+    )
+    session.commit()
+    raise ProblemError(
+        429,
+        "Too many requests",
+        f"This application key allows {per_minute} requests per minute.",
+        headers={"Retry-After": str(_retry_after(previous, current, per_minute, into))},
+    )
 
-    def check(self, key_id: str, per_minute: int, now: float | None = None) -> None:
-        now = time.monotonic() if now is None else now
-        with self._lock:
-            window = self._seen.setdefault(key_id, deque())
-            while window and window[0] <= now - 60:
-                window.popleft()
-            if len(window) >= per_minute:
-                retry = max(1, int(60 - (now - window[0])) + 1)
-                raise ProblemError(
-                    429,
-                    "Too many requests",
-                    f"This application key allows {per_minute} requests per minute.",
-                    headers={"Retry-After": str(retry)},
-                )
-            window.append(now)
+
+def _retry_after(previous: int, current: int, per_minute: int, into: float) -> int:
+    """Seconds until one more request fits: when the previous minute's share has shrunk enough, or the next minute."""
+    if current > per_minute or previous == 0:
+        return max(1, math.ceil(60 - into))
+    # previous * (60 - into - t) / 60 + current <= per_minute
+    wait = 60 - into - (per_minute - current) * 60 / previous
+    return max(1, math.ceil(wait))
+
+
+def purge_usage(session: Session, now: float | None = None) -> int:
+    """Delete counters older than the previous minute: they no longer count."""
+    minute = int((time.time() if now is None else now) // 60)
+    done = session.execute(delete(AppKeyUsage).where(AppKeyUsage.minute < minute - 1))
+    session.commit()
+    return int(getattr(done, "rowcount", 0) or 0)
