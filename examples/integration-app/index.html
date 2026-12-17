@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Acme chat — an app outside the Forge</title>
+    <title data-i18n="title">AI Chat — an app outside the Forge</title>
     <style>
       :root {
         --bg: #f6f7f9;
@@ -38,6 +38,10 @@
       }
       header small {
         color: var(--muted);
+      }
+      header select {
+        width: auto;
+        margin-left: auto;
       }
       main {
         display: grid;
@@ -251,26 +255,38 @@
   </head>
   <body>
     <header>
-      <strong>Acme chat</strong>
-      <small
+      <strong>AI Chat</strong>
+      <small data-i18n="tagline"
         >a company app that uses the apps released in the Forge — it never talks
         to a model itself</small
       >
+      <select id="lang" aria-label="Language" data-i18n-aria-label="language">
+        <option value="en">English</option>
+        <option value="pt-BR">Português (Brasil)</option>
+      </select>
     </header>
     <main>
       <aside class="card">
-        <h2>Assistant</h2>
-        <select id="app" aria-label="Assistant"></select>
+        <h2 data-i18n="assistant">Assistant</h2>
+        <select
+          id="app"
+          aria-label="Assistant"
+          data-i18n-aria-label="assistant"
+        ></select>
         <div id="appMeta" class="meta"></div>
 
-        <label for="user">Signed-in user (sent as X-Iakare-Principal)</label>
+        <label for="user" data-i18n="user"
+          >Signed-in user (sent as X-Iakare-Principal)</label
+        >
         <input id="user" value="ana@acme.example" />
         <div id="userNote" class="meta"></div>
 
         <div id="fields"></div>
 
         <p style="margin-top: 14px">
-          <button id="reset">New conversation</button>
+          <button id="reset" data-i18n="newConversation">
+            New conversation
+          </button>
         </p>
         <p class="meta" id="session"></p>
       </aside>
@@ -278,14 +294,21 @@
       <section class="card" id="chat">
         <div id="log"></div>
         <form id="form">
-          <input id="text" autocomplete="off" placeholder="Type a message" />
-          <button class="primary" id="send">Send</button>
+          <input
+            id="text"
+            autocomplete="off"
+            placeholder="Type a message"
+            data-i18n-placeholder="placeholder"
+          />
+          <button class="primary" id="send" data-i18n="send">Send</button>
         </form>
       </section>
 
       <aside class="card" id="details">
-        <h2>Details</h2>
-        <p class="meta">Select an answer to see how it was produced.</p>
+        <h2 data-i18n="details">Details</h2>
+        <p class="meta" data-i18n="selectAnswer">
+          Select an answer to see how it was produced.
+        </p>
       </aside>
     </main>
 
@@ -295,6 +318,125 @@
       let current = null; // the app selected
       let sessionId = null;
       let busy = false;
+      let shown = {}; // the answer in the Details panel and its bubble
+
+      // UI texts the page itself writes; both locales hold the same keys. Data from the Forge is shown as is.
+      const STRINGS = {
+        en: {
+          title: "AI Chat — an app outside the Forge",
+          tagline:
+            "a company app that uses the apps released in the Forge — it never talks to a model itself",
+          language: "Language",
+          assistant: "Assistant",
+          user: "Signed-in user (sent as X-Iakare-Principal)",
+          newConversation: "New conversation",
+          placeholder: "Type a message",
+          send: "Send",
+          details: "Details",
+          selectAnswer: "Select an answer to see how it was produced.",
+          cannotReach: "Cannot reach the Forge: {error}",
+          noApps: "No app released yet",
+          cannotRun: " — cannot run",
+          newApp: "New assistant available: {name} (v{revision})",
+          newRevision:
+            "{name} was released as v{revision}; new messages use it.",
+          anonymousKey:
+            "This app's key is anonymous: the user is not sent to the Forge.",
+          released: "{project} · released {when} UTC",
+          asksBeforeWriting: " · asks before writing",
+          optional: " (optional)",
+          valuesNote: "These values go to the tools, never to the model.",
+          talkingTo: "Talking to {name} (v{revision})",
+          conversation: "conversation {id}",
+          version: "Version",
+          model: "Model",
+          outcome: "Outcome",
+          latency: "Latency",
+          cost: "Cost",
+          costEstimated: "${cost} (estimated)",
+          noPrice: "no price for this model",
+          sources: "Sources ({n})",
+          noEvidence: "No document supports this answer.",
+          noCitation: "This answer cites no document.",
+          page: "{file}, page {page}",
+          invalidMarkers: "Markers with no source: {markers}",
+          tools: "Tools ({n})",
+          noTool: "No tool called.",
+          action: "Action",
+          waitsConfirmation: "{tool} waits for the user's confirmation.",
+          guardrails: "Guardrails",
+          confirm: "Confirm",
+          decline: "Decline",
+          confirmTitle: "Confirm {action}?",
+          yesConfirm: "Yes, confirm.",
+          noCancel: "No, cancel it.",
+          noAnswer: "(no answer)",
+          sourcesLabel: "Sources: ",
+        },
+        "pt-BR": {
+          title: "AI Chat — um app fora do Forge",
+          tagline:
+            "um app da empresa que usa os apps publicados no Forge — ele nunca fala com um modelo diretamente",
+          language: "Idioma",
+          assistant: "Assistente",
+          user: "Usuário conectado (enviado como X-Iakare-Principal)",
+          newConversation: "Nova conversa",
+          placeholder: "Digite uma mensagem",
+          send: "Enviar",
+          details: "Detalhes",
+          selectAnswer: "Selecione uma resposta para ver como ela foi gerada.",
+          cannotReach: "Não foi possível acessar o Forge: {error}",
+          noApps: "Nenhum app publicado ainda",
+          cannotRun: " — não pode ser executado",
+          newApp: "Novo assistente disponível: {name} (v{revision})",
+          newRevision:
+            "{name} foi publicado como v{revision}; as novas mensagens usam essa versão.",
+          anonymousKey:
+            "A chave deste app é anônima: o usuário não é enviado ao Forge.",
+          released: "{project} · publicado em {when} UTC",
+          asksBeforeWriting: " · pede confirmação antes de gravar",
+          optional: " (opcional)",
+          valuesNote:
+            "Esses valores vão para as ferramentas, nunca para o modelo.",
+          talkingTo: "Conversando com {name} (v{revision})",
+          conversation: "conversa {id}",
+          version: "Versão",
+          model: "Modelo",
+          outcome: "Resultado",
+          latency: "Latência",
+          cost: "Custo",
+          costEstimated: "US$ {cost} (estimado)",
+          noPrice: "sem preço para este modelo",
+          sources: "Fontes ({n})",
+          noEvidence: "Nenhum documento sustenta esta resposta.",
+          noCitation: "Esta resposta não cita nenhum documento.",
+          page: "{file}, página {page}",
+          invalidMarkers: "Marcadores sem fonte: {markers}",
+          tools: "Ferramentas ({n})",
+          noTool: "Nenhuma ferramenta chamada.",
+          action: "Ação",
+          waitsConfirmation: "{tool} aguarda a confirmação do usuário.",
+          guardrails: "Guardrails",
+          confirm: "Confirmar",
+          decline: "Recusar",
+          confirmTitle: "Confirmar {action}?",
+          yesConfirm: "Sim, confirmar.",
+          noCancel: "Não, cancelar.",
+          noAnswer: "(sem resposta)",
+          sourcesLabel: "Fontes: ",
+        },
+      };
+      const stored = localStorage.getItem("lang");
+      let lang =
+        stored in STRINGS
+          ? stored
+          : navigator.language.startsWith("pt")
+            ? "pt-BR"
+            : "en";
+      const t = (key, vars = {}) =>
+        STRINGS[lang][key].replace(/\{(\w+)\}/g, (m, k) =>
+          k in vars ? vars[k] : m,
+        );
 
       // Values the company knows; a field per session value the selected app needs, prefilled when we know it.
       const KNOWN = {
@@ -342,6 +484,11 @@
       }
       const note = (text, kind = "note") =>
         add(el("div", { class: kind, textContent: text }));
+      // A notice the page writes itself: it keeps its key, so a language switch rewrites it.
+      function say(key, vars) {
+        const n = note(t(key, vars));
+        n.dataset.say = JSON.stringify([key, vars]);
+      }
 
       async function loadApps() {
         let items;
@@ -349,7 +496,7 @@
           items = (await api("/api/apps")).items;
         } catch (e) {
           if (!catalog.length)
-            $("appMeta").textContent = "Cannot reach the Forge: " + e.message;
+            $("appMeta").textContent = t("cannotReach", { error: e.message });
           return;
         }
         const before = new Set(catalog.map((a) => a.id));
@@ -358,30 +505,32 @@
         const changed = key(items) !== key(catalog);
         catalog = items;
         if (!changed) return;
+        renderApps();
+        for (const a of items)
+          if (before.size && !before.has(a.id))
+            say("newApp", { name: a.name, revision: a.revision });
+        select(false);
+      }
+
+      function renderApps() {
         const sel = $("app");
         const keep = sel.value;
         sel.innerHTML = "";
-        if (!items.length)
-          sel.append(
-            el("option", { value: "", textContent: "No app released yet" }),
-          );
-        for (const a of items) {
+        if (!catalog.length)
+          sel.append(el("option", { value: "", textContent: t("noApps") }));
+        for (const a of catalog) {
           sel.append(
             el("option", {
               value: a.id,
               textContent:
                 `${a.name} (v${a.revision})` +
-                (a.runnable ? "" : " — cannot run"),
+                (a.runnable ? "" : t("cannotRun")),
             }),
           );
         }
-        for (const a of items)
-          if (before.size && !before.has(a.id))
-            note(`New assistant available: ${a.name} (v${a.revision})`);
-        sel.value = items.some((a) => a.id === keep)
+        sel.value = catalog.some((a) => a.id === keep)
           ? keep
-          : items[0]?.id || "";
-        select(false);
+          : catalog[0]?.id || "";
       }
 
       function select(userChose) {
@@ -394,20 +543,17 @@
           next.revision !== current.revision;
         current = next;
         if (newRevision)
-          note(
-            `${next.name} was released as v${next.revision}; new messages use it.`,
-          );
+          say("newRevision", { name: next.name, revision: next.revision });
         if (!switched) return;
         renderFields();
         if (userChose || !sessionId) reset();
       }
 
-      function renderFields() {
+      // keep: values already typed, by name, so a redraw does not lose them.
+      function renderFields(keep = {}) {
         // ADR-0051: an anonymous application key does not send the user; the app sees shared documents only.
         $("userNote").textContent =
-          current && current.endUser === "anonymous"
-            ? "This app's key is anonymous: the user is not sent to the Forge."
-            : "";
+          current && current.endUser === "anonymous" ? t("anonymousKey") : "";
         const box = $("fields");
         box.innerHTML = "";
         if (!current) {
@@ -419,26 +565,29 @@
           .slice(0, 16)
           .replace("T", " ");
         $("appMeta").textContent =
-          `${current.projectName} · released ${released} UTC` +
-          (current.confirmTools.length ? " · asks before writing" : "");
+          t("released", { project: current.projectName, when: released }) +
+          (current.confirmTools.length ? t("asksBeforeWriting") : "");
         for (const v of current.sessionValues) {
-          const input = el("input", { value: KNOWN[v.name] || "" });
+          const input = el("input", {
+            value: keep[v.name] ?? KNOWN[v.name] ?? "",
+          });
           input.dataset.key = v.name;
           box.append(
             el("label", {
-              textContent: `${v.name}${v.required ? "" : " (optional)"}`,
+              textContent: v.name + (v.required ? "" : t("optional")),
               title: v.usedBy.join("\n"),
             }),
             input,
           );
         }
         if (current.sessionValues.length)
-          box.append(
-            el("p", {
-              class: "meta",
-              textContent: "These values go to the tools, never to the model.",
-            }),
-          );
+          box.append(el("p", { class: "meta", textContent: t("valuesNote") }));
+      }
+
+      function renderSession() {
+        $("session").textContent = sessionId
+          ? t("conversation", { id: sessionId })
+          : "";
       }
 
       function values() {
@@ -457,57 +606,56 @@
           }).catch(() => {});
         sessionId = null;
         $("log").innerHTML = "";
-        $("session").textContent = "";
+        renderSession();
         showDetails(null);
-        if (current) note(`Talking to ${current.name} (v${current.revision})`);
+        if (current)
+          say("talkingTo", { name: current.name, revision: current.revision });
       }
 
       // ---- Details panel: how the selected answer was produced ----
       function showDetails(r, bubble) {
+        shown = { r, bubble };
         document
           .querySelectorAll(".bot.selected")
           .forEach((b) => b.classList.remove("selected"));
         if (bubble) bubble.classList.add("selected");
         const d = $("details");
         d.innerHTML = "";
-        d.append(el("h2", { textContent: "Details" }));
+        d.append(el("h2", { textContent: t("details") }));
         if (!r) {
-          d.append(
-            el("p", {
-              class: "meta",
-              textContent: "Select an answer to see how it was produced.",
-            }),
-          );
+          d.append(el("p", { class: "meta", textContent: t("selectAnswer") }));
           return;
         }
         const kv = el("dl", { class: "kv" });
         const row = (k, v) =>
           kv.append(el("dt", { textContent: k }), el("dd", { textContent: v }));
-        row("Version", `v${r.revision}`);
-        row("Model", r.model || "—");
-        row("Outcome", r.stopReason || "—");
+        row(t("version"), `v${r.revision}`);
+        row(t("model"), r.model || "—");
+        row(t("outcome"), r.stopReason || "—");
         if (r.latencyMs != null)
-          row("Latency", `${(r.latencyMs / 1000).toFixed(1)} s`);
+          row(t("latency"), `${(r.latencyMs / 1000).toFixed(1)} s`);
         row(
-          "Cost",
+          t("cost"),
           r.costUsd != null
-            ? `$${r.costUsd.toFixed(4)} (estimated)`
-            : "no price for this model",
+            ? t("costEstimated", { cost: r.costUsd.toFixed(4) })
+            : t("noPrice"),
         );
         d.append(kv);
 
-        d.append(el("h3", { textContent: `Sources (${r.citations.length})` }));
+        d.append(
+          el("h3", { textContent: t("sources", { n: r.citations.length }) }),
+        );
         if (!r.citations.length)
           d.append(
             el("p", {
               class: "meta",
-              textContent: r.noEvidence
-                ? "No document supports this answer."
-                : "This answer cites no document.",
+              textContent: t(r.noEvidence ? "noEvidence" : "noCitation"),
             }),
           );
         for (const c of r.citations) {
-          const where = c.page ? `${c.filename}, page ${c.page}` : c.filename;
+          const where = c.page
+            ? t("page", { file: c.filename, page: c.page })
+            : c.filename;
           d.append(
             el(
               "div",
@@ -521,46 +669,48 @@
           d.append(
             el("p", {
               class: "no meta",
-              textContent: `Markers with no source: ${r.invalidCitations.join(", ")}`,
+              textContent: t("invalidMarkers", {
+                markers: r.invalidCitations.join(", "),
+              }),
             }),
           );
 
-        d.append(el("h3", { textContent: `Tools (${r.tools.length})` }));
+        d.append(el("h3", { textContent: t("tools", { n: r.tools.length }) }));
         const ul = el("ul", { class: "list" });
-        for (const t of r.tools) {
+        for (const call of r.tools) {
           const cls =
-            t.status === "ok"
+            call.status === "ok"
               ? "ok"
-              : t.status === "pending"
+              : call.status === "pending"
                 ? "pending"
                 : "no";
           const li = el(
             "li",
             {},
-            el("span", { class: `badge ${cls}`, textContent: t.status }),
-            ` ${t.tool}`,
+            el("span", { class: `badge ${cls}`, textContent: call.status }),
+            ` ${call.tool}`,
           );
-          if (t.ms != null)
+          if (call.ms != null)
             li.append(
-              el("span", { class: "meta", textContent: ` · ${t.ms} ms` }),
+              el("span", { class: "meta", textContent: ` · ${call.ms} ms` }),
             );
-          if (t.reason)
-            li.append(el("div", { class: "meta", textContent: t.reason }));
+          if (call.reason)
+            li.append(el("div", { class: "meta", textContent: call.reason }));
           ul.append(li);
         }
         if (!r.tools.length)
-          ul.append(
-            el("li", { class: "meta", textContent: "No tool called." }),
-          );
+          ul.append(el("li", { class: "meta", textContent: t("noTool") }));
         d.append(ul);
 
         if (r.pendingAction || r.action) {
-          d.append(el("h3", { textContent: "Action" }));
+          d.append(el("h3", { textContent: t("action") }));
           if (r.pendingAction)
             d.append(
               el("p", {
                 class: "meta",
-                textContent: `${r.pendingAction.tool} waits for the user's confirmation.`,
+                textContent: t("waitsConfirmation", {
+                  tool: r.pendingAction.tool,
+                }),
               }),
             );
           if (r.action) {
@@ -583,7 +733,7 @@
           }
         }
         if (r.guardrails.length) {
-          d.append(el("h3", { textContent: "Guardrails" }));
+          d.append(el("h3", { textContent: t("guardrails") }));
           for (const g of r.guardrails) {
             d.append(
               el(
@@ -605,14 +755,19 @@
             el("dt", { textContent: k }),
             el("dd", { textContent: String(v) }),
           );
-        const yes = el("button", { class: "primary", textContent: "Confirm" });
-        const no = el("button", { textContent: "Decline" });
+        const yes = el("button", {
+          class: "primary",
+          textContent: t("confirm"),
+        });
+        const no = el("button", { textContent: t("decline") });
         no.style.marginLeft = "6px";
         const box = el(
           "div",
           { class: "confirm" },
           el("strong", {
-            textContent: `Confirm ${p.tool.replaceAll("_", " ")}?`,
+            textContent: t("confirmTitle", {
+              action: p.tool.replaceAll("_", " "),
+            }),
           }),
           dl,
           yes,
@@ -620,11 +775,11 @@
         );
         yes.onclick = (e) => (
           e.stopPropagation(),
-          send("Yes, confirm.", { actionId: p.id, approve: true }, box)
+          send(t("yesConfirm"), { actionId: p.id, approve: true }, box)
         );
         no.onclick = (e) => (
           e.stopPropagation(),
-          send("No, cancel it.", { actionId: p.id, approve: false }, box)
+          send(t("noCancel"), { actionId: p.id, approve: false }, box)
         );
         return box;
       }
@@ -632,7 +787,7 @@
       function showAnswer(r) {
         const bubble = el("div", {
           class: "msg bot",
-          textContent: clean(r.answer || "(no answer)"),
+          textContent: clean(r.answer || t("noAnswer")),
         });
         if (r.citations.length) {
           const files = [...new Set(r.citations.map((c) => c.filename))];
@@ -640,7 +795,7 @@
             el(
               "div",
               { class: "sources" },
-              "Sources: ",
+              t("sourcesLabel"),
               ...files.map((f) => el("span", { textContent: f })),
             ),
           );
@@ -668,7 +823,7 @@
             decision,
           });
           sessionId = r.sessionId;
-          $("session").textContent = "conversation " + sessionId;
+          renderSession();
           showAnswer(r);
         } catch (e) {
           note(e.message, "error");
@@ -689,6 +844,33 @@
       $("app").onchange = () => select(true);
       $("reset").onclick = reset;
 
+      function applyStatic() {
+        document.documentElement.lang = lang;
+        $("lang").value = lang;
+        for (const n of document.querySelectorAll("[data-i18n]"))
+          n.textContent = t(n.dataset.i18n);
+        for (const n of document.querySelectorAll("[data-i18n-placeholder]"))
+          n.placeholder = t(n.dataset.i18nPlaceholder);
+        for (const n of document.querySelectorAll("[data-i18n-aria-label]"))
+          n.setAttribute("aria-label", t(n.dataset.i18nAriaLabel));
+      }
+      // Redraws what the page wrote; the messages already in the log stay as they were.
+      $("lang").onchange = () => {
+        lang = $("lang").value;
+        localStorage.setItem("lang", lang);
+        applyStatic();
+        if ($("app").options.length) renderApps();
+        const typed = {};
+        for (const i of $("fields").querySelectorAll("input"))
+          typed[i.dataset.key] = i.value;
+        renderFields(typed);
+        renderSession();
+        for (const n of $("log").querySelectorAll("[data-say]"))
+          n.textContent = t(...JSON.parse(n.dataset.say));
+        showDetails(shown.r, shown.bubble);
+      };
+
+      applyStatic();
       loadApps();
       setInterval(loadApps, 5000); // a newly released app shows up without a reload
     </script>
