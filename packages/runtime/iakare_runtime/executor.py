@@ -847,9 +847,10 @@ def _values(ctx: _Context, action_id: str | None = None) -> dict[str, str | None
 
 TOOL_RESULT_WITHHELD = "Tool result withheld by the input guardrail: it contained prompt-injection signals (ADR-0044)."
 PENDING_NOTE = (
-    "Not executed. The platform stored this call as a pending action that runs only after the user explicitly "
-    "confirms it. Tell the user exactly what will be done ({tool} with {arguments}) and ask them to confirm or "
-    "decline. Do not say that it is done."
+    "Not executed. The platform stored this call ({tool} with {arguments}) as a pending action that runs only after "
+    "the user explicitly confirms it; the user is shown a confirm button. Tell the user in plain words what will be "
+    "done, with the details that matter to them (what, when, where), and ask them to confirm or decline, without the "
+    "tool's or the arguments' names. Do not say that it is done."
 )
 
 

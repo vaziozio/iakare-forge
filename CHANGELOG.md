@@ -180,6 +180,11 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   only; nothing is integrated.
 
 ### Changed
+- Tools stay out of the chat's words. The platform rules tell the model not to write tool names, argument names or
+  internal codes in answers, and to describe a pending action in plain words; the note for a pending action no longer
+  asks it to repeat the tool and its arguments. Tool calls are still recorded in the trace and returned with the
+  answer. The example chat shows them only in its details panel: its confirm card asks "Confirm this action?", and the
+  tool and its arguments are listed beside it.
 - Grounded answers put each source marker right after the claim it supports and never make it part of the sentence
   ("source [1] says"), so a channel can hide the markers and list the sources apart. The citations and their checks
   are unchanged.
@@ -199,6 +204,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   created the default project at once.
 
 ### Fixed
+- Example chat: `**bold**` and `` `code` `` in answers are shown as such, built as elements (never parsed as HTML).
 - Quality and HITL lists: long golden-set names wrap instead of widening the list past its column and clipping the
   cards.
 - A viewer or operator in a tenant with no project saw "Cannot reach the Iakare Forge API". The studio now says the
