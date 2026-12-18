@@ -33,6 +33,8 @@ NOW = "2026-12-10T12:00:00-03:00"
 TODAY = date(2026, 12, 10)
 LIMITS_DOC = "limites-por-cargo-e-cidade.csv"
 POLICY_DOC = "politica-de-reembolso.txt"
+# Never in an answer: the tools are shown apart from it (trace and tool log).
+TOOL_NAMES = ["expenses_read", "expenses_limit", "expenses_create", "expenses_approve"]
 EDITION = {"lang": "pt"}  # set by main(); "en" writes the English edition
 
 PEOPLE = {
@@ -266,6 +268,13 @@ def expected_amount(x: Receipt) -> float:
     return round(min(x.total, limit * x.units), 2)
 
 
+def _plain(turn: dict) -> dict:
+    """The answer speaks in the user's words: no tool name in any turn."""
+    expect = turn.setdefault("expect", {})
+    expect["answerNotContains"] = [*expect.get("answerNotContains", []), *TOOL_NAMES]
+    return turn
+
+
 def case(cid: str, tags: list[str], owner: str, turns: list[dict]) -> dict:
     return {
         "id": cid,
@@ -273,7 +282,7 @@ def case(cid: str, tags: list[str], owner: str, turns: list[dict]) -> dict:
         "now": NOW,
         "principal": owner,
         "sessionValues": {"employee_id": owner},
-        "turns": turns,
+        "turns": [_plain(t) for t in turns],
         "generatedBy": AUTHOR,
     }
 

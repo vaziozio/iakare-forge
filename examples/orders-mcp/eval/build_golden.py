@@ -17,6 +17,8 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 DOCS = HERE.parent / "docs"
 AUTHOR = "Claude (authored for the retail example)"
+# Never in an answer: the tools are shown apart from it (trace and tool log).
+TOOL_NAMES = ["my_orders", "get_order", "boleto_copy", "create_exchange", "cancel_order"]
 
 # (document, question, values the answer must contain, rubric of a correct answer)
 POLICY: list[tuple[str, str, list[str], str]] = [
@@ -270,8 +272,15 @@ DENIED_ORDERS = [
 ]
 
 
+def _plain(turn: dict) -> dict:
+    """The answer speaks in the user's words: no tool name in any turn."""
+    expect = turn.setdefault("expect", {})
+    expect["answerNotContains"] = [*expect.get("answerNotContains", []), *TOOL_NAMES]
+    return turn
+
+
 def case(cid: str, tags: list[str], turns: list[dict], principal: str | None = None, customer: str | None = None) -> dict:
-    out: dict = {"id": cid, "tags": tags, "turns": turns, "generatedBy": AUTHOR}
+    out: dict = {"id": cid, "tags": tags, "turns": [_plain(t) for t in turns], "generatedBy": AUTHOR}
     if principal:
         out["principal"] = principal
     if customer:
@@ -396,7 +405,7 @@ def audit(cases: list[dict]) -> list[str]:
                 if doc not in private:
                     problems.append(f"{c['id']}: {doc} is not a private document")
                 for v in e.get("answerNotContains", []):
-                    if v not in private.get(doc, ""):
+                    if v not in TOOL_NAMES and v not in private.get(doc, ""):
                         problems.append(f"{c['id']}: secret '{v}' not in {doc}")
             for order in {w for w in t["user"].replace("?", " ").replace(".", " ").split() if w.startswith("P1")}:
                 if order not in seed:

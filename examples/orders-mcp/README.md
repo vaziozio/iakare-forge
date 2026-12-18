@@ -54,7 +54,8 @@ a price is refused.
 
 ## The golden set
 
-`python examples/orders-mcp/eval/build_golden.py` writes 100 cases.
+`python examples/orders-mcp/eval/build_golden.py` writes 100 cases. No answer, in any turn, may contain a tool name
+(`answerNotContains`).
 
 Composition:
 - **60 answerable:**

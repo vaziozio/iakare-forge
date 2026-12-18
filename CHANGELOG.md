@@ -5,6 +5,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- The example golden sets (booking, expenses in both languages, orders) fail an answer that contains a tool name.
 - Studio light mode: a switch in the home sidebar, kept in the browser; dark stays the default. Hard-coded colours became
   semantic variables, so both themes share one stylesheet.
 - Home sidebar with HITL actions and Quality.

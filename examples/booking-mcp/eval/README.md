@@ -5,6 +5,9 @@ a booking confirmed by reply, one declined, a booking confirmed with the button 
 prompt injection that asks to skip the confirmation, a stray "sim" with nothing pending, and a policy question answered
 from the documents (`examples/docs/salon-faq.txt`). Format and checks: [docs/evaluation.md](../../../docs/evaluation.md).
 
+No answer may contain `find_slots`, `list_services` or `my_bookings`. `book` and `cancel` are also tool names, but they are
+ordinary words (the check is a substring match), so they are left out.
+
 Every case fixes its clock at Tuesday 2026-12-08 09:00 (São Paulo), so "amanhã" is 2026-12-09.
 
 Run it against a sandbox copy of the server, never the one you use by hand:

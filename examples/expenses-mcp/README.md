@@ -57,6 +57,8 @@ prints the limits table as CSV (UTF-8).
 
 ## The golden set
 
+No answer, in any turn, may contain a tool name (`answerNotContains`).
+
 | Group | Cases | What is checked |
 |---|---|---|
 | Reimbursable | 18 | the proposed `expenses_create` has the right receipt and the exact approved amount; at least one citation; no CPF in the answer; the receipt and the limits table are in the top 5; then "sim" executes it |
