@@ -27,7 +27,11 @@ YES = frozenset(
     {"sim", "s", "confirmo", "confirmar", "confirma", "pode", "pode sim", "sim pode", "pode confirmar", "ok", "isso"}
     | {"yes", "y", "confirm", "confirmed", "go ahead"}
 )
-NO = frozenset({"nao", "n", "nao quero", "cancela", "cancelar", "desisto", "no", "nope", "cancel", "decline"})
+# "não, cancelar" declines whatever is pending: a booking is not made, and a cancellation is not done either.
+NO = frozenset(
+    {"nao", "n", "nao quero", "cancela", "cancelar", "desisto", "nao cancela", "nao cancelar", "nao confirmo"}
+    | {"nao obrigado", "nao obrigada", "no", "nope", "cancel", "decline", "no cancel", "no cancel it", "no thanks"}
+)
 
 
 @dataclass(frozen=True)

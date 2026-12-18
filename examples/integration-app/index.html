@@ -380,7 +380,7 @@
           decline: "Decline",
           confirmTitle: "Confirm this action?",
           yesConfirm: "Yes, confirm.",
-          noCancel: "No, cancel it.",
+          declined: "No, don't do it.",
           noAnswer: "(no answer)",
           sourcesLabel: "Sources: ",
         },
@@ -432,7 +432,7 @@
           decline: "Recusar",
           confirmTitle: "Confirmar esta ação?",
           yesConfirm: "Sim, confirmar.",
-          noCancel: "Não, cancelar.",
+          declined: "Não confirmo.",
           noAnswer: "(sem resposta)",
           sourcesLabel: "Fontes: ",
         },
@@ -805,7 +805,7 @@
         );
         no.onclick = (e) => (
           e.stopPropagation(),
-          send(t("noCancel"), { actionId: p.id, approve: false }, box)
+          send(t("declined"), { actionId: p.id, approve: false }, box)
         );
         return box;
       }

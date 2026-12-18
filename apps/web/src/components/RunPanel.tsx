@@ -616,7 +616,7 @@ function Ask({
                 >
                   Confirm
                 </button>
-                <button disabled={running} onClick={() => void ask("No, cancel it.", { actionId: pending.id, approve: false })}>
+                <button disabled={running} onClick={() => void ask("No, don't do it.", { actionId: pending.id, approve: false })}>
                   Decline
                 </button>
               </div>

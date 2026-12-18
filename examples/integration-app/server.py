@@ -121,7 +121,7 @@ def chat(req: dict[str, Any]) -> dict[str, Any]:
     decision = req.get("decision")
     if decision:
         body["decision"] = {"actionId": str(decision["actionId"]), "approve": bool(decision["approve"])}
-        body["question"] = body["question"] or ("Yes, confirm." if decision["approve"] else "No, cancel it.")
+        body["question"] = body["question"] or ("Yes, confirm." if decision["approve"] else "No, don't do it.")
     if not body["question"]:
         raise ForgeError(400, "Type a message", None)
     out = forge("POST", f"/runtime/v1/apps/{app_id}/invoke", body, user if named else None, key)

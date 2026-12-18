@@ -205,6 +205,9 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   created the default project at once.
 
 ### Fixed
+- Declining an action with "Não, cancelar." or "No, cancel it." is no longer read as a request to cancel something that
+  already exists. Typed, these replies now decline the pending action; the model is told that the message is that
+  decision; and the Decline buttons (studio and example chat) send a sentence without "cancel".
 - Example chat: `**bold**` and `` `code` `` in answers are shown as such, built as elements (never parsed as HTML).
 - Quality and HITL lists: long golden-set names wrap instead of widening the list past its column and clipping the
   cards.

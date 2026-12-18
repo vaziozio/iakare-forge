@@ -338,6 +338,24 @@ def test_a_declined_action_is_not_proposed_again_in_the_same_turn(registry):
     assert later.pending_action is not None  # the next turn can propose again
 
 
+@pytest.mark.parametrize("text", ["Não, cancelar.", "não cancela", "No, cancel it.", "Não, obrigada", "No, thanks", "Não confirmo."])
+def test_a_no_that_says_cancel_declines_the_proposal(registry, text):
+    """Live finding: "Não, cancelar." was read as a request to cancel something already booked."""
+    world = World(registry)
+    world.run(ScriptedProvider([tool_turn(BOOK), answer("Confirma?")]), "amanhã 10h com a Ana")
+    provider = ScriptedProvider([answer("Tudo bem, não marquei.")])
+    res = world.run(provider, text)
+    assert res.action["status"] == "rejected" and res.pending_action is None
+    said = provider.requests[0].messages[-1].content
+    assert "refers to that proposal" in said and "not to anything that already exists" in said
+    assert world.bookings() == []
+
+
+@pytest.mark.parametrize("text", ["não, prefiro às 15h", "não, cancelar a de ontem", "cancelar meu horário de sexta"])
+def test_a_reply_that_asks_for_more_is_not_a_bare_no(text):
+    assert reply_decision(text) is None
+
+
 def test_after_decline_allow_new_proposal_lets_the_agent_offer_another_write(registry):
     """afterDecline=allowNewProposal (IR): a "no" may end in another proposal in the same turn, still confirmed."""
     world = World(registry)

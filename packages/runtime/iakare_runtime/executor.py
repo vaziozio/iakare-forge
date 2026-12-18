@@ -853,6 +853,12 @@ PENDING_NOTE = (
     "tool's or the arguments' names. Do not say that it is done."
 )
 
+DECLINED_NOTE = (
+    "The user declined the pending action ({tool}); nothing was done. The message above is that decision: a word such "
+    "as 'cancel' in it refers to that proposal, not to anything that already exists, so do not look for something to "
+    "cancel. Say briefly that it was not done and, unless the message asks for something else, ask what they want."
+)
+
 
 async def _propose(ctx: _Context, tk: Toolkit, call: ToolCall, tracer: Tracer) -> tuple[PendingAction | None, str | None]:
     """Store a write call as a pending action; (None, reason) when it is refused before that."""
@@ -905,7 +911,7 @@ async def _decide(
         return f"The user {verb} a pending action, but nothing was done: {claimed}.", result, None
     result = {"id": claimed.id, "tool": claimed.tool, "decision": verb, "status": "rejected", "reason": None}
     if not decision.approve:
-        return f"The user declined the pending action ({claimed.tool}); nothing was done.", result, None
+        return DECLINED_NOTE.format(tool=claimed.tool), result, None
     tk = next((t for t in toolkits if t.qid == claimed.toolkit), None)
     problem: str | None = None
     bound: dict[str, Any] | str = {}
