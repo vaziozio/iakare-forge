@@ -5,6 +5,9 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- `Idempotency-Key` on the control plane's POST endpoints (ADR-0059): a repeated request returns the first response and
+  does nothing new, for 24 hours. A request that ended without a known result is never run again. POSTs that do not
+  support the header refuse it. Migration 0024.
 - The example golden sets (booking, expenses in both languages, orders) fail an answer that contains a tool name.
 - Studio light mode: a switch in the home sidebar, kept in the browser; dark stays the default. Hard-coded colours became
   semantic variables, so both themes share one stylesheet.
@@ -205,6 +208,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   created the default project at once.
 
 ### Fixed
+- Security: calls to user-supplied endpoints (OpenAI-compatible models, MCP servers, parsers, rerankers) connect only to
+  an address the SSRF guard checked, which closes the DNS-rebinding window (ADR-0058).
 - Declining an action with "Não, cancelar." or "No, cancel it." is no longer read as a request to cancel something that
   already exists. Typed, these replies now decline the pending action; the model is told that the message is that
   decision; and the Decline buttons (studio and example chat) send a sentence without "cancel".

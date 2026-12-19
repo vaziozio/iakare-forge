@@ -14,11 +14,12 @@ from iakare_api import app_keys
 from iakare_api.auth import Deploy
 from iakare_api.deps import get_session
 from iakare_api.errors import ProblemError
+from iakare_api.idempotency import IdempotentRoute
 from iakare_api.models import AppKey, Run, utcnow
 from iakare_api.services import audit, get_stack
 
 SessionDep = Annotated[Session, Depends(get_session)]
-router = APIRouter(prefix="/api/v1/stacks/{stack_id}/app-keys", tags=["app-keys"])
+router = APIRouter(prefix="/api/v1/stacks/{stack_id}/app-keys", tags=["app-keys"], route_class=IdempotentRoute)
 MAX_KEYS = 50  # active keys per design
 
 

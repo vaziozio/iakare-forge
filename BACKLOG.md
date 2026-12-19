@@ -11,7 +11,7 @@ Every item needs tests, docs and evidence before it is marked done (AGENTS.md De
 | M1-D3 | Inline group expansion (show internal nodes in place) in addition to drill-down | P2 | — | Expand/collapse keeps semantic hash |
 | M1-D4 ✅ | Revision history panel with semantic diff between revisions | P1 | — | Diff lists node/edge/config changes. Done 2026-12-11 (ADR-0035): `diff_specs` in the core, `GET /stacks/{id}/diff`, History panel; restoring an old version into the draft is not part of it |
 | M1-D5 ✅ | Playwright E2E smoke (create → edit → validate → save → export → import) | P0 for M2 | — | `e2e/studio.spec.ts`, no model, about 2 s, run on demand before a push (`npm run e2e:studio`). Not a CI gate yet: CI would have to build and start Compose |
-| M1-D6 | Idempotency-Key support on mutating endpoints | P1 | — | Replayed POST returns the same result |
+| M1-D6 ✅ | Idempotency-Key support on mutating endpoints (ADR-0059) | P1 | — | Replayed POST returns the same result |
 | M1-D7 | Canvas performance baseline at 100/500 nodes (spec 08) | P1 | M1-D5 | Measured numbers recorded with hardware |
 | M1-D8 | Accessible list mode for the graph (spec 02) | P2 | — | Keyboard-only edit of nodes/edges |
 | M1-D9 | Upgrade @xyflow/react 12 → 13 | P2 | — | All canvas behaviour unchanged |
@@ -43,7 +43,7 @@ cost is unsupported (no verified prices), cancellation = deadline · M2-8: 15 co
 |---|---|---|---|
 | M2-F1 ✅ | Authentication: replace the trusted `X-Iakare-Principal` header with OIDC subject (done in M5-A2; recording *Ask as* is M5-A3) | P0 before network exposure | M5 scope |
 | M2-F2 ✅ | Re-chunk on reindex: a reindex parses and chunks the stored originals with the latest saved revision, embeds into a new collection and swaps the alias; failures leave the published index as it was; writes to the knowledge base wait (409) while it runs; `staleDocuments` in the runtime status and the Run panel | P1 | API tests: a chunker version change re-chunked without upload (parser service called again); a failing parse keeps the old index; a reindex waits for documents in ingestion. Live on the IMDb case: 146 → 245 → 146 chunks, no upload (PROGRESS 2026-12-11) |
-| M2-F3 | Pin resolved IP for OpenAI-compatible calls (close DNS-rebinding window) | P1 | custom transport |
+| M2-F3 ✅ | Pin resolved IP for OpenAI-compatible calls (close DNS-rebinding window); also MCP servers, parsers and rerankers (ADR-0058) | P1 | custom transport |
 | M2-F4 ✅ | Streaming answers (SSE) | P2 | Gemini, OpenAI and compatible servers; Anthropic answers in one chunk |
 | M2-F5 ✅ | Playwright flow: wizard → run panel → upload → ask (with fake provider profile) | P1 | Done against the local model profile, run on demand (`npm run e2e`), not a CI gate |
 

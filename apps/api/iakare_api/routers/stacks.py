@@ -10,6 +10,7 @@ from iakare_api.auth import StackEdit, StackRead, TenantDesign
 from iakare_api.config import Settings
 from iakare_api.deps import get_registry, get_session, get_settings_dep
 from iakare_api.errors import ProblemError
+from iakare_api.idempotency import Idempotent, IdempotentRoute
 from iakare_api.models import StackRevision
 from iakare_api.schemas import DraftUpdate, ImportRequest, ImportResult, RevisionCreate, RevisionDiff, RevisionOut, StackCreate, StackOut
 from iakare_api.services import (
@@ -31,7 +32,7 @@ from iakare_core.ir.models import StackSpec
 from iakare_core.ir.yaml_io import DocumentError, dump_json, dump_yaml, load_document
 from iakare_core.registry.loader import Registry
 
-router = APIRouter(prefix="/api/v1/stacks", tags=["stacks"])
+router = APIRouter(prefix="/api/v1/stacks", tags=["stacks"], route_class=IdempotentRoute)
 SessionDep = Annotated[Session, Depends(get_session)]
 SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
 RegistryDep = Annotated[Registry, Depends(get_registry)]
@@ -42,7 +43,9 @@ def _etag(response: Response, version: int) -> None:
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-def create(auth: TenantDesign, body: StackCreate, response: Response, session: SessionDep, registry: RegistryDep) -> StackOut:
+def create(
+    auth: TenantDesign, idem: Idempotent, body: StackCreate, response: Response, session: SessionDep, registry: RegistryDep
+) -> StackOut:
     project = get_project(session, auth.tenant, body.projectId)
     auth.check("stack:edit", project.id, "Project not found")
     if body.document is not None:
@@ -56,7 +59,9 @@ def create(auth: TenantDesign, body: StackCreate, response: Response, session: S
 
 
 @router.post("/import", status_code=status.HTTP_201_CREATED)
-def import_stack(auth: TenantDesign, body: ImportRequest, response: Response, session: SessionDep, registry: RegistryDep) -> ImportResult:
+def import_stack(
+    auth: TenantDesign, idem: Idempotent, body: ImportRequest, response: Response, session: SessionDep, registry: RegistryDep
+) -> ImportResult:
     project = get_project(session, auth.tenant, body.projectId)
     auth.check("stack:edit", project.id, "Project not found")
     try:
@@ -101,7 +106,7 @@ def put_draft(
 
 @router.post("/{stack_id}/revisions")
 def create_revision(
-    auth: StackEdit, stack_id: str, body: RevisionCreate, response: Response, session: SessionDep, registry: RegistryDep
+    auth: StackEdit, idem: Idempotent, stack_id: str, body: RevisionCreate, response: Response, session: SessionDep, registry: RegistryDep
 ) -> RevisionOut:
     stack = get_stack(session, auth.tenant, stack_id)
     row, created = commit_revision(session, auth.tenant, stack, registry, body.message)

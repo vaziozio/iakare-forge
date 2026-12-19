@@ -22,7 +22,7 @@ from typing import Any
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
-from iakare_api import app_keys, browser_login
+from iakare_api import app_keys, browser_login, idempotency
 from iakare_api.db import Database
 from iakare_api.models import Job, Tenant, utcnow
 from iakare_api.runtime import evaluation, facts, knowledge, sessions, transcripts
@@ -147,12 +147,13 @@ class Worker:
         One transaction per tenant, in that tenant's context."""
         with self.db.worker() as s:
             tenants = list(s.scalars(select(Tenant.id)))
-        counts = {"turns": 0, "values": 0, "actions": 0, "facts": 0, "evalTranscripts": 0}
+        counts = {"turns": 0, "values": 0, "actions": 0, "facts": 0, "evalTranscripts": 0, "idempotencyKeys": 0}
         for tenant in tenants:
             with self.db.tenant(tenant) as session:
                 done = sessions.purge(session, tenant, retention=timedelta(hours=self.deps.settings.session_retention_hours))
                 done["facts"] = facts.purge(session, tenant)  # long-term memory past its TTL (ADR-0041)
                 done["evalTranscripts"] = transcripts.purge(session, tenant)  # kept evaluation answers past their date (ADR-0050)
+                done["idempotencyKeys"] = idempotency.purge(session, tenant)  # stored responses past 24 h (ADR-0059)
             counts = {k: counts[k] + done[k] for k in counts}
         with self.db.worker() as s:  # studio sign-in sessions that ended a day ago (ADR-0054); no tenant, like users
             counts["browserSessions"] = browser_login.purge(s)

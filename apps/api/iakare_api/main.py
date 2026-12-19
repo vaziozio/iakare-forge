@@ -122,12 +122,13 @@ def create_app(settings: Settings | None = None, registry: Registry | None = Non
             "Authorization",
             "Content-Type",
             "If-Match",
+            "Idempotency-Key",
             "X-Request-ID",
             "X-Iakare-Principal",
             "X-Iakare-Tenant",
             "X-Iakare-Client",  # the studio's session requests (ADR-0054)
         ],
-        expose_headers=["ETag", "X-Request-ID", "Content-Disposition"],
+        expose_headers=["ETag", "Idempotency-Replayed", "X-Request-ID", "Content-Disposition"],
     )
 
     @app.middleware("http")

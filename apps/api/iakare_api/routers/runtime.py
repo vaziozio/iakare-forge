@@ -20,6 +20,7 @@ from iakare_api.auth import EndUser, SecretsManage, StackEdit, StackRead, StackR
 from iakare_api.config import Settings
 from iakare_api.deps import get_registry, get_session, get_settings_dep
 from iakare_api.errors import ProblemError
+from iakare_api.idempotency import Idempotent, IdempotentRoute
 from iakare_api.models import Document, EvalScore, Job, Run
 from iakare_api.runtime import catalog, dashboard, facts, knowledge, scoring, serving, sessions
 from iakare_api.runtime.deps import RuntimeDeps, get_runtime
@@ -43,8 +44,8 @@ log = logging.getLogger("iakare.runtime")
 # Who is asking, for document ACLs (spec 11): see auth.end_user.
 PrincipalDep = EndUser
 
-api = APIRouter(prefix="/api/v1", tags=["runtime"])
-runtime = APIRouter(prefix="/runtime/v1", tags=["runtime"])
+api = APIRouter(prefix="/api/v1", tags=["runtime"], route_class=IdempotentRoute)
+runtime = APIRouter(prefix="/runtime/v1", tags=["runtime"], route_class=IdempotentRoute)
 
 
 # ---------------------------------------------------------------- secrets
@@ -312,7 +313,9 @@ async def knowledge_delete(
 
 
 @api.post("/stacks/{stack_id}/knowledge/documents/{document_id}/retry", status_code=status.HTTP_202_ACCEPTED)
-def knowledge_retry(auth: StackEdit, stack_id: str, document_id: str, session: SessionDep, principal: PrincipalDep) -> dict[str, Any]:
+def knowledge_retry(
+    auth: StackEdit, idem: Idempotent, stack_id: str, document_id: str, session: SessionDep, principal: PrincipalDep
+) -> dict[str, Any]:
     stack = get_stack(session, auth.tenant, stack_id)
     doc, kb = knowledge.get_document(session, stack, document_id)
     if principal != doc.created_by and "*" not in doc.acl:
@@ -327,7 +330,7 @@ def knowledge_retry(auth: StackEdit, stack_id: str, document_id: str, session: S
 
 
 @api.post("/stacks/{stack_id}/knowledge/reindex", status_code=status.HTTP_202_ACCEPTED)
-def knowledge_reindex(auth: StackEdit, stack_id: str, session: SessionDep, registry: RegistryDep) -> dict[str, Any]:
+def knowledge_reindex(auth: StackEdit, idem: Idempotent, stack_id: str, session: SessionDep, registry: RegistryDep) -> dict[str, Any]:
     stack = get_stack(session, auth.tenant, stack_id)
     row, plan = knowledge.ingestion_plan(session, stack, registry)
     kb = knowledge.get_kb(session, stack, plan.vector.qid, create=True)

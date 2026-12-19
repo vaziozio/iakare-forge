@@ -13,6 +13,7 @@ from iakare_api.auth import Deploy, StackRead
 from iakare_api.config import Settings
 from iakare_api.deps import get_registry, get_session, get_settings_dep
 from iakare_api.errors import ProblemError
+from iakare_api.idempotency import Idempotent, IdempotentRoute
 from iakare_api.models import DeploymentOperation, DeploymentPlan
 from iakare_api.runtime import deploy
 from iakare_api.runtime.deps import RuntimeDeps, get_runtime
@@ -20,7 +21,7 @@ from iakare_api.services import audit, get_stack
 from iakare_core.deploy import GateOverride
 from iakare_core.registry.loader import Registry
 
-router = APIRouter(prefix="/api/v1/stacks/{stack_id}", tags=["deployments"])
+router = APIRouter(prefix="/api/v1/stacks/{stack_id}", tags=["deployments"], route_class=IdempotentRoute)
 SessionDep = Annotated[Session, Depends(get_session)]
 SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
 RegistryDep = Annotated[Registry, Depends(get_registry)]
@@ -52,7 +53,7 @@ def get_release(auth: StackRead, stack_id: str, session: SessionDep) -> dict[str
 
 @router.post("/plans", status_code=status.HTTP_201_CREATED)
 def create_plan(
-    auth: Deploy, stack_id: str, body: PlanIn, session: SessionDep, settings: SettingsDep, registry: RegistryDep
+    auth: Deploy, idem: Idempotent, stack_id: str, body: PlanIn, session: SessionDep, settings: SettingsDep, registry: RegistryDep
 ) -> dict[str, Any]:
     stack = get_stack(session, auth.tenant, stack_id)
     override = None
@@ -89,6 +90,7 @@ def get_plan(auth: StackRead, stack_id: str, plan_id: str, session: SessionDep) 
 @router.post("/plans/{plan_id}/approve")
 def approve_plan(
     auth: Deploy,
+    idem: Idempotent,
     stack_id: str,
     plan_id: str,
     body: ApproveIn,
@@ -106,6 +108,7 @@ def approve_plan(
 @router.post("/plans/{plan_id}/apply")
 async def apply_plan(
     auth: Deploy,
+    idem: Idempotent,
     stack_id: str,
     plan_id: str,
     session: SessionDep,
@@ -131,7 +134,7 @@ def get_operation(auth: StackRead, stack_id: str, operation_id: str, session: Se
 
 @router.post("/operations/{operation_id}/verify")
 async def verify_operation(
-    auth: Deploy, stack_id: str, operation_id: str, session: SessionDep, registry: RegistryDep, deps: RuntimeDep
+    auth: Deploy, idem: Idempotent, stack_id: str, operation_id: str, session: SessionDep, registry: RegistryDep, deps: RuntimeDep
 ) -> dict[str, Any]:
     stack = get_stack(session, auth.tenant, stack_id)
     return deploy.operation_out(await deploy.verify(session, stack, registry, deps, operation_id))

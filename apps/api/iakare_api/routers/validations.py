@@ -9,6 +9,7 @@ from iakare_api.auth import TenantDesign, TenantRead
 from iakare_api.config import Settings
 from iakare_api.deps import get_registry, get_session, get_settings_dep
 from iakare_api.errors import ProblemError
+from iakare_api.idempotency import IdempotentRoute
 from iakare_api.models import ValidationRun
 from iakare_api.schemas import ValidationOut, ValidationRequest
 from iakare_api.services import get_revision, get_stack, parse_document, record_validation, validate
@@ -16,7 +17,7 @@ from iakare_core.harness.diagnostics import ValidationReport
 from iakare_core.ir.models import StackSpec
 from iakare_core.registry.loader import Registry
 
-router = APIRouter(prefix="/api/v1/validations", tags=["validations"])
+router = APIRouter(prefix="/api/v1/validations", tags=["validations"], route_class=IdempotentRoute)
 SessionDep = Annotated[Session, Depends(get_session)]
 SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
 RegistryDep = Annotated[Registry, Depends(get_registry)]

@@ -11,6 +11,7 @@ from iakare_api.config import Settings
 from iakare_api.db import TENANT_KEY
 from iakare_api.deps import get_registry, get_session, get_settings_dep
 from iakare_api.errors import ProblemError
+from iakare_api.idempotency import IdempotentRoute
 from iakare_api.runtime.deps import RuntimeDeps, get_runtime
 from iakare_api.runtime.secret_store import make_lookup
 from iakare_core.ir.models import StackSpec
@@ -33,7 +34,7 @@ from iakare_runtime.guardrails import injection_signals
 from iakare_runtime.ingest.profile import MAX_FILE_BYTES, ChunkingSuggestion, FileProfile, FileShape, profile_file, suggest_chunking
 from iakare_runtime.providers.base import Provider
 
-router = APIRouter(prefix="/api/v1/wizard", tags=["wizard"])
+router = APIRouter(prefix="/api/v1/wizard", tags=["wizard"], route_class=IdempotentRoute)
 RegistryDep = Annotated[Registry, Depends(get_registry)]
 SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
 SessionDep = Annotated[Session, Depends(get_session)]

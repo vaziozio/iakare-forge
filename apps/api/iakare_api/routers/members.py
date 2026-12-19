@@ -19,11 +19,12 @@ from sqlalchemy.orm import Session
 from iakare_api.auth import ROLES, MembersManage
 from iakare_api.deps import get_session
 from iakare_api.errors import ProblemError
+from iakare_api.idempotency import Idempotent, IdempotentRoute
 from iakare_api.models import BrowserSession, Membership, Project, Tenant, User
 from iakare_api.services import audit
 
 SessionDep = Annotated[Session, Depends(get_session)]
-router = APIRouter(prefix="/api/v1/members", tags=["members"])
+router = APIRouter(prefix="/api/v1/members", tags=["members"], route_class=IdempotentRoute)
 WAITING_MAX = 50
 
 
@@ -116,7 +117,7 @@ def _find(session: Session, request: Request, body: MemberIn) -> User:
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-def grant(auth: MembersManage, body: MemberIn, request: Request, session: SessionDep) -> dict[str, Any]:
+def grant(auth: MembersManage, idem: Idempotent, body: MemberIn, request: Request, session: SessionDep) -> dict[str, Any]:
     """Give a person a role in one project or in every project. Granting a role they already hold changes nothing."""
     if request.app.state.settings.auth_mode != "oidc":
         raise ProblemError(409, "Local mode", "Local mode has one user, admin of everything. Members apply to OIDC mode.")

@@ -11,6 +11,7 @@ from iakare_api.auth import NewProject, ProjectManage, StackRead, TenantRead
 from iakare_api.config import Settings
 from iakare_api.deps import get_session, get_settings_dep
 from iakare_api.errors import ProblemError
+from iakare_api.idempotency import Idempotent, IdempotentRoute
 from iakare_api.models import Project, Stack
 from iakare_api.runtime import quality, transcripts
 from iakare_api.runtime.deps import RuntimeDeps, get_runtime
@@ -18,7 +19,7 @@ from iakare_api.schemas import ProjectCreate, ProjectOut, ProjectStatusUpdate, S
 from iakare_api.services import audit, get_project, to_summary
 from iakare_core.deploy import ReleasePolicy
 
-router = APIRouter(prefix="/api/v1/projects", tags=["projects"])
+router = APIRouter(prefix="/api/v1/projects", tags=["projects"], route_class=IdempotentRoute)
 SessionDep = Annotated[Session, Depends(get_session)]
 SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
 RuntimeDep = Annotated[RuntimeDeps, Depends(get_runtime)]
@@ -30,7 +31,7 @@ def _out(p: Project) -> ProjectOut:
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-def create_project(auth: NewProject, body: ProjectCreate, session: SessionDep) -> ProjectOut:
+def create_project(auth: NewProject, idem: Idempotent, body: ProjectCreate, session: SessionDep) -> ProjectOut:
     project = Project(tenant_id=auth.tenant, name=body.name, description=body.description)
     session.add(project)
     try:

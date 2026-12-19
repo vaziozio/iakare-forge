@@ -481,6 +481,22 @@ class AppKeyUsage(Base):
     count: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class IdempotencyKey(Base):
+    """An `Idempotency-Key` of one caller (ADR-0059): reserved before the endpoint runs, then holding its response.
+    No status: the request is running, or ended without a known result."""
+
+    __tablename__ = "idempotency_keys"
+    tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    actor: Mapped[str] = mapped_column(String(120), primary_key=True)
+    key_hash: Mapped[str] = mapped_column(String(64), primary_key=True)  # SHA-256 of the key
+    fingerprint: Mapped[str] = mapped_column(String(64))  # SHA-256 of the request it belongs to
+    response_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    response_body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    response_etag: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (Index("ix_idempotency_keys_created", "tenant_id", "created_at"),)
+
+
 class EvalTranscript(Base):
     """One evaluation turn as the agent answered it (ADR-0050), kept only where the project opted in: the question and
     the answer with personal identifiers redacted, sealed like a secret, deleted at `expires_at`. Never for real

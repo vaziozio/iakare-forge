@@ -7,10 +7,11 @@ from fastapi import APIRouter, Depends
 from iakare_api.auth import TenantRead
 from iakare_api.deps import get_registry
 from iakare_api.errors import ProblemError
+from iakare_api.idempotency import IdempotentRoute
 from iakare_api.schemas import InstantiateRequest
 from iakare_core.registry.loader import Registry, RegistryError
 
-router = APIRouter(prefix="/api/v1/registry", tags=["registry"])
+router = APIRouter(prefix="/api/v1/registry", tags=["registry"], route_class=IdempotentRoute)
 RegistryDep = Annotated[Registry, Depends(get_registry)]
 
 

@@ -58,3 +58,5 @@
 | [0055](0055-members-screen.md) | Members screen: admins of every project grant and remove roles in the studio, only to people who signed in once; last admin kept; audited |
 | [0056](0056-tenant-switch.md) | Tenant switch in the studio: each request names its tenant (checked against memberships), the choice remembered per person; clear message for an empty tenant |
 | [0057](0057-shared-rate-limit.md) | Application-key rate limit shared by every API replica: a counter per key and minute in the database, sliding-window estimate, refused requests not counted |
+| [0058](0058-connect-to-the-checked-address.md) | User-supplied endpoints connect only to an address the SSRF guard checked (closes DNS rebinding); host name kept for `Host` and TLS; an environment proxy is still used |
+| [0059](0059-idempotency-key.md) | `Idempotency-Key` on the control plane's POST endpoints: reserved before running, first response replayed for 24 h, an unknown result never run again; other POSTs refuse the header |

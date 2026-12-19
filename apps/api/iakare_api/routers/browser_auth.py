@@ -17,11 +17,12 @@ from sqlalchemy import select
 from iakare_api import browser_login
 from iakare_api.auth import LOCAL_USER, TENANT_HEADER, _token_principal, _user, current_principal, roles_of
 from iakare_api.errors import ProblemError
+from iakare_api.idempotency import IdempotentRoute
 from iakare_api.models import Membership, Tenant, User
 from iakare_api.services import audit
 
 log = logging.getLogger("iakare.auth")
-router = APIRouter(prefix="/auth", tags=["auth"])
+router = APIRouter(prefix="/auth", tags=["auth"], route_class=IdempotentRoute)
 ERROR_CODE = re.compile(r"^[a-z_]{1,40}$")
 
 

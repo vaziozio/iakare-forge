@@ -14,6 +14,7 @@ from iakare_api.auth import ProjectManage, StackEdit, StackRead
 from iakare_api.config import Settings
 from iakare_api.deps import get_registry, get_session, get_settings_dep
 from iakare_api.errors import ProblemError
+from iakare_api.idempotency import Idempotent, IdempotentRoute
 from iakare_api.models import EvalDataset, EvalRun
 from iakare_api.routers.wizard import PlannerIn, planner_access
 from iakare_api.runtime import evaluation, knowledge, scoring, transcripts
@@ -29,7 +30,7 @@ SessionDep = Annotated[Session, Depends(get_session)]
 SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
 RegistryDep = Annotated[Registry, Depends(get_registry)]
 
-router = APIRouter(prefix="/api/v1/stacks/{stack_id}/eval", tags=["evaluation"])
+router = APIRouter(prefix="/api/v1/stacks/{stack_id}/eval", tags=["evaluation"], route_class=IdempotentRoute)
 RuntimeDep = Annotated[RuntimeDeps, Depends(get_runtime)]
 MEDIA = {
     "json": "application/json",
@@ -67,6 +68,7 @@ async def _body_text(request: Request) -> str:
 @router.post("/datasets", status_code=status.HTTP_201_CREATED)
 async def upload_dataset(
     auth: StackEdit,
+    idem: Idempotent,
     stack_id: str,
     request: Request,
     session: SessionDep,
@@ -233,7 +235,9 @@ def set_dataset_status(auth: ProjectManage, stack_id: str, dataset_id: str, body
 
 
 @router.post("/runs", status_code=status.HTTP_202_ACCEPTED)
-def start_run(auth: StackEdit, stack_id: str, body: RunConfig, session: SessionDep, registry: RegistryDep) -> dict[str, Any]:
+def start_run(
+    auth: StackEdit, idem: Idempotent, stack_id: str, body: RunConfig, session: SessionDep, registry: RegistryDep
+) -> dict[str, Any]:
     """Queue an evaluation. Every target is checked first (saved, compiles, same project, environment toolkits exist)."""
     stack = get_stack(session, auth.tenant, stack_id)
     run = evaluation.start_run(session, stack, registry, body)

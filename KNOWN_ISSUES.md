@@ -137,8 +137,9 @@ Status as of 2026-12-15. M0–M3 are done; M4 (evaluation and release) and M5 (s
 - Secret store: Fernet envelope encryption with the master key in `IAKARE_SECRETS_MASTER_KEY` (outside the database).
   Without it, credentials cannot be stored (explicit 503). Losing the key makes stored credentials unreadable; rotation by
   listing several keys (ADR-0010). No external KMS yet.
-- SSRF guard for OpenAI-compatible endpoints checks every resolved address before each request, but DNS can still change
-  between the check and the connection (rebinding window, BACKLOG M2-F3). Private addresses are allowed by default
+- SSRF guard: user-supplied endpoints (models, MCP servers, parsers, rerankers) connect only to an address the guard
+  checked (ADR-0058). Behind an outbound proxy (`HTTPS_PROXY`) the proxy resolves the name, so the proxy must restrict
+  destinations. Private addresses are allowed by default
   (`IAKARE_ALLOW_PRIVATE_ENDPOINTS=true`, for local model servers); metadata and link-local are always blocked.
 - **Where content is stored.** Runs (`runs` table) store metadata only (no prompt, answer or document text). Content is
   stored only:
@@ -165,7 +166,8 @@ Status as of 2026-12-15. M0–M3 are done; M4 (evaluation and release) and M5 (s
 - TypeScript IR types are hand-maintained (`apps/web/src/ir/types.ts`) — BACKLOG M1-D1.
 - Subgraph public ports / parameter bindings are not editable in the UI (YAML only) — M1-D2.
 - The Playwright flow (`npm run e2e`) is not a CI gate: it needs the local model profile (≈1.5 GB of models, CPU inference) and small models are not deterministic. Run it on demand — M1-D5.
-- No Idempotency-Key handling on POST endpoints — M1-D6.
+- `Idempotency-Key` covers the control plane's creating POSTs, not `invoke`; other POSTs refuse the header (ADR-0059).
+  The studio and the CLI do not send it yet.
 - Semantic hash does not inject schema defaults: `{}` and `{"x": <default>}` hash differently (ADR-0002).
 - `window.prompt`/`confirm` are used for revision message and new-stack name.
 - Auto-layout is a simple layered layout; large graphs place many sources in one column.
