@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json as jsonlib
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import httpx
@@ -22,16 +22,26 @@ MAX_RESPONSE_BYTES = 8_000_000
 class _HttpProvider:
     name = "http"
 
-    def __init__(self, base_url: str, api_key: str | None, *, transport: httpx.AsyncBaseTransport | None = None) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str | None,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        connect: Callable[[], httpx.AsyncBaseTransport] | None = None,
+    ) -> None:
+        """`connect` makes the transport of each client: a user-supplied endpoint connects to a checked address only."""
         self._base = base_url.rstrip("/")
         self._key = api_key
         self._transport = transport
+        self._connect = connect
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}({self._base!r}, <key redacted>)"
 
     def _client(self, timeout_s: float) -> httpx.AsyncClient:
-        return httpx.AsyncClient(transport=self._transport, timeout=timeout_s, follow_redirects=False, verify=client_tls())
+        transport = self._transport or (self._connect() if self._connect else None)
+        return httpx.AsyncClient(transport=transport, timeout=timeout_s, follow_redirects=False, verify=client_tls())
 
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self._key}"} if self._key else {}
@@ -151,8 +161,16 @@ class OpenAIProvider(_HttpProvider):
     """OpenAI and OpenAI-compatible servers. OpenAI uses max_completion_tokens (max_tokens is deprecated there);
     compatible servers commonly accept only max_tokens."""
 
-    def __init__(self, base_url: str, api_key: str | None, *, compatible: bool, transport: httpx.AsyncBaseTransport | None = None) -> None:
-        super().__init__(base_url, api_key, transport=transport)
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str | None,
+        *,
+        compatible: bool,
+        transport: httpx.AsyncBaseTransport | None = None,
+        connect: Callable[[], httpx.AsyncBaseTransport] | None = None,
+    ) -> None:
+        super().__init__(base_url, api_key, transport=transport, connect=connect)
         self.compatible = compatible
         self.name = "openai-compatible" if compatible else "openai"
 

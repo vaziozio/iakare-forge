@@ -22,7 +22,7 @@ from iakare_core.plugins.contracts import ErrorCode
 from iakare_runtime.errors import RuntimeFailure, sanitize_provider_message
 from iakare_runtime.ingest.parse import Page, Parsed, normalize
 from iakare_runtime.netguard import DEFAULT_ALLOWED_PORTS, Resolver, check_endpoint, system_resolver
-from iakare_runtime.tls import client_tls
+from iakare_runtime.pinning import guarded_transport
 
 CONTRACT = "parse@1"
 DEFAULT_TIMEOUT_MS = 30_000
@@ -83,7 +83,7 @@ class HttpParser:
         self.max_reply_bytes = max_chars * 2 + 64 * 1024
 
     def _url(self) -> str:
-        # Checked again before every request: DNS may have changed since the plan was compiled.
+        # Checked again before every request (a clear error early); the transport connects only to a checked address.
         base = check_endpoint(self.base_url, allow_private=self._allow_private, allowed_ports=self._ports, resolver=self._resolver)
         return base + "/parse"
 
@@ -94,10 +94,13 @@ class HttpParser:
         headers = {"Content-Type": mime, "X-Iakare-Filename": quote(filename, safe=""), "Accept": "application/json"}
         if self._token:
             headers["Authorization"] = f"Bearer {self._token}"
+        transport = self._transport or guarded_transport(
+            url, allow_private=self._allow_private, allowed_ports=self._ports, resolver=self._resolver
+        )
         started = time.monotonic()
         try:
             async with (
-                httpx.AsyncClient(transport=self._transport, timeout=self.timeout_s, follow_redirects=False, verify=client_tls()) as client,
+                httpx.AsyncClient(transport=transport, timeout=self.timeout_s, follow_redirects=False) as client,
                 client.stream("POST", url, content=data, headers=headers) as response,
             ):
                 body = await self._read(response)

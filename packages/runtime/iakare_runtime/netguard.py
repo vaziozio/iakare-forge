@@ -2,9 +2,9 @@
 
 Checks scheme, credentials in URL, port, and every address the host resolves to. Link-local, cloud metadata,
 multicast, unspecified and reserved ranges are always blocked; private/loopback ranges only when the deployment
-explicitly allows private endpoints (self-hosted mode). Callers must also disable redirects.
-Known limitation: DNS can change between this check and the connection (rebinding); the check runs again before
-every request to narrow the window (KNOWN_ISSUES).
+explicitly allows private endpoints (self-hosted mode). Callers must also disable redirects and connect through
+`iakare_runtime.pinning`, which opens the connection to an address checked here: DNS could answer something else to a
+client that resolves the name again (rebinding, ADR-0058).
 """
 
 from __future__ import annotations
@@ -45,6 +45,31 @@ def _blocked(addr: ipaddress.IPv4Address | ipaddress.IPv6Address, allow_private:
     return None
 
 
+def checked_addresses(
+    host: str,
+    port: int,
+    *,
+    allow_private: bool,
+    allowed_ports: frozenset[int] = DEFAULT_ALLOWED_PORTS,
+    resolver: Resolver = system_resolver,
+) -> list[str]:
+    """Every address of the host, all of them allowed, or RuntimeFailure(invalid_input/forbidden)."""
+    if port not in allowed_ports:
+        raise RuntimeFailure(ErrorCode.forbidden, f"port {port} is not allowed")
+    try:
+        literal: ipaddress.IPv4Address | ipaddress.IPv6Address | None = ipaddress.ip_address(host)
+    except ValueError:
+        literal = None
+    addresses = [str(literal)] if literal else list(resolver(host, port))
+    if not addresses:
+        raise RuntimeFailure(ErrorCode.invalid_input, "endpoint host does not resolve")
+    for raw in addresses:
+        reason = _blocked(ipaddress.ip_address(raw.split("%", 1)[0]), allow_private)
+        if reason:
+            raise RuntimeFailure(ErrorCode.forbidden, f"endpoint resolves to a blocked destination: {reason}")
+    return addresses
+
+
 def check_endpoint(
     url: str,
     *,
@@ -66,18 +91,5 @@ def check_endpoint(
         port = parts.port or (443 if parts.scheme == "https" else 80)
     except ValueError as exc:
         raise RuntimeFailure(ErrorCode.invalid_input, "invalid port") from exc
-    if port not in allowed_ports:
-        raise RuntimeFailure(ErrorCode.forbidden, f"port {port} is not allowed")
-    host = parts.hostname
-    try:
-        literal: ipaddress.IPv4Address | ipaddress.IPv6Address | None = ipaddress.ip_address(host)
-    except ValueError:
-        literal = None
-    addresses = [str(literal)] if literal else list(resolver(host, port))
-    if not addresses:
-        raise RuntimeFailure(ErrorCode.invalid_input, "endpoint host does not resolve")
-    for raw in addresses:
-        reason = _blocked(ipaddress.ip_address(raw.split("%", 1)[0]), allow_private)
-        if reason:
-            raise RuntimeFailure(ErrorCode.forbidden, f"endpoint resolves to a blocked destination: {reason}")
+    checked_addresses(parts.hostname, port, allow_private=allow_private, allowed_ports=allowed_ports, resolver=resolver)
     return f"{parts.scheme}://{parts.netloc}{parts.path.rstrip('/')}"

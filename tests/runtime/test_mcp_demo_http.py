@@ -76,3 +76,24 @@ def test_missing_or_wrong_token_is_unauthenticated(server_url, bearer):
     with pytest.raises(RuntimeFailure) as exc:
         run(go())
     assert exc.value.code == ErrorCode.unauthenticated and TOKEN not in exc.value.message
+
+
+def test_a_toolkit_from_the_factory_connects_through_the_checked_address(server_url, monkeypatch):
+    """ADR-0058: the SDK's whole session (handshake, list, call) over the pinned transport."""
+    from urllib.parse import urlsplit
+
+    from iakare_runtime import pinning
+    from iakare_runtime.factory import toolkit_for
+
+    monkeypatch.setattr(pinning, "getproxies", dict)
+    config = {"baseUrl": f"{server_url}/mcp", "allowedTools": ["get_order_status"]}
+    ports = frozenset({urlsplit(server_url).port or 80})
+
+    async def go() -> list[str]:
+        toolkit = toolkit_for(
+            "tools", config, {"api": "secret://t/x"}, lambda ref: TOKEN, allow_private_endpoints=True, allowed_ports=ports
+        )
+        async with toolkit as tk:
+            return [t.name for t in await tk.tools()]
+
+    assert asyncio.run(go()) == ["get_order_status"]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 import httpx
@@ -11,6 +12,7 @@ from iakare_core.plugins.contracts import ErrorCode
 from iakare_runtime.errors import RuntimeFailure
 from iakare_runtime.ingest.remote import HttpParser, parser_settings
 from iakare_runtime.netguard import DEFAULT_ALLOWED_PORTS, check_endpoint
+from iakare_runtime.pinning import guarded_transport, guarded_transport2
 from iakare_runtime.providers.base import Provider
 from iakare_runtime.providers.gemini import GeminiProvider
 from iakare_runtime.providers.http_providers import OPENAI_BASE, AnthropicProvider, OpenAIProvider
@@ -54,7 +56,8 @@ def provider_for(
         if not base:
             raise RuntimeFailure(ErrorCode.invalid_input, "baseUrl is required for an OpenAI-compatible endpoint")
         url = check_endpoint(str(base), allow_private=allow_private_endpoints, allowed_ports=allowed_ports)
-        return OpenAIProvider(url, _credential(credential_refs, secrets, required=False), compatible=True)
+        connect = partial(guarded_transport, url, allow_private=allow_private_endpoints, allowed_ports=allowed_ports)
+        return OpenAIProvider(url, _credential(credential_refs, secrets, required=False), compatible=True, connect=connect)
     raise RuntimeFailure(ErrorCode.unsupported, f"no provider adapter for {kind!r}")
 
 
@@ -73,7 +76,8 @@ def toolkit_for(
     if not base:
         raise RuntimeFailure(ErrorCode.invalid_input, f"{qid}: baseUrl is required for an MCP toolkit")
     url = check_endpoint(str(base), allow_private=allow_private_endpoints, allowed_ports=allowed_ports)
-    return McpToolkit(qid, url, config, bearer=_credential(credential_refs, secrets, required=False))
+    connect = partial(guarded_transport2, url, allow_private=allow_private_endpoints, allowed_ports=allowed_ports)
+    return McpToolkit(qid, url, config, bearer=_credential(credential_refs, secrets, required=False), connect=connect)
 
 
 def parser_for(

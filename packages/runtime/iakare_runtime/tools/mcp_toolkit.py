@@ -19,6 +19,7 @@ import json
 import logging
 import re
 import time
+from collections.abc import Callable
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -163,11 +164,20 @@ def select(tools: list[DiscoveredTool], config: dict[str, Any]) -> Selection:
 class McpToolkit:
     """One connection per invocation. `target` is a URL (Streamable HTTP) or, in tests, an in-process MCPServer."""
 
-    def __init__(self, qid: str, target: str | MCPServer, config: dict[str, Any], *, bearer: str | None = None) -> None:
+    def __init__(
+        self,
+        qid: str,
+        target: str | MCPServer,
+        config: dict[str, Any],
+        *,
+        bearer: str | None = None,
+        connect: Callable[[], httpx2.AsyncBaseTransport] | None = None,  # connects to a checked address only (ADR-0058)
+    ) -> None:
         self.qid = qid
         self._target = target
         self._config = config
         self._bearer = bearer
+        self._connect = connect
         self._timeout_s = int(config.get("timeoutMs") or DEFAULT_TIMEOUT_MS) / 1000
         self._max_bytes = int(config.get("maxOutputBytes") or DEFAULT_MAX_OUTPUT_BYTES)
         self._max_calls = config.get("maxCalls")
@@ -191,6 +201,7 @@ class McpToolkit:
                         timeout=httpx2.Timeout(self._timeout_s),
                         follow_redirects=False,
                         event_hooks={"response": [self._watch]},
+                        transport=self._connect() if self._connect else None,
                         verify=client_tls(),
                     )
                 )

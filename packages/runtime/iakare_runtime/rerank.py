@@ -15,7 +15,7 @@ import httpx
 from iakare_core.plugins.contracts import ErrorCode
 from iakare_runtime.errors import RuntimeFailure, sanitize_provider_message
 from iakare_runtime.netguard import DEFAULT_ALLOWED_PORTS, Resolver, check_endpoint, system_resolver
-from iakare_runtime.tls import client_tls
+from iakare_runtime.pinning import guarded_transport
 
 DEFAULT_TIMEOUT_MS = 5000
 DEFAULT_MAX_PASSAGE_CHARS = 2000
@@ -79,10 +79,11 @@ class TeiReranker:
         headers = {"Accept": "application/json"}
         if self._token:
             headers["Authorization"] = f"Bearer {self._token}"
+        transport = self._transport or guarded_transport(
+            url, allow_private=self._allow_private, allowed_ports=self._ports, resolver=self._resolver
+        )
         try:
-            async with httpx.AsyncClient(
-                transport=self._transport, timeout=max(timeout, 0.1), follow_redirects=False, verify=client_tls()
-            ) as client:
+            async with httpx.AsyncClient(transport=transport, timeout=max(timeout, 0.1), follow_redirects=False) as client:
                 resp = await (client.get(url, headers=headers) if body is None else client.post(url, json=body, headers=headers))
         except httpx.TimeoutException as exc:
             raise RuntimeFailure(ErrorCode.timeout, "the reranker did not answer in time", retryable=True) from exc
