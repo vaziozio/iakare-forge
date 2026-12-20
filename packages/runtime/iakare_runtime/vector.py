@@ -5,6 +5,7 @@ before that has none: it still serves dense retrieval, and hybrid retrieval asks
 
 from __future__ import annotations
 
+import asyncio
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -35,6 +36,10 @@ def collection_name(kb_key: str, version: int) -> str:
     return f"ik_{kb_key}_v{version}"
 
 
+# Waits between reads of a collection that another worker is still creating (about 1.5 s in all).
+CREATING_WAITS_S = (0.05, 0.1, 0.2, 0.4, 0.8)
+
+
 class QdrantIndex:
     def __init__(self, url: str, api_key: str | None = None, *, timeout_s: int = 30, client: AsyncQdrantClient | None = None) -> None:
         self._client = client or AsyncQdrantClient(url=url, api_key=api_key, timeout=timeout_s)
@@ -55,8 +60,20 @@ class QdrantIndex:
             return False
         return True
 
+    async def _describe_new(self, name: str) -> Any:
+        """The collection, which another worker may be creating right now: until its shards exist, Qdrant lists it but
+        answers a read of it with 500 ("0 of 0 read operations failed")."""
+        for wait in CREATING_WAITS_S:
+            try:
+                return await self._call(self._client.get_collection(name))
+            except RuntimeFailure as exc:
+                if (exc.provider_status or 0) < 500:
+                    raise
+            await asyncio.sleep(wait)
+        return await self._call(self._client.get_collection(name))
+
     async def _check_dimensions(self, name: str, dimensions: int) -> None:
-        info = await self._call(self._client.get_collection(name))
+        info = await self._describe_new(name)
         size = info.config.params.vectors.size
         if size != dimensions:
             raise RuntimeFailure(ErrorCode.invalid_input, f"index has {size} dimensions, embeddings have {dimensions}: reindex required")

@@ -208,6 +208,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   created the default project at once.
 
 ### Fixed
+- Indexing the first documents of a pipeline in parallel no longer fails when Qdrant is still creating the collection:
+  it answers 500 to a read for a moment, and the read is now repeated for up to about 1.5 s.
 - Security: calls to user-supplied endpoints (OpenAI-compatible models, MCP servers, parsers, rerankers) connect only to
   an address the SSRF guard checked, which closes the DNS-rebinding window (ADR-0058).
 - Declining an action with "Não, cancelar." or "No, cancel it." is no longer read as a request to cancel something that
