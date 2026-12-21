@@ -38,9 +38,11 @@ def _blocked(addr: ipaddress.IPv4Address | ipaddress.IPv6Address, allow_private:
         return "cloud metadata address"
     if addr.is_link_local:
         return "link-local address"
+    if addr.is_loopback:  # before `is_reserved`: Python calls ::1 reserved too, as its /8 is IANA-reserved
+        return None if allow_private else "private or loopback address (private endpoints are disabled)"
     if addr.is_multicast or addr.is_unspecified or addr.is_reserved:
         return "non-routable address"
-    if (addr.is_private or addr.is_loopback) and not allow_private:
+    if addr.is_private and not allow_private:
         return "private or loopback address (private endpoints are disabled)"
     return None
 

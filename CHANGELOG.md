@@ -210,6 +210,9 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
   created the default project at once.
 
 ### Fixed
+- Endpoints at `localhost` or `[::1]` are accepted when private endpoints are allowed, like `127.0.0.1`. The SSRF
+  guard refused them as "non-routable", because Python also calls `::1` reserved; with private endpoints disabled they
+  are still refused.
 - Indexing the first documents of a pipeline in parallel no longer fails when Qdrant is still creating the collection:
   it answers 500 to a read for a moment, and the read is now repeated for up to about 1.5 s.
 - Security: calls to user-supplied endpoints (OpenAI-compatible models, MCP servers, parsers, rerankers) connect only to

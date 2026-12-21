@@ -58,6 +58,14 @@ def _resolver(mapping):
         ("http://linklocal.example:80/", ["fe80::1"], True, False),
         ("http://zero.example:80/", ["0.0.0.0"], True, False),
         ("http://mixed.example:80/", ["93.184.216.34", "10.0.0.5"], False, False),
+        # Loopback is loopback in IPv6 too, though Python also calls ::1 reserved (its /8 is IANA-reserved).
+        ("http://localhost:8000/v1", ["127.0.0.1", "::1"], True, True),
+        ("http://localhost:8000/v1", ["127.0.0.1", "::1"], False, False),
+        ("http://v6only.example:8000/v1", ["::1"], True, True),
+        ("http://v6only.example:8000/v1", ["::1"], False, False),
+        ("http://unspecified.example:80/", ["::"], True, False),
+        ("http://reserved.example:80/", ["240.0.0.1"], True, False),
+        ("http://multicast.example:80/", ["ff02::1"], True, False),
     ],
 )
 def test_ssrf_guard_matrix(url, addresses, allow_private, ok):
@@ -69,6 +77,16 @@ def test_ssrf_guard_matrix(url, addresses, allow_private, ok):
         with pytest.raises(RuntimeFailure) as exc:
             call()
         assert exc.value.code == ErrorCode.forbidden
+
+
+@pytest.mark.parametrize(("allow_private", "ok"), [(True, True), (False, False)])
+def test_an_ipv6_loopback_literal_follows_the_private_setting(allow_private, ok):
+    url = "http://[::1]:8000/v1"
+    if ok:
+        assert check_endpoint(url, allow_private=True).startswith("http://[::1]")
+    else:
+        with pytest.raises(RuntimeFailure, match="private endpoints are disabled"):
+            check_endpoint(url, allow_private=False)
 
 
 @pytest.mark.parametrize(
