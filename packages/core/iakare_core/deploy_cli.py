@@ -49,7 +49,7 @@ def _print_operation(op: dict[str, Any], out: Out) -> None:
 
 
 def cmd_plan(args: Any, api: Api, out: Out) -> int:
-    p = api.call("POST", f"/api/v1/stacks/{args.stack}/plans", {"revision": args.revision} if args.revision else {})
+    p = api.call("POST", f"/api/v1/stacks/{args.stack}/plans", {"revision": args.revision} if args.revision else {}, idempotent=True)
     _print_plan(p, out)
     out(f"to apply: iakare apply --stack {args.stack} --plan {p['id']} --hash {p['hash']}")
     return 2 if p["plan"]["blockers"] else 0
@@ -57,14 +57,14 @@ def cmd_plan(args: Any, api: Api, out: Out) -> int:
 
 def cmd_apply(args: Any, api: Api, out: Out) -> int:
     base = f"/api/v1/stacks/{args.stack}/plans/{args.plan}"
-    api.call("POST", f"{base}/approve", {"hash": args.hash})  # the approval names the exact hash
-    op = api.call("POST", f"{base}/apply")
+    api.call("POST", f"{base}/approve", {"hash": args.hash}, idempotent=True)  # the approval names the exact hash
+    op = api.call("POST", f"{base}/apply", idempotent=True)
     _print_operation(op, out)
     return 0 if op["status"] == "applied" else 1
 
 
 def cmd_verify(args: Any, api: Api, out: Out) -> int:
-    op = api.call("POST", f"/api/v1/stacks/{args.stack}/operations/{args.operation}/verify")
+    op = api.call("POST", f"/api/v1/stacks/{args.stack}/operations/{args.operation}/verify", idempotent=True)
     _print_operation(op, out)
     return 0 if op["status"] == "applied" else 1
 

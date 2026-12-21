@@ -14,6 +14,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -22,12 +23,19 @@ EXIT = {"pass": 0, "fail": 1, "insufficient": 2}
 FINISHED = ("succeeded", "failed", "cancelled")
 POLICY = re.compile(r"^(\w+)\s*(>=|<=|==|>|<)\s*(-?[0-9.]+)(?:@(\d+))?$")
 
-# (method, url, body, content type) -> (status, response bytes); replaced in tests.
-Transport = Callable[[str, str, bytes | None, str | None], tuple[int, bytes]]
+# (method, url, body, content type, extra headers) -> (status, response bytes); replaced in tests.
+Transport = Callable[[str, str, bytes | None, str | None, dict[str, str]], tuple[int, bytes]]
+
+# Waits before sending an idempotent request again, after it got no answer (ADR-0059).
+RETRY_WAITS_S = (1.0, 3.0)
 
 
 class ApiError(Exception):
     pass
+
+
+class Unanswered(ApiError):
+    """No answer came: the request may or may not have run."""
 
 
 LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
@@ -50,11 +58,11 @@ def auth_headers(url: str, env: dict[str, str] | None = None) -> dict[str, str]:
     return headers
 
 
-def urllib_transport(method: str, url: str, body: bytes | None, content_type: str | None) -> tuple[int, bytes]:
+def urllib_transport(method: str, url: str, body: bytes | None, content_type: str | None, headers: dict[str, str]) -> tuple[int, bytes]:
     req = urllib.request.Request(url, data=body, method=method)  # noqa: S310 - the operator gives the API URL
     if content_type:
         req.add_header("Content-Type", content_type)
-    for name, value in auth_headers(url).items():
+    for name, value in (auth_headers(url) | headers).items():
         req.add_header(name, value)
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310
@@ -62,18 +70,44 @@ def urllib_transport(method: str, url: str, body: bytes | None, content_type: st
     except urllib.error.HTTPError as exc:
         return int(exc.code), exc.read()
     except urllib.error.URLError as exc:
-        raise ApiError(f"API not reachable at {url}: {exc.reason}") from None
+        raise Unanswered(f"API not reachable at {url}: {exc.reason}") from None
+    except (TimeoutError, ConnectionError) as exc:  # the connection broke or timed out before the answer
+        raise Unanswered(f"no answer from {url}: {exc}") from None
 
 
 class Api:
-    def __init__(self, base: str, transport: Transport = urllib_transport) -> None:
+    def __init__(self, base: str, transport: Transport = urllib_transport, sleep: Callable[[float], None] = time.sleep) -> None:
         self.base = base.rstrip("/")
         self.transport = transport
+        self.sleep = sleep
 
-    def call(self, method: str, path: str, body: Any = None, *, raw: bytes | None = None, content_type: str | None = None) -> Any:
+    def call(
+        self,
+        method: str,
+        path: str,
+        body: Any = None,
+        *,
+        raw: bytes | None = None,
+        content_type: str | None = None,
+        idempotent: bool = False,
+    ) -> Any:
+        """With `idempotent`, one `Idempotency-Key` goes with every attempt, and the request is sent again when no
+        answer came: the API runs it at most once (ADR-0059). Only for endpoints that support the key."""
         data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
         ctype = content_type or ("application/json" if body is not None else None)
-        status, out = self.transport(method, self.base + path, data, ctype)
+        headers = {"Idempotency-Key": uuid.uuid4().hex} if idempotent else {}
+        waits = list(RETRY_WAITS_S) if idempotent else []
+        while True:
+            try:
+                status, out = self.transport(method, self.base + path, data, ctype, headers)
+            except Unanswered:
+                if not waits:
+                    raise
+            else:
+                # 502/504 without a problem document: a proxy in front of the API got no answer from it.
+                if not (waits and status in (502, 504) and not out.lstrip().startswith(b"{")):
+                    break
+            self.sleep(waits.pop(0))
         if status >= 400:
             try:
                 problem = json.loads(out)
@@ -204,6 +238,7 @@ def cmd_eval(args: argparse.Namespace, api: Api, out: Callable[[str], None], sle
         f"/api/v1/stacks/{args.stack}/eval/datasets?{urllib.parse.urlencode({'name': name, 'format': fmt})}",
         raw=path.read_bytes(),
         content_type="application/octet-stream" if fmt == "xlsx" else "application/x-ndjson",
+        idempotent=True,
     )
     out(f"dataset {ds['name']} v{ds['version']} ({ds['cases']} cases, {ds['assertions']} assertions) {ds['hash']}")
     if ds.get("unreviewedGenerated"):
@@ -218,7 +253,7 @@ def cmd_eval(args: argparse.Namespace, api: Api, out: Callable[[str], None], sle
     }
     if args.environment:
         body["environment"] = json.loads(Path(args.environment).read_text(encoding="utf-8"))
-    run = api.call("POST", f"/api/v1/stacks/{args.stack}/eval/runs", body)
+    run = api.call("POST", f"/api/v1/stacks/{args.stack}/eval/runs", body, idempotent=True)
     out(f"run {run['id']} queued: {run['total']} case executions, {run['turns']} turns on {', '.join(t['label'] for t in run['targets'])}")
     if not args.wait:
         return 0

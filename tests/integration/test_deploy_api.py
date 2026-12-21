@@ -117,8 +117,8 @@ def test_the_cli_plans_and_applies_with_the_exact_hash(online):  # noqa: F811
 
     client, _, sid, _, _ = online()
 
-    def transport(method: str, url: str, body: bytes | None, ctype: str | None) -> tuple[int, bytes]:
-        headers = {"Content-Type": ctype} if ctype else {}
+    def transport(method: str, url: str, body: bytes | None, ctype: str | None, extra: dict[str, str]) -> tuple[int, bytes]:
+        headers = ({"Content-Type": ctype} if ctype else {}) | extra
         r = client.request(method, url.replace("http://testserver", ""), content=body, headers=headers)
         return r.status_code, r.content
 

@@ -147,3 +147,23 @@ def test_an_expired_key_can_be_used_again_and_the_worker_deletes_it(client, proj
     assert worker.purge_sessions()["idempotencyKeys"] == 1
     with db.tenant("local") as s:
         assert [r.fingerprint for r in s.scalars(select(IdempotencyKey))] == ["second"]
+
+
+def test_the_cli_sends_a_request_again_after_a_lost_answer_and_it_runs_once(client):
+    """The CLI's retry (ADR-0059): the first answer is lost on the way back, the second attempt gets it replayed."""
+    from iakare_core.eval_cli import Api, Unanswered
+
+    sent: list[dict[str, str]] = []
+
+    def transport(method: str, url: str, body: bytes | None, ctype: str | None, extra: dict[str, str]) -> tuple[int, bytes]:
+        sent.append(extra)
+        r = client.request(method, url, content=body, headers={"Content-Type": ctype or ""} | extra)
+        if len(sent) == 1:
+            raise Unanswered("the connection broke before the answer")
+        return r.status_code, r.content
+
+    waits: list[float] = []
+    project = Api("http://testserver", transport, sleep=waits.append).call("POST", "/api/v1/projects", {"name": "lost"}, idempotent=True)
+    assert project["name"] == "lost" and len(waits) == 1
+    assert len(sent) == 2 and sent[0] == sent[1] and len(sent[0]["Idempotency-Key"]) == 32
+    assert _count(client, Project) == 1

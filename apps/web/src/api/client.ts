@@ -521,18 +521,47 @@ export interface GrantRole {
   projectId: string | null;
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** Waits before sending an idempotent request again, after it got no answer (ADR-0059). */
+export const IDEMPOTENT_RETRY_WAITS_MS = [500, 1500];
+
+/** A new `Idempotency-Key`: 128 random bits, as hex (crypto.randomUUID needs a secure context, the studio may not). */
+function newIdempotencyKey(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** No answer from the API: the connection failed, or the proxy in front of it says the API is down or slow. The
+ * request may have run, so only an idempotent one is sent again. */
+function unanswered(res: Response): boolean {
+  return (res.status === 502 || res.status === 504) && !(res.headers.get("content-type") ?? "").includes("json");
+}
+
+/** With `idempotent`, the request carries one key for all its attempts and is sent again when no answer came: the
+ * API runs it at most once and gives the first answer to a repeat (ADR-0059). Only for endpoints that support the
+ * key; the others refuse it. */
+async function request<T>(path: string, init: RequestInit = {}, { idempotent = false } = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set(CLIENT_HEADER, CLIENT_VALUE);
   const tenant = tenantHeader();
   if (tenant && !headers.has("X-Iakare-Tenant")) headers.set("X-Iakare-Tenant", tenant);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  if (idempotent) headers.set("Idempotency-Key", newIdempotencyKey());
+  const waits = idempotent ? [...IDEMPOTENT_RETRY_WAITS_MS] : [];
   let res: Response;
-  try {
-    res = await fetch(path, { ...init, headers });
-  } catch {
-    // Network-level failure: the web server (and its /api proxy) is not reachable at all.
-    throw new ApiError({ ...API_UNREACHABLE, detail: "The web server stopped responding. Restart it and reload the page." });
+  for (;;) {
+    try {
+      res = await fetch(path, { ...init, headers });
+    } catch (err) {
+      const wait = err instanceof DOMException && err.name === "AbortError" ? undefined : waits.shift();
+      if (wait !== undefined) {
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        continue;
+      }
+      // Network-level failure: the web server (and its /api proxy) is not reachable at all.
+      throw new ApiError({ ...API_UNREACHABLE, detail: "The web server stopped responding. Restart it and reload the page." });
+    }
+    const wait = unanswered(res) ? waits.shift() : undefined;
+    if (wait === undefined) break;
+    await new Promise((resolve) => setTimeout(resolve, wait));
   }
   if (!res.ok) {
     noticeSessionEnd(res);
@@ -543,6 +572,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 const json = (body: unknown) => JSON.stringify(body);
+const IDEMPOTENT = { idempotent: true };
 
 /** ADR-0045: a monthly cost budget on a design, project or tenant, with this month's estimated spend. */
 export type BudgetScope = "stack" | "project" | "tenant";
@@ -1299,19 +1329,20 @@ export const api = {
   /** Ends the studio session; the answer says where to send the browser (the identity provider's sign-out). */
   logout: () => request<{ redirect: string }>("/auth/logout", { method: "POST" }),
   members: () => request<Members>("/api/v1/members"),
-  grantRole: (body: GrantRole) => request<{ id: string; created: boolean }>("/api/v1/members", { method: "POST", body: json(body) }),
+  grantRole: (body: GrantRole) =>
+    request<{ id: string; created: boolean }>("/api/v1/members", { method: "POST", body: json(body) }, IDEMPOTENT),
   removeRole: (membershipId: string) => request<void>(`/api/v1/members/${encodeURIComponent(membershipId)}`, { method: "DELETE" }),
   localModels: () => request<LocalModels>("/api/v1/local-models"),
   components: () => request<ComponentManifest[]>("/api/v1/registry/components"),
   templates: () => request<SubgraphTemplate[]>("/api/v1/registry/templates"),
   projects: () => request<Project[]>("/api/v1/projects"),
-  createProject: (name: string) => request<Project>("/api/v1/projects", { method: "POST", body: json({ name }) }),
+  createProject: (name: string) => request<Project>("/api/v1/projects", { method: "POST", body: json({ name }) }, IDEMPOTENT),
   setProjectStatus: (projectId: string, status: Project["status"]) =>
     request<Project>(`/api/v1/projects/${encodeURIComponent(projectId)}`, { method: "PATCH", body: json({ status }) }),
   stacks: (projectId: string) => request<StackSummary[]>(`/api/v1/projects/${encodeURIComponent(projectId)}/stacks`),
   stack: (id: string) => request<StackOut>(`/api/v1/stacks/${encodeURIComponent(id)}`),
   createStack: (projectId: string, name: string, document?: StackSpec) =>
-    request<StackOut>("/api/v1/stacks", { method: "POST", body: json({ projectId, name, document }) }),
+    request<StackOut>("/api/v1/stacks", { method: "POST", body: json({ projectId, name, document }) }, IDEMPOTENT),
   recommend: (input: WizardInput, adjustments?: Record<string, TemplateAdjustment>, adjustedBy?: string) =>
     request<Recommendation>("/api/v1/wizard/recommendations", {
       method: "POST",
@@ -1333,15 +1364,19 @@ export const api = {
       headers: { "If-Match": `"${draftVersion}"` },
     }),
   commitRevision: (id: string, message: string | null) =>
-    request<RevisionOut>(`/api/v1/stacks/${encodeURIComponent(id)}/revisions`, { method: "POST", body: json({ message }) }),
+    request<RevisionOut>(`/api/v1/stacks/${encodeURIComponent(id)}/revisions`, { method: "POST", body: json({ message }) }, IDEMPOTENT),
   revisions: (id: string) => request<RevisionOut[]>(`/api/v1/stacks/${encodeURIComponent(id)}/revisions`),
   diff: (id: string, from: number, to: number | "draft") =>
     request<RevisionDiff>(`/api/v1/stacks/${encodeURIComponent(id)}/diff?from=${from}&to=${to}`),
   importStack: (projectId: string, content: string) =>
-    request<{ stack: StackOut; migrationNotes: string[]; validation: ValidationReport }>("/api/v1/stacks/import", {
-      method: "POST",
-      body: json({ projectId, content }),
-    }),
+    request<{ stack: StackOut; migrationNotes: string[]; validation: ValidationReport }>(
+      "/api/v1/stacks/import",
+      {
+        method: "POST",
+        body: json({ projectId, content }),
+      },
+      IDEMPOTENT,
+    ),
   exportStack: (id: string, format: "yaml" | "json", revision?: number) =>
     request<string | object>(`/api/v1/stacks/${encodeURIComponent(id)}/export?format=${format}${revision ? `&revision=${revision}` : ""}`),
   validateDocument: (document: StackSpec) =>
@@ -1384,12 +1419,20 @@ export const api = {
       headers: { "X-Iakare-Principal": principal },
     }),
   retryDocument: (stackId: string, docId: string, principal: string) =>
-    request<KnowledgeDoc>(`/api/v1/stacks/${encodeURIComponent(stackId)}/knowledge/documents/${encodeURIComponent(docId)}/retry`, {
-      method: "POST",
-      headers: { "X-Iakare-Principal": principal },
-    }),
+    request<KnowledgeDoc>(
+      `/api/v1/stacks/${encodeURIComponent(stackId)}/knowledge/documents/${encodeURIComponent(docId)}/retry`,
+      {
+        method: "POST",
+        headers: { "X-Iakare-Principal": principal },
+      },
+      IDEMPOTENT,
+    ),
   reindex: (stackId: string) =>
-    request<{ jobId: string; status: string }>(`/api/v1/stacks/${encodeURIComponent(stackId)}/knowledge/reindex`, { method: "POST" }),
+    request<{ jobId: string; status: string }>(
+      `/api/v1/stacks/${encodeURIComponent(stackId)}/knowledge/reindex`,
+      { method: "POST" },
+      IDEMPOTENT,
+    ),
   invoke: (stackId: string, question: string, principal: string, options: InvokeOptions = {}) =>
     request<InvokeResult>(`/runtime/v1/apps/${encodeURIComponent(stackId)}/invoke`, {
       method: "POST",
@@ -1416,20 +1459,28 @@ export const api = {
       headers: { "X-Iakare-Principal": principal },
     }),
   saveEvalCases: (stackId: string, name: string, cases: EvalCase[]) =>
-    request<EvalDataset>(`/api/v1/stacks/${encodeURIComponent(stackId)}/eval/datasets?name=${encodeURIComponent(name)}&format=json`, {
-      method: "POST",
-      body: json(cases),
-    }),
+    request<EvalDataset>(
+      `/api/v1/stacks/${encodeURIComponent(stackId)}/eval/datasets?name=${encodeURIComponent(name)}&format=json`,
+      {
+        method: "POST",
+        body: json(cases),
+      },
+      IDEMPOTENT,
+    ),
   evalDatasetUrl: (stackId: string, datasetId: string, format: DatasetFormat) =>
     `/api/v1/stacks/${encodeURIComponent(stackId)}/eval/datasets/${encodeURIComponent(datasetId)}?format=${format}`,
   uploadEvalDataset: (stackId: string, name: string, file: File) =>
-    request<EvalDataset>(`/api/v1/stacks/${encodeURIComponent(stackId)}/eval/datasets?name=${encodeURIComponent(name)}`, {
-      method: "POST",
-      body: file,
-      headers: { "Content-Type": "application/x-ndjson" },
-    }),
+    request<EvalDataset>(
+      `/api/v1/stacks/${encodeURIComponent(stackId)}/eval/datasets?name=${encodeURIComponent(name)}`,
+      {
+        method: "POST",
+        body: file,
+        headers: { "Content-Type": "application/x-ndjson" },
+      },
+      IDEMPOTENT,
+    ),
   startEval: (stackId: string, body: EvalRunIn) =>
-    request<EvalRun>(`/api/v1/stacks/${encodeURIComponent(stackId)}/eval/runs`, { method: "POST", body: json(body) }),
+    request<EvalRun>(`/api/v1/stacks/${encodeURIComponent(stackId)}/eval/runs`, { method: "POST", body: json(body) }, IDEMPOTENT),
   evalRuns: (stackId: string) => request<{ items: EvalRun[] }>(`/api/v1/stacks/${encodeURIComponent(stackId)}/eval/runs`),
   evalRun: (stackId: string, runId: string) =>
     request<EvalRun>(`/api/v1/stacks/${encodeURIComponent(stackId)}/eval/runs/${encodeURIComponent(runId)}`),
@@ -1453,10 +1504,14 @@ export const api = {
   release: (stackId: string) =>
     request<{ release: Release | null; latestRevision: number | null }>(`/api/v1/stacks/${encodeURIComponent(stackId)}/release`),
   createPlan: (stackId: string, revision?: number, gateOverride?: { reason: string }) =>
-    request<DeployPlan>(`/api/v1/stacks/${encodeURIComponent(stackId)}/plans`, {
-      method: "POST",
-      body: json({ ...(revision ? { revision } : {}), ...(gateOverride ? { gateOverride } : {}) }),
-    }),
+    request<DeployPlan>(
+      `/api/v1/stacks/${encodeURIComponent(stackId)}/plans`,
+      {
+        method: "POST",
+        body: json({ ...(revision ? { revision } : {}), ...(gateOverride ? { gateOverride } : {}) }),
+      },
+      IDEMPOTENT,
+    ),
   projectQuality: (projectId: string) => request<ProjectQuality>(`/api/v1/projects/${encodeURIComponent(projectId)}/quality`),
   evalDataset: (stackId: string, datasetId: string) =>
     request<EvalDataset & { items: EvalCase[] }>(
@@ -1499,18 +1554,30 @@ export const api = {
       method: "DELETE",
     }),
   approvePlan: (stackId: string, planId: string, hash: string) =>
-    request<DeployPlan>(`/api/v1/stacks/${encodeURIComponent(stackId)}/plans/${encodeURIComponent(planId)}/approve`, {
-      method: "POST",
-      body: json({ hash }),
-    }),
+    request<DeployPlan>(
+      `/api/v1/stacks/${encodeURIComponent(stackId)}/plans/${encodeURIComponent(planId)}/approve`,
+      {
+        method: "POST",
+        body: json({ hash }),
+      },
+      IDEMPOTENT,
+    ),
   getPlan: (stackId: string, planId: string) =>
     request<DeployPlan>(`/api/v1/stacks/${encodeURIComponent(stackId)}/plans/${encodeURIComponent(planId)}`),
   applyPlan: (stackId: string, planId: string) =>
-    request<DeployOperation>(`/api/v1/stacks/${encodeURIComponent(stackId)}/plans/${encodeURIComponent(planId)}/apply`, { method: "POST" }),
+    request<DeployOperation>(
+      `/api/v1/stacks/${encodeURIComponent(stackId)}/plans/${encodeURIComponent(planId)}/apply`,
+      { method: "POST" },
+      IDEMPOTENT,
+    ),
   verifyOperation: (stackId: string, operationId: string) =>
-    request<DeployOperation>(`/api/v1/stacks/${encodeURIComponent(stackId)}/operations/${encodeURIComponent(operationId)}/verify`, {
-      method: "POST",
-    }),
+    request<DeployOperation>(
+      `/api/v1/stacks/${encodeURIComponent(stackId)}/operations/${encodeURIComponent(operationId)}/verify`,
+      {
+        method: "POST",
+      },
+      IDEMPOTENT,
+    ),
   getRun: (stackId: string, runId: string) =>
     request<RunDetail>(`/api/v1/stacks/${encodeURIComponent(stackId)}/runs/${encodeURIComponent(runId)}`),
   onlineEval: (stackId: string, revision?: number, days = 7) =>

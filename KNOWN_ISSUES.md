@@ -167,7 +167,7 @@ Status as of 2026-12-15. M0–M3 are done; M4 (evaluation and release) and M5 (s
 - Subgraph public ports / parameter bindings are not editable in the UI (YAML only) — M1-D2.
 - The Playwright flow (`npm run e2e`) is not a CI gate: it needs the local model profile (≈1.5 GB of models, CPU inference) and small models are not deterministic. Run it on demand — M1-D5.
 - `Idempotency-Key` covers the control plane's creating POSTs, not `invoke`; other POSTs refuse the header (ADR-0059).
-  The studio and the CLI do not send it yet.
+  The studio and the CLI send it, and repeat a request only when no answer came.
 - Semantic hash does not inject schema defaults: `{}` and `{"x": <default>}` hash differently (ADR-0002).
 - `window.prompt`/`confirm` are used for revision message and new-stack name.
 - Auto-layout is a simple layered layout; large graphs place many sources in one column.

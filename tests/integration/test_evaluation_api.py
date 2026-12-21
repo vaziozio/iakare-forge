@@ -245,8 +245,8 @@ def test_cli_runs_an_evaluation_and_exits_with_the_gate(eval_rt, tmp_path):
     client, sid, _qid, _run, _, _, app = eval_rt
     worker = Worker(app.state.db, app.state.runtime, app.state.registry)
 
-    def transport(method: str, url: str, body: bytes | None, ctype: str | None) -> tuple[int, bytes]:
-        r = client.request(method, url, content=body, headers={"Content-Type": ctype} if ctype else {})
+    def transport(method: str, url: str, body: bytes | None, ctype: str | None, extra: dict[str, str]) -> tuple[int, bytes]:
+        r = client.request(method, url, content=body, headers=({"Content-Type": ctype} if ctype else {}) | extra)
         return r.status_code, r.content
 
     parser = argparse.ArgumentParser()

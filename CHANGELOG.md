@@ -5,6 +5,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- The studio and the CLI send an `Idempotency-Key` with the POSTs that support it, and send a request again (same key)
+  when the connection failed before the answer: a lost answer no longer leaves you unsure whether it ran (ADR-0059).
 - `Idempotency-Key` on the control plane's POST endpoints (ADR-0059): a repeated request returns the first response and
   does nothing new, for 24 hours. A request that ended without a known result is never run again. POSTs that do not
   support the header refuse it. Migration 0024.

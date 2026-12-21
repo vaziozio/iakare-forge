@@ -41,4 +41,7 @@ start a second paid evaluation or queue a second reindex. Spec 03 asks for idemp
 ## Consequences
 - A request with a key costs two more short transactions; without one, nothing changes.
 - A request with a key needs a `Content-Length` (411 otherwise), because its body is read whole to compare it.
-- The studio and the CLI do not send keys yet: neither repeats a POST by itself.
+- The studio and the CLI (`iakare eval`, `plan`, `apply`, `verify`) send a new key with each supported POST and send it again,
+  with the same key, only when no answer came: the connection failed, or a proxy answered 502/504 without a problem
+  document. Two more attempts, after 0.5 s and 1.5 s in the studio, 1 s and 3 s in the CLI. An answer from the API
+  (even 5xx, or 409 for a request not finished) is never repeated: it is shown.
