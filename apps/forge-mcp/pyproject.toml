@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "iakare-mcp"
+version = "0.1.0"
+description = "Iakare Forge MCP server: lets a coding agent read designs, runs and evaluations, and validate designs (stdio, read-only)"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+# mcp 2.3.0 (MIT): version and licence verified 2026-12-07 (ADR-0012).
+dependencies = [
+  "iakare-core",
+  "mcp==2.3.0",
+]
+
+[project.scripts]
+iakare-mcp = "iakare_mcp.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["iakare_mcp*"]
+
+[tool.setuptools.package-data]
+iakare_mcp = ["py.typed"]

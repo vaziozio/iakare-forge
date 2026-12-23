@@ -5,6 +5,9 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- MCP server of the Forge (`apps/forge-mcp`, `iakare-mcp`, ADR-0060): a coding agent such as Claude Code reads components,
+  designs, runs and evaluation gates, and validates designs, over stdio. Thirteen read-only tools; nothing it can call
+  creates, runs, approves or releases. Guide: `docs/integrations/forge-mcp.md`.
 - The studio and the CLI send an `Idempotency-Key` with the POSTs that support it, and send a request again (same key)
   when the connection failed before the answer: a lost answer no longer leaves you unsure whether it ran (ADR-0059).
 - `Idempotency-Key` on the control plane's POST endpoints (ADR-0059): a repeated request returns the first response and

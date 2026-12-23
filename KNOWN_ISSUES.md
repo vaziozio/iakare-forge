@@ -57,6 +57,8 @@ Status as of 2026-12-15. M0–M3 are done; M4 (evaluation and release) and M5 (s
   pooling). With tools on offer, the answer is shown when it is final instead of word by word. Tool-calling quality
   depends on the model: small local models sometimes add a `[n]` citation to a tool result (flagged as an invalid
   citation) or skip the tool.
+- **The Forge's own MCP server reads and validates only (ADR-0060).** It is local (stdio); claude.ai cannot reach it. What
+  it returns, including a design's instructions, goes to the model provider of the agent that connects.
 - **Run deadline.** An agent run has 30 s by default (`deadlineMs` on the agent); a slow hosted model can spend most
   of it on one call (22 s seen on Gemini, 2026-12-08), so tool-heavy conversations may need a higher `deadlineMs`.
 - **Provider error messages are kept sanitized, not verbatim**: quoted values that are not field paths, token-like

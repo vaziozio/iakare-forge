@@ -1,4 +1,4 @@
-# Workspace-level tool configuration (not a package). Packages: packages/core, packages/runtime, apps/api, apps/mcp-demo.
+# Workspace-level tool configuration (not a package). Packages: packages/core, packages/runtime, apps/api, apps/mcp-demo, apps/forge-mcp.
 
 [tool.ruff]
 line-length = 140
@@ -16,14 +16,14 @@ ignore = ["PLR0913", "PLR2004", "PLR0912", "PLR0915", "PLR0911", "PLR0917", "S10
 "examples/expenses-mcp/eval/**" = ["E501"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["iakare_core", "iakare_runtime", "iakare_api", "iakare_mcp_demo", "iakare_booking_demo", "iakare_orders_demo", "iakare_expenses_demo", "iakare_imdb_parser"]
+known-first-party = ["iakare_core", "iakare_runtime", "iakare_api", "iakare_mcp_demo", "iakare_mcp", "iakare_booking_demo", "iakare_orders_demo", "iakare_expenses_demo", "iakare_imdb_parser"]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
-packages = ["iakare_core", "iakare_runtime", "iakare_api", "iakare_mcp_demo", "iakare_booking_demo", "iakare_orders_demo", "iakare_expenses_demo", "iakare_imdb_parser"]
-mypy_path = ["packages/core", "packages/runtime", "apps/api", "apps/mcp-demo", "examples/booking-mcp", "examples/orders-mcp", "examples/expenses-mcp", "examples/imdb-parser"]
+packages = ["iakare_core", "iakare_runtime", "iakare_api", "iakare_mcp_demo", "iakare_mcp", "iakare_booking_demo", "iakare_orders_demo", "iakare_expenses_demo", "iakare_imdb_parser"]
+mypy_path = ["packages/core", "packages/runtime", "apps/api", "apps/mcp-demo", "apps/forge-mcp", "examples/booking-mcp", "examples/orders-mcp", "examples/expenses-mcp", "examples/imdb-parser"]
 exclude = ["migrations/"]
 
 [[tool.mypy.overrides]]
@@ -49,5 +49,5 @@ filterwarnings = [
 ]
 
 [tool.coverage.run]
-source = ["iakare_core", "iakare_runtime", "iakare_api", "iakare_mcp_demo"]
+source = ["iakare_core", "iakare_runtime", "iakare_api", "iakare_mcp_demo", "iakare_mcp"]
 omit = ["*/migrations/*"]

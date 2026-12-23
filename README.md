@@ -71,6 +71,8 @@ requests with 503 or 400 or went past the 30 s deadline during the recording; th
   The chunker inspector lists the chunking strategies, the planned ones marked "coming".
 - **Local mode, no API key** — an optional Compose profile runs a local model server (Ollama) with small open models
   (`qwen3:1.7b`, `all-minilm:22m`, Apache-2.0). The wizard fills them in and the whole flow runs on your machine.
+- **A coding agent can read the Forge** — an MCP server for Claude Code and similar: components, designs, validation,
+  runs and evaluation gates. It changes nothing ([guide](docs/integrations/forge-mcp.md), ADR-0060).
 - **Agents with MCP tools (M3)** — a support agent calls tools on an MCP server over Streamable HTTP (official SDK).
   *Discover tools* lists what the server offers; you allow tools and their schema is pinned. Unknown tools, invalid
   arguments and spent budgets are refused before the network; step, tool-call and time limits stop loops; tool calls
@@ -182,6 +184,7 @@ apps/api        FastAPI + SQLAlchemy + Alembic       projects, drafts, revisions
 packages/core   pure Python (Pydantic)               IR, registry, composition, harness, planner, plugin contracts
 packages/runtime adapters + executor                 model providers, ingestion, Qdrant with ACL, RAG, MCP tools, agent loop
 apps/mcp-demo   MCP server (official SDK)            read-only demo tools over fictional data
+apps/forge-mcp  MCP server of the Forge itself       a coding agent reads designs, runs, evaluations and validates
 packages/schemas JSON Schemas generated from the IR  contract for external tools
 examples        MCP servers, parser, integration app  fictional data, used by the demos and tests
 infra           Compose (local), production package  infra/compose, infra/production
