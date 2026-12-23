@@ -2372,6 +2372,23 @@ span.self-judged.small {
 .quality-answer p {
   margin: 4px 0;
 }
+.quality-vote {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0;
+}
+.quality-vote button {
+  padding: 2px 8px;
+}
+.quality-vote select {
+  width: auto;
+}
+.quality-vote button[aria-pressed="true"] {
+  border-color: var(--info-text);
+  background: var(--info-bg);
+}
 .quality-answer-text {
   white-space: pre-wrap;
 }

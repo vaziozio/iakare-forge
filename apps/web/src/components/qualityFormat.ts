@@ -1,4 +1,13 @@
-import type { EvalCase, EvalResultRow, QualityDatasetVersion, QualityRun, QualityStack } from "../api/client";
+import type {
+  EvalCase,
+  EvalResultRow,
+  FeedbackReason,
+  QualityDatasetVersion,
+  QualityRun,
+  QualityStack,
+  RunFeedback,
+  TurnVote,
+} from "../api/client";
 
 /** "2026-12-14 14:33 UTC": the API stores UTC; the screen says so instead of guessing a zone. */
 export function when(iso: string | null | undefined): string {
@@ -100,4 +109,28 @@ export function redactionLine(redactions: Record<string, number>): string {
     .filter(([, n]) => n > 0)
     .map(([kind, n]) => `${n} ${kind}`);
   return parts.length ? `${parts.join(", ")} redacted` : "";
+}
+
+export const REASONS: Record<FeedbackReason, string> = {
+  incorrect: "incorrect",
+  incomplete: "incomplete",
+  unsupported: "not supported by the sources",
+  wrong_action: "wrong action",
+  unclear: "unclear",
+  other: "other",
+};
+
+/** The votes of a run and how often they match the automatic verdicts (ADR-0061); counts, never a bare percentage. */
+export function feedbackLine(f: Pick<RunFeedback, "up" | "down" | "agreement">): string {
+  if (f.up + f.down === 0) return "no votes yet";
+  const parts = [`👍 ${f.up} · 👎 ${f.down}`];
+  const { checks, judge } = f.agreement;
+  if (checks) parts.push(`agree with the checks in ${checks.agreed} of ${checks.compared}`);
+  parts.push(judge ? `agree with the judge in ${judge.agreed} of ${judge.compared}` : "no judged rubric to compare with");
+  return parts.join(" · ");
+}
+
+/** "👎 ana (incomplete)": someone else's vote. */
+export function voteLine(v: Pick<TurnVote, "by" | "vote" | "reason">): string {
+  return `${v.vote === "up" ? "👍" : "👎"} ${v.by}${v.reason ? ` (${REASONS[v.reason]})` : ""}`;
 }

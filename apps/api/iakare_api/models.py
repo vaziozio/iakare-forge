@@ -516,6 +516,29 @@ class EvalTranscript(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
+class EvalFeedback(Base):
+    """One version of a person's vote on one evaluation turn (ADR-0061): append-only, no text, never read by the gate."""
+
+    __tablename__ = "eval_feedback"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(64))
+    run_id: Mapped[str] = mapped_column(ForeignKey("eval_runs.id", ondelete="CASCADE"), index=True)
+    target: Mapped[str] = mapped_column(String(40))
+    case_id: Mapped[str] = mapped_column(String(80))
+    repetition: Mapped[int] = mapped_column(Integer)
+    turn: Mapped[int] = mapped_column(Integer)
+    actor: Mapped[str] = mapped_column(String(120))
+    version: Mapped[int] = mapped_column(Integer)  # 1, 2, ...: the highest is the person's current vote
+    vote: Mapped[str] = mapped_column(String(10))  # up | down | cleared
+    reason: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "run_id", "target", "case_id", "repetition", "turn", "actor", "version", name="uq_eval_feedback_version"
+        ),
+    )
+
+
 class EvalResult(Base):
     """One case on one target, one repetition: assertion outcomes, run ids, latency, tokens. No answers or arguments."""
 

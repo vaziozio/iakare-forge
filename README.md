@@ -121,7 +121,8 @@ requests with 503 or 400 or went past the 30 s deadline during the recording; th
   reviewed each case, recorded by the server), every evaluation with each case passed or failed and why, and what each release relied on. Old
   versions are never deleted: a project admin sets one aside, and it stops counting for new evaluations and releases
   (ADR-0048). Evaluations keep only verdicts by default; a project admin can opt in to keep the answers for a few
-  days, redacted and sealed, to read why a case failed (ADR-0050).
+  days, redacted and sealed, to read why a case failed (ADR-0050). People can then vote each answer up or down, and the
+  screen shows how often they agree with the checks and the judge; votes never change the gate (ADR-0061).
 - **Use released apps from your own systems** — `GET /runtime/v1/apps` lists the released apps a caller may run, with
   the session values each one needs (read from the design) and its invoke URL (ADR-0047). The example
   [`examples/integration-app`](examples/integration-app) is a company chat outside the Forge built on it: a newly
@@ -314,6 +315,7 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 - [x] Quality screen per project; golden-set versions set aside instead of deleted (ADR-0048).
 - [x] The server records who reviewed each golden-set case (ADR-0049).
 - [x] Evaluation answers kept per project, opt-in, redacted, sealed and expiring (ADR-0050).
+- [x] Votes from people on evaluation answers, compared with the checks and the judge (ADR-0061).
 - [x] Monthly cost budgets per tenant, project and design (ADR-0045).
 - [x] Langfuse export with scores; content only opt-in and redacted (ADR-0040).
 - [ ] Budget alerts delivered to a channel (webhook or e-mail); today they are shown in the studio only.

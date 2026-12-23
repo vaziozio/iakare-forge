@@ -45,6 +45,7 @@ RLS_MIGRATIONS = (
     "0019_eval_transcripts.py",
     "0020_app_keys.py",
     "0024_idempotency_keys.py",
+    "0025_eval_feedback.py",
 )
 APP_ROLE, APP_PASSWORD = "iakare_app_test", "app-role-test-password"
 # Unique constraints without tenant_id are allowed only on ids the platform generates (random UUIDs or keys built
@@ -92,6 +93,7 @@ def test_another_tenant_sees_nothing_through_the_api(db_url):
         f"/api/v1/stacks/{sid}/runs",
         f"/api/v1/stacks/{sid}/runs/{ids['run']}",
         f"/api/v1/stacks/{sid}/eval/datasets/{ids['dataset']}",
+        f"/api/v1/stacks/{sid}/eval/runs/any/feedback",
         f"/api/v1/stacks/{sid}/release",
     ):
         assert b.get(path).status_code == 404, path

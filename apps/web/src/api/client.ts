@@ -1094,6 +1094,39 @@ export interface RunAnswers {
   items: EvalAnswerTurn[];
 }
 
+export type FeedbackReason = "incorrect" | "incomplete" | "unsupported" | "wrong_action" | "unclear" | "other";
+
+/** ADR-0061: one person's vote on one evaluation turn, with its earlier versions; `vote: null` was withdrawn. */
+export interface TurnVote {
+  target: string;
+  caseId: string;
+  repetition: number;
+  turn: number;
+  by: string;
+  mine: boolean;
+  vote: "up" | "down" | null;
+  reason: FeedbackReason | null;
+  at: string;
+  earlier: { vote: "up" | "down" | null; reason: FeedbackReason | null; at: string }[];
+}
+
+export interface RunFeedback {
+  items: TurnVote[];
+  up: number;
+  down: number;
+  /** null: no current vote on a turn with that verdict. */
+  agreement: Record<"checks" | "judge", { compared: number; agreed: number } | null>;
+}
+
+export interface VoteInput {
+  target: string;
+  caseId: string;
+  repetition: number;
+  turn: number;
+  vote: "up" | "down" | null;
+  reason?: FeedbackReason | null;
+}
+
 export interface ProjectQuality {
   projectId: string;
   policy: ReleasePolicy | null;
@@ -1534,6 +1567,13 @@ export const api = {
     request<RunAnswers>(
       `/api/v1/stacks/${encodeURIComponent(stackId)}/eval/runs/${encodeURIComponent(runId)}/transcripts?caseId=${encodeURIComponent(caseId)}`,
     ),
+  runFeedback: (stackId: string, runId: string) =>
+    request<RunFeedback>(`/api/v1/stacks/${encodeURIComponent(stackId)}/eval/runs/${encodeURIComponent(runId)}/feedback`),
+  voteOnAnswer: (stackId: string, runId: string, vote: VoteInput) =>
+    request<RunFeedback>(`/api/v1/stacks/${encodeURIComponent(stackId)}/eval/runs/${encodeURIComponent(runId)}/feedback`, {
+      method: "PUT",
+      body: json(vote),
+    }),
   appKeys: (stackId: string) => request<{ items: AppKey[]; maxActive: number }>(`/api/v1/stacks/${encodeURIComponent(stackId)}/app-keys`),
   /** The response is the only time the key itself is sent. */
   createAppKey: (stackId: string, body: { name: string; assertPrincipal: boolean; expiresInDays: number | null; ratePerMinute: number }) =>

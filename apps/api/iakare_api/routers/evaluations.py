@@ -17,7 +17,7 @@ from iakare_api.errors import ProblemError
 from iakare_api.idempotency import Idempotent, IdempotentRoute
 from iakare_api.models import EvalDataset, EvalRun
 from iakare_api.routers.wizard import PlannerIn, planner_access
-from iakare_api.runtime import evaluation, knowledge, scoring, transcripts
+from iakare_api.runtime import evaluation, feedback, knowledge, scoring, transcripts
 from iakare_api.runtime import golden as golden_api
 from iakare_api.runtime.deps import RuntimeDeps, get_runtime
 from iakare_api.services import audit, get_stack
@@ -295,6 +295,26 @@ def run_transcripts(
     session.commit()
     reason = None if items else "Nothing kept for this selection, or it expired."
     return {"kept": True, "keepDays": setting.get("keepDays"), "reason": reason, "items": items}
+
+
+@router.get("/runs/{run_id}/feedback")
+def run_feedback(auth: StackRead, stack_id: str, run_id: str, session: SessionDep) -> dict[str, Any]:
+    """People's votes on this run's answers, and how often they agree with the checks and the judge (ADR-0061)."""
+    stack = get_stack(session, auth.tenant, stack_id)
+    return feedback.summary(session, evaluation.get_run(session, stack, run_id), auth.user_id)
+
+
+@router.put("/runs/{run_id}/feedback")
+def vote_on_answer(
+    auth: StackEdit, stack_id: str, run_id: str, body: feedback.VoteIn, session: SessionDep, deps: RuntimeDep
+) -> dict[str, Any]:
+    """Set, change or withdraw the caller's vote on one turn. Earlier votes are kept; the gate never reads votes."""
+    stack = get_stack(session, auth.tenant, stack_id)
+    run = evaluation.get_run(session, stack, run_id)
+    if feedback.vote(session, deps.cipher, run, auth.user_id, body):
+        audit(session, auth.tenant, stack.project_id, "eval.feedback", "eval_run", run.id, body.model_dump(mode="json"))
+        session.commit()
+    return feedback.summary(session, run, auth.user_id)
 
 
 @router.post("/runs/{run_id}/cancel")

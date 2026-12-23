@@ -117,6 +117,20 @@ Tool arguments and results are never kept. Turns are sealed with the secrets mas
 they expire, and deleted by the worker after that. "Stop and delete" removes every kept turn of the project. Reading
 (`GET …/eval/runs/{runId}/transcripts?caseId=`) needs edit rights and is audited.
 
+**Voting on answers (ADR-0061).** Where the answer was kept, an editor can vote it up or down in Quality (open a run →
+Show answer), or with `PUT …/eval/runs/{runId}/feedback`:
+
+```json
+{"target": "r1", "caseId": "book", "repetition": 1, "turn": 1, "vote": "down", "reason": "incomplete"}
+```
+
+- `reason` is optional, only for a thumbs down: `incorrect`, `incomplete`, `unsupported`, `wrong_action`, `unclear` or
+  `other`. `"vote": null` withdraws the vote. Earlier votes stay in the history.
+- `GET` on the same path returns the votes and the agreement: of the turns compared, in how many people matched the
+  turn's checks, and in how many the judge's rubric (`task_success`). With nothing to compare it is `null`.
+- Votes do not change results, the gate or release evidence. Read the agreement with its number of votes: a few votes on
+  hand-picked cases do not measure the judge.
+
 ## 2. Choose the environment
 
 By default no write is sent: a confirmed write is **simulated** (recorded as `simulated`, the tool is not called, the

@@ -3,25 +3,31 @@ import {
   api,
   type EvalAnswersSetting,
   type EvalCase,
+  type EvalAnswerTurn,
   type EvalRun,
+  type FeedbackReason,
   type Project,
   type ProjectQuality,
   type QualityDataset,
   type QualityDatasetVersion,
   type QualityRun,
   type RunAnswers,
+  type RunFeedback,
 } from "../api/client";
 import { policySummary } from "./deployFormat";
 import {
   answersLine,
   caseReview,
   caseRows,
+  feedbackLine,
   passLine,
+  REASONS,
   redactionLine,
   releaseLine,
   reviewersLine,
   reviewState,
   runsOf,
+  voteLine,
   when,
 } from "./qualityFormat";
 
@@ -395,7 +401,19 @@ function AnswersSetting({ projectId, onChanged }: { projectId: string; onChanged
 }
 
 /** The kept answer of one case in one run, loaded on demand; each read is audited by the API. */
-function CaseAnswer({ run, caseId, target }: { run: QualityRun; caseId: string; target: string }) {
+function CaseAnswer({
+  run,
+  caseId,
+  target,
+  feedback,
+  onFeedback,
+}: {
+  run: QualityRun;
+  caseId: string;
+  target: string;
+  feedback: RunFeedback | null;
+  onFeedback: (f: RunFeedback) => void;
+}) {
   const [a, setA] = useState<RunAnswers | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -429,9 +447,79 @@ function CaseAnswer({ run, caseId, target }: { run: QualityRun; caseId: string; 
             </div>
           )}
           {redactionLine(t.redactions) && <div className="muted small">{redactionLine(t.redactions)}</div>}
+          {t.answer && feedback && <Vote run={run} turn={t} feedback={feedback} onFeedback={onFeedback} />}
         </div>
       ))}
       <div className="muted small">Kept until {when(turns[0]!.expiresAt)}.</div>
+    </div>
+  );
+}
+
+/** ADR-0061: the person's thumbs up or down on one answer; clicking the current one withdraws it. */
+function Vote({
+  run,
+  turn,
+  feedback,
+  onFeedback,
+}: {
+  run: QualityRun;
+  turn: EvalAnswerTurn;
+  feedback: RunFeedback;
+  onFeedback: (f: RunFeedback) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const here = feedback.items.filter(
+    (v) => v.target === turn.target && v.caseId === turn.caseId && v.repetition === turn.repetition && v.turn === turn.turn,
+  );
+  const mine = here.find((v) => v.mine);
+  const others = here.filter((v) => !v.mine && v.vote);
+  const send = (vote: "up" | "down" | null, reason: FeedbackReason | null = null) => {
+    setBusy(true);
+    const { target, caseId, repetition, turn: n } = turn;
+    api
+      .voteOnAnswer(run.stackId, run.id, { target, caseId, repetition, turn: n, vote, reason })
+      .then(
+        (f) => {
+          setError(null);
+          onFeedback(f);
+        },
+        (e: unknown) => setError(e instanceof Error ? e.message : String(e)),
+      )
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="quality-vote small">
+      {(["up", "down"] as const).map((v) => (
+        <button
+          key={v}
+          type="button"
+          disabled={busy}
+          aria-pressed={mine?.vote === v}
+          aria-label={v === "up" ? "Good answer" : "Bad answer"}
+          title={mine?.vote === v ? "Withdraw your vote" : v === "up" ? "Good answer" : "Bad answer"}
+          onClick={() => send(mine?.vote === v ? null : v)}
+        >
+          {v === "up" ? "👍" : "👎"}
+        </button>
+      ))}
+      {mine?.vote === "down" && (
+        <select
+          aria-label="Reason"
+          disabled={busy}
+          value={mine.reason ?? ""}
+          onChange={(e) => send("down", (e.target.value || null) as FeedbackReason | null)}
+        >
+          <option value="">reason (optional)</option>
+          {Object.entries(REASONS).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      )}
+      {others.length > 0 && <span className="muted">{others.map(voteLine).join(" · ")}</span>}
+      {error && <span className="error">{error}</span>}
     </div>
   );
 }
@@ -464,9 +552,21 @@ function RunsTable({ runs }: { runs: QualityRun[] }) {
 function RunRow({ run, open, onToggle }: { run: QualityRun; open: boolean; onToggle: () => void }) {
   const [full, setFull] = useState<EvalRun | null>(null);
   const [answer, setAnswer] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<RunFeedback | null>(null);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
   useEffect(() => {
     if (open && !full) api.evalRun(run.stackId, run.id).then(setFull, () => setFull(null));
   }, [open, full, run.stackId, run.id]);
+  useEffect(() => {
+    if (open)
+      api.runFeedback(run.stackId, run.id).then(
+        (f) => {
+          setFeedback(f);
+          setFeedbackError(null);
+        },
+        (e: unknown) => setFeedbackError(e instanceof Error ? e.message : String(e)),
+      );
+  }, [open, run.stackId, run.id]);
   return (
     <>
       <tr className="quality-run" onClick={onToggle}>
@@ -504,6 +604,21 @@ function RunRow({ run, open, onToggle }: { run: QualityRun; open: boolean; onTog
                     ))}
                   </ul>
                 )}
+                {run.answersKept === null ? (
+                  <p className="quality-vote muted small">
+                    <button type="button" disabled aria-label="Good answer">
+                      👍
+                    </button>
+                    <button type="button" disabled aria-label="Bad answer">
+                      👎
+                    </button>
+                    Voting needs the answers, and this run did not keep them (Evaluation answers, on the left).
+                  </p>
+                ) : (
+                  <p className="muted small">
+                    People's votes: {feedbackError ?? (feedback ? feedbackLine(feedback) : "loading…")}. They do not change the gate.
+                  </p>
+                )}
                 {full.targets.map((t) => (
                   <div key={t.label}>
                     <strong className="small">
@@ -529,7 +644,9 @@ function RunRow({ run, open, onToggle }: { run: QualityRun; open: boolean; onTog
                             </button>
                           )}
                           {c.failures.length > 0 && <div className="small">{c.failures.join("; ")}</div>}
-                          {answer === `${t.label}/${c.caseId}` && <CaseAnswer run={run} caseId={c.caseId} target={t.label} />}
+                          {answer === `${t.label}/${c.caseId}` && (
+                            <CaseAnswer run={run} caseId={c.caseId} target={t.label} feedback={feedback} onFeedback={setFeedback} />
+                          )}
                         </li>
                       ))}
                     </ul>

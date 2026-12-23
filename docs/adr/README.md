@@ -61,3 +61,4 @@
 | [0058](0058-connect-to-the-checked-address.md) | User-supplied endpoints connect only to an address the SSRF guard checked (closes DNS rebinding); host name kept for `Host` and TLS; an environment proxy is still used |
 | [0059](0059-idempotency-key.md) | `Idempotency-Key` on the control plane's POST endpoints: reserved before running, first response replayed for 24 h, an unknown result never run again; other POSTs refuse the header |
 | [0060](0060-forge-mcp-server-read-and-validate.md) | MCP server of the Forge for coding agents (stdio): thirteen tools that read and validate; no write exists; what it returns is reduced because it goes to a model provider |
+| [0061](0061-human-feedback-on-evaluation-answers.md) | People vote (thumbs up or down) on kept evaluation answers: append-only, no free text, never read by the gate; agreement with the checks and the judge shown as counts |

@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { EvalResultRow, QualityStack } from "../api/client";
-import { answersLine, caseReview, caseRows, passLine, redactionLine, releaseLine, reviewersLine, reviewState, when } from "./qualityFormat";
+import {
+  answersLine,
+  caseReview,
+  caseRows,
+  feedbackLine,
+  passLine,
+  redactionLine,
+  releaseLine,
+  reviewersLine,
+  reviewState,
+  voteLine,
+  when,
+} from "./qualityFormat";
 
 const result = (caseId: string, passed: boolean, extra: Partial<EvalResultRow> = {}): EvalResultRow => ({
   target: "r9",
@@ -110,5 +122,21 @@ describe("quality screen", () => {
     expect(releaseLine(released)).toBe(
       "v9 released 2026-12-14 15:00 UTC · approved by douglas · evidence: golden-reembolso-35 v2, evaluated 2026-12-14 12:00 UTC",
     );
+  });
+});
+
+describe("people's votes", () => {
+  it("shows agreement as counts, and nothing when there are no votes", () => {
+    expect(feedbackLine({ up: 0, down: 0, agreement: { checks: null, judge: null } })).toBe("no votes yet");
+    expect(feedbackLine({ up: 2, down: 1, agreement: { checks: { compared: 3, agreed: 2 }, judge: null } })).toBe(
+      "👍 2 · 👎 1 · agree with the checks in 2 of 3 · no judged rubric to compare with",
+    );
+    expect(feedbackLine({ up: 1, down: 0, agreement: { checks: null, judge: { compared: 1, agreed: 1 } } })).toContain(
+      "agree with the judge in 1 of 1",
+    );
+  });
+  it("names who voted and why", () => {
+    expect(voteLine({ by: "ana", vote: "down", reason: "unsupported" })).toBe("👎 ana (not supported by the sources)");
+    expect(voteLine({ by: "bruno", vote: "up", reason: null })).toBe("👍 bruno");
   });
 });

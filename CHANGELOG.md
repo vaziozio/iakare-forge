@@ -5,6 +5,9 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- People vote on evaluation answers in Quality (ADR-0061): thumbs up or down on each kept answer, with an optional reason
+  from a fixed list. Every change is kept and audited; votes never change a result or the gate. The run shows how often
+  people agree with the checks and with the judge, as counts. Migration 0025.
 - MCP server of the Forge (`apps/forge-mcp`, `iakare-mcp`, ADR-0060): a coding agent such as Claude Code reads components,
   designs, runs and evaluation gates, and validates designs, over stdio. Thirteen read-only tools; nothing it can call
   creates, runs, approves or releases. Guide: `docs/integrations/forge-mcp.md`.
