@@ -126,10 +126,19 @@ def get_runtime(request: Request) -> RuntimeDeps:
     return deps
 
 
+MAX_PORT_RANGE = 100
+
+
 def extra_ports(text: str) -> frozenset[int]:
-    """Operator-allowed extra ports ("8091, 3000"); anything that is not a port number is ignored."""
-    out = set()
+    """Operator-allowed extra ports ("8091, 3000, 8100-8119"); anything else is ignored, a range wider than
+    MAX_PORT_RANGE included: the setting opens named ports, not the whole machine."""
+    out: set[int] = set()
     for part in text.split(","):
-        if part.strip().isdigit() and 0 < int(part) < 65536:
-            out.add(int(part))
+        first, dash, last = (p.strip() for p in part.partition("-"))
+        last = last if dash else first
+        if not (first.isdecimal() and last.isdecimal()):
+            continue
+        low, high = int(first), int(last)
+        if 0 < low <= high < 65536 and high - low < MAX_PORT_RANGE:
+            out.update(range(low, high + 1))
     return frozenset(out)

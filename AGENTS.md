@@ -10,6 +10,7 @@ Você é responsável por construir um produto utilizável, não um mockup. Leia
 - Não grave keys em frontend, logs, YAML, commits, snapshots, exports ou prompts. Use referências de secrets. Nunca envie documentos privados ao wizard sem consentimento explícito.
 - Utilize interfaces tipadas, migrations, testes, timeout/retry limitado, idempotência e isolamento por projeto. Use UTC internamente.
 - Dependências externas devem ter versão fixada, licença compatível e documentação oficial verificada. Não implemente adapters fictícios para preencher catálogo.
+- Caso de uso é cliente da plataforma: fica em pasta própria fora deste repositório e fala com o Forge só por API, CLI e MCP. Quem trabalha num caso não altera a plataforma; o que faltar vira pedido escrito na pasta do caso, tratado aqui como mudança normal (backlog, testes, documentação). Exceção: os exemplos mantidos em `examples/`.
 - UI em inglês por padrão, preparada para i18n; documentação de desenvolvimento em inglês, mantendo estas especificações PT-BR.
 
 ## Sequência inicial

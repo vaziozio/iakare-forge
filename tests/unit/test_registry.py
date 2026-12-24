@@ -102,3 +102,6 @@ def test_extra_endpoint_ports_setting_is_parsed_strictly():
 
     assert extra_ports("8091, 3000") == {8091, 3000}
     assert extra_ports("") == frozenset() and extra_ports("abc, 0, 70000, -1") == frozenset()
+    assert extra_ports("8091, 8100-8102") == {8091, 8100, 8101, 8102} and extra_ports("8100 - 8100") == {8100}
+    for bad in ("1-65535", "8102-8100", "0-5", "65530-65540", "8100-", "8100-8102-8104", "-"):
+        assert extra_ports(bad) == frozenset(), bad
