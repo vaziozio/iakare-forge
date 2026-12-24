@@ -17,6 +17,7 @@ import { HistoryPanel } from "./components/HistoryPanel";
 import { TopBar } from "./components/TopBar";
 import { DEMO_INPUT, DEMO_LOCAL_INPUT, Wizard } from "./components/Wizard";
 import type { StackSpec } from "./ir/types";
+import { isStale, readLink, type View } from "./links";
 import { editorStore, useEditor } from "./store";
 
 const LOCAL_KEY = (id: string) => `iakare.draft.${id}`;
@@ -44,6 +45,8 @@ function download(name: string, text: string, type: string) {
   URL.revokeObjectURL(url);
 }
 
+const dropAddress = () => history.replaceState(null, "", window.location.pathname + window.location.search);
+
 export function App() {
   return (
     <AuthGate>
@@ -53,10 +56,6 @@ export function App() {
     </AuthGate>
   );
 }
-
-type Demo = false | "gemini" | "local";
-type View =
-  { name: "home" } | { name: "wizard"; demo: Demo } | { name: "editor" } | { name: "hitl" } | { name: "quality" } | { name: "members" };
 
 function Studio() {
   const doc = useEditor((s) => s.doc);
@@ -124,6 +123,7 @@ function Studio() {
 
   // Boot: catalog, default project, most recent stack. Guarded: StrictMode runs effects twice in dev.
   const booted = useRef(false);
+  const linksReady = useRef(false); // the address was read: from here on it follows the screen
   useEffect(() => {
     if (booted.current) return;
     booted.current = true;
@@ -133,9 +133,8 @@ function Studio() {
         editorStore.getState().setCatalog(components, templates);
         // Deep links for docs and demos: #demo opens the one-click demo, #stack=<id> opens an architecture, in the
         // project it belongs to (any project, not only the first).
-        const hash = window.location.hash;
-        const linked = /^#stack=([\w-]+)$/.exec(hash)?.[1];
-        const linkedStack = linked ? await api.stack(linked).catch(() => null) : null;
+        const link = readLink(window.location.hash);
+        const linkedStack = link?.name === "stack" ? await api.stack(link.id).catch(() => null) : null;
         let project = projects.find((p) => p.id === linkedStack?.projectId) ?? projects[0];
         if (!project) {
           try {
@@ -160,12 +159,10 @@ function Studio() {
         setProjectId(project.id);
         const list = await refreshStacks(project.id);
         await refreshGroups();
-        if (hash === "#hitl") setView({ name: "hitl" });
-        else if (hash === "#quality") setView({ name: "quality" });
-        else if (hash === "#members") setView({ name: "members" });
-        else if (hash === "#demo") setView({ name: "wizard", demo: "gemini" });
-        else if (hash === "#demo-local") setView({ name: "wizard", demo: "local" });
-        else if (linked && list.some((s) => s.id === linked)) await openStack(linked);
+        if (linkedStack) {
+          if (list.some((x) => x.id === linkedStack.id)) await openStack(linkedStack.id);
+        } else if (link && link.name !== "stack") setView(link);
+        linksReady.current = true;
       } catch (err) {
         const denied = err instanceof ApiError && (err.problem.status === 401 || err.problem.status === 403);
         setBootError({
@@ -175,15 +172,6 @@ function Studio() {
       }
     })();
   }, [refreshStacks, refreshGroups, openStack]);
-
-  // The account bar's Members link (ADR-0055) works from any screen.
-  useEffect(() => {
-    const onHash = () => {
-      if (window.location.hash === "#members") setView({ name: "members" });
-    };
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
-  }, []);
 
   // Autosave to localStorage so a refresh never loses the draft.
   useEffect(() => {
@@ -348,6 +336,28 @@ function Studio() {
     setView({ name: "home" });
   }, [projectId, refreshStacks, refreshGroups]);
 
+  // An address opened while the studio is running (a link, a pasted address, Back) works like one opened at start.
+  useEffect(() => {
+    const onHash = () => {
+      const link = readLink(window.location.hash);
+      if (!link || !linksReady.current) return;
+      if (link.name === "home") goHome();
+      else if (link.name !== "stack") setView(link);
+      else
+        openAnyStack(link.id).catch((err: unknown) => {
+          notify("error", `Could not open the linked architecture: ${err instanceof Error ? err.message : String(err)}`);
+          dropAddress();
+        });
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [goHome, openAnyStack]);
+
+  // Leaving the place an address names drops the address, so the same link works again and a reload stays here.
+  useEffect(() => {
+    if (linksReady.current && isStale(window.location.hash, view, stackId)) dropAddress();
+  }, [view, stackId]);
+
   // Keyboard shortcuts (inputs keep their own undo).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -393,12 +403,7 @@ function Studio() {
   if (view.name === "members") {
     return (
       <div className="app">
-        <MembersScreen
-          onHome={() => {
-            if (window.location.hash === "#members") history.replaceState(null, "", window.location.pathname + window.location.search);
-            goHome();
-          }}
-        />
+        <MembersScreen onHome={goHome} />
       </div>
     );
   }
