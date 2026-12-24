@@ -539,6 +539,21 @@ class EvalFeedback(Base):
     )
 
 
+class RunFeedback(Base):
+    """One version of the caller's vote on the answer of a real request (ADR-0062): append-only, no text. The run names
+    its caller, who is the only one that votes on it."""
+
+    __tablename__ = "run_feedback"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(64))
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer)  # 1, 2, ...: the highest is the current vote
+    vote: Mapped[str] = mapped_column(String(10))  # up | down | cleared
+    reason: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (UniqueConstraint("tenant_id", "run_id", "version", name="uq_run_feedback_version"),)
+
+
 class EvalResult(Base):
     """One case on one target, one repetition: assertion outcomes, run ids, latency, tokens. No answers or arguments."""
 

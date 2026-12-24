@@ -360,4 +360,5 @@ def online(
 ) -> dict[str, Any]:
     """Online figures of real requests (ADR-0021): measured on every run, and judged scores of the sampled ones."""
     stack = get_stack(session, auth.tenant, stack_id)
-    return scoring.online_summary(session, stack, revision, days)
+    votes = feedback.online_votes(session, stack, days, revision)  # ADR-0062
+    return scoring.online_summary(session, stack, revision, days) | {"votes": votes}

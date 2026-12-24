@@ -736,6 +736,8 @@ export interface RunDetail {
   spans: Span[];
   source: "request" | "eval";
   scores: RunScore[];
+  /** ADR-0062: every version of the caller's vote, oldest first. */
+  votes: RunVote[];
   cost?: CostEstimate;
 }
 
@@ -778,6 +780,8 @@ export interface RunRow {
   noEvidence: boolean;
   createdAt: string;
   scores: { metric: string; source: string; status: string; score: number | null; reason: string | null }[];
+  /** ADR-0062: the caller's current vote. */
+  vote: RunVote | null;
   /** The end user whose document access applied. */
   principal?: string;
   /** ADR-0052: the studio user who asked as `principal` (Ask as); null for a request as oneself. */
@@ -939,6 +943,7 @@ export interface OnlineSummary {
     cost?: CostSum;
   };
   judged: Record<string, OnlineJudged>;
+  votes: OnlineVotes;
   judgeCost?: CostSum;
 }
 
@@ -1116,6 +1121,20 @@ export interface RunFeedback {
   down: number;
   /** null: no current vote on a turn with that verdict. */
   agreement: Record<"checks" | "judge", { compared: number; agreed: number } | null>;
+}
+
+/** ADR-0062: one version of the vote on a real request, by the caller that made it. */
+export interface RunVote {
+  vote: "up" | "down" | null;
+  reason: FeedbackReason | null;
+  at: string | null;
+}
+
+/** Current votes on real requests: the studio's test chat and the applications apart. */
+export interface OnlineVotes {
+  studio: { up: number; down: number };
+  apps: { up: number; down: number };
+  reasons: Partial<Record<FeedbackReason, number>>;
 }
 
 export interface VoteInput {
@@ -1624,6 +1643,12 @@ export const api = {
     request<OnlineSummary>(
       `/api/v1/stacks/${encodeURIComponent(stackId)}/eval/online?days=${days}${revision ? `&revision=${revision}` : ""}`,
     ),
+  voteOnRun: (stackId: string, runId: string, principal: string, vote: "up" | "down" | null, reason: FeedbackReason | null) =>
+    request<RunVote>(`/runtime/v1/apps/${encodeURIComponent(stackId)}/runs/${encodeURIComponent(runId)}/feedback`, {
+      method: "PUT",
+      body: json({ vote, reason }),
+      headers: { "X-Iakare-Principal": principal },
+    }),
   deleteSession: (stackId: string, sessionId: string) =>
     request<{ sessionId: string; deleted: Record<string, number> }>(
       `/runtime/v1/apps/${encodeURIComponent(stackId)}/sessions/${encodeURIComponent(sessionId)}`,

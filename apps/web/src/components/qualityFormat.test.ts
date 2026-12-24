@@ -5,11 +5,13 @@ import {
   caseReview,
   caseRows,
   feedbackLine,
+  onlineVotesLine,
   passLine,
   redactionLine,
   releaseLine,
   reviewersLine,
   reviewState,
+  runVoteText,
   voteLine,
   when,
 } from "./qualityFormat";
@@ -138,5 +140,14 @@ describe("people's votes", () => {
   it("names who voted and why", () => {
     expect(voteLine({ by: "ana", vote: "down", reason: "unsupported" })).toBe("👎 ana (not supported by the sources)");
     expect(voteLine({ by: "bruno", vote: "up", reason: null })).toBe("👍 bruno");
+  });
+  it("counts votes on real requests against the answered ones, apps and test chat apart", () => {
+    const none = { studio: { up: 0, down: 0 }, apps: { up: 0, down: 0 }, reasons: {} };
+    expect(onlineVotesLine(none, 40)).toBe("no votes yet");
+    expect(onlineVotesLine({ ...none, apps: { up: 2, down: 1 }, reasons: { incorrect: 1 } }, 40)).toBe(
+      "votes on 3 of 40 answered requests: apps 👍 2 · 👎 1, test chat 👍 0 · 👎 0 (incorrect 1)",
+    );
+    expect(runVoteText({ vote: "down", reason: "unclear" })).toBe("👎 unclear");
+    expect(runVoteText({ vote: null, reason: null })).toBe("withdrawn");
   });
 });

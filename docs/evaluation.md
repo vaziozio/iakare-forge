@@ -131,6 +131,18 @@ Show answer), or with `PUT …/eval/runs/{runId}/feedback`:
 - Votes do not change results, the gate or release evidence. Read the agreement with its number of votes: a few votes on
   hand-picked cases do not measure the judge.
 
+**Voting on real requests (ADR-0062).** The person who asked can vote on the answer: 👍 or 👎 under it in the Run
+panel's test chat, or from an application with its key and the `runId` of the invoke response:
+
+```
+PUT /runtime/v1/apps/{stackId}/runs/{runId}/feedback      {"vote": "down", "reason": "incomplete"}
+```
+
+- Only the caller that made the request can vote: the same key and the same `X-Iakare-Principal`. Anyone else gets 404.
+- Reasons, withdrawal and history work as above. A failed request has no answer to vote on (409).
+- Votes appear in *Runs* (row and detail) and in *Real requests* of the Evaluate section, as counts over the answered
+  requests; applications and the test chat are counted apart. They change no gate.
+
 ## 2. Choose the environment
 
 By default no write is sent: a confirmed write is **simulated** (recorded as `simulated`, the tool is not called, the

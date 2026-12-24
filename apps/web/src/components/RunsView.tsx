@@ -5,6 +5,7 @@ import { api, type Dashboard, type DashboardFigures, type RunDetail, type RunFil
 import { callerLine } from "./appKeysFormat";
 import { BudgetPanel } from "./BudgetPanel";
 import { costSumText, rateText, usdText } from "./evalFormat";
+import { runVoteText } from "./qualityFormat";
 import { DAILY_METRICS, type Metric, niceMax, shortDay, traceLink } from "./runsFormat";
 
 const W = 300;
@@ -328,6 +329,7 @@ export function RunsView({ stackId }: { stackId: string }) {
               <th>Cost</th>
               <th>Citations</th>
               <th>Scores</th>
+              <th>Vote</th>
             </tr>
           </thead>
           <tbody>
@@ -366,10 +368,11 @@ export function RunsView({ stackId }: { stackId: string }) {
                           .join(" · ")
                       : "—"}
                   </td>
+                  <td>{r.vote ? runVoteText(r.vote) : "—"}</td>
                 </tr>
                 {open?.id === r.id && (
                   <tr className="detail-row">
-                    <td colSpan={10}>
+                    <td colSpan={11}>
                       <div className="run-detail">
                         <div className="row">
                           <strong>Run {open.id.slice(0, 8)}</strong>
@@ -395,6 +398,11 @@ export function RunsView({ stackId }: { stackId: string }) {
                             </li>
                           ))}
                         </ol>
+                        {open.votes.length > 0 && (
+                          <div className="muted small">
+                            Votes: {open.votes.map((v) => `${runVoteText(v)} (${v.at?.replace("T", " ").slice(0, 19)} UTC)`).join(" → ")}
+                          </div>
+                        )}
                       </div>
                     </td>
                   </tr>

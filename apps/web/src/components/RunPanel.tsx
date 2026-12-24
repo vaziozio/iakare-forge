@@ -13,6 +13,7 @@ import {
   type KnowledgeDoc,
   type Reason,
   type RunScore,
+  type RunVote,
   type RuntimeStatus,
   type Span,
   type ToolCallRecord,
@@ -21,6 +22,7 @@ import { editorStore } from "../store";
 import { parsePairs } from "./SchemaForm";
 import { answerSegments, guardrailLine } from "./answerText";
 import { SELF_JUDGED_NOTE, costText, judgeText, scoreText } from "./evalFormat";
+import { VoteButtons } from "./VoteButtons";
 
 interface Props {
   stackId: string;
@@ -650,6 +652,7 @@ function Ask({
               ` · ${result.usage.inputTokens} in / ${result.usage.outputTokens ?? "?"} out tokens (provider-reported)`}
             {result.cost && ` · ${costText(result.cost)}`}
           </p>
+          <RunVoting key={`vote-${result.runId}`} stackId={stackId} runId={result.runId} principal={result.principal} />
           <Trace spans={result.spans} />
           {evaluation?.online && <Scores key={result.runId} stackId={stackId} runId={result.runId} rate={evaluation.sampleRate} />}
           {notExecuted.length > 0 && (
@@ -786,6 +789,12 @@ function EvaluationLine({ evaluation }: { evaluation: EvaluationStatus }) {
       {notMeasured.length > 0 && <> Not measured: {notMeasured.join(", ")}.</>}
     </p>
   );
+}
+
+/** ADR-0062: the vote of whoever asked, sent as the same principal as the request. */
+function RunVoting({ stackId, runId, principal }: { stackId: string; runId: string; principal: string }) {
+  const [mine, setMine] = useState<RunVote | null>(null);
+  return <VoteButtons mine={mine} onVote={(vote, reason) => api.voteOnRun(stackId, runId, principal, vote, reason).then(setMine)} />;
 }
 
 /** The judged scores of one run: written after the answer, so polled for a short while. */

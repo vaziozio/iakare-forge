@@ -5,6 +5,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- The person who asked votes on the answer of a real request (ADR-0062): 👍 or 👎 in the Run panel's test chat, and from
+  applications with their key (`PUT /runtime/v1/apps/{id}/runs/{runId}/feedback`). Only the caller that made the request
+  can vote; votes show in Runs and in the online figures, apps and test chat apart, and never change a gate. The example
+  company chat has the buttons. Migration 0026.
 - People vote on evaluation answers in Quality (ADR-0061): thumbs up or down on each kept answer, with an optional reason
   from a fixed list. Every change is kept and audited; votes never change a result or the gate. The run shows how often
   people agree with the checks and with the judge, as counts. Migration 0025.
@@ -215,7 +219,15 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Playwright runs one spec at a time: the specs share one running stack, and on an empty database two of them
   created the default project at once.
 
+### Changed
+- `IAKARE_EXTRA_ENDPOINT_PORTS` accepts ranges of up to 100 ports (`8091-8096,8100-8119`), so several use cases can each run
+  their own MCP server.
+- Integration tests copy a database migrated once per session instead of running every migration per test, and CI runs the
+  SQLite, PostgreSQL/Qdrant, web and Compose jobs at the same time. No test was removed.
+
 ### Fixed
+- An address opened while the studio is running (`#stack=…`, `#quality`, `#hitl`, `#demo`, or Back) opens its screen;
+  before, only `#members` did without a reload.
 - Endpoints at `localhost` or `[::1]` are accepted when private endpoints are allowed, like `127.0.0.1`. The SSRF
   guard refused them as "non-routable", because Python also calls `::1` reserved; with private endpoints disabled they
   are still refused.

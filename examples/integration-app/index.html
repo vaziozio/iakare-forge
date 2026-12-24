@@ -155,6 +155,26 @@
         border-radius: 10px;
         background: #fff;
       }
+      .votes {
+        display: flex;
+        gap: 6px;
+        margin-top: 6px;
+        font-size: 12px;
+        white-space: normal;
+      }
+      .votes button {
+        padding: 1px 8px;
+        font-size: 12px;
+      }
+      .votes button[aria-pressed="true"] {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+      }
+      .votes select {
+        width: auto;
+        padding: 1px 4px;
+        font-size: 12px;
+      }
       .note {
         align-self: center;
         font-size: 12px;
@@ -383,6 +403,15 @@
           declined: "No, don't do it.",
           noAnswer: "(no answer)",
           sourcesLabel: "Sources: ",
+          goodAnswer: "Good answer",
+          badAnswer: "Bad answer",
+          reason: "Why? (optional)",
+          incorrect: "incorrect",
+          incomplete: "incomplete",
+          unsupported: "not in the sources",
+          wrong_action: "wrong action",
+          unclear: "unclear",
+          other: "other",
         },
         "pt-BR": {
           title: "AI Chat — um app fora do Forge",
@@ -435,6 +464,15 @@
           declined: "Não confirmo.",
           noAnswer: "(sem resposta)",
           sourcesLabel: "Fontes: ",
+          goodAnswer: "Resposta boa",
+          badAnswer: "Resposta ruim",
+          reason: "Por quê? (opcional)",
+          incorrect: "incorreta",
+          incomplete: "incompleta",
+          unsupported: "não está nas fontes",
+          wrong_action: "ação errada",
+          unclear: "confusa",
+          other: "outro",
         },
       };
       const stored = localStorage.getItem("lang");
@@ -810,6 +848,56 @@
         return box;
       }
 
+      // Thumbs up or down (ADR-0062); clicking the current one withdraws it. The backend knows which run it is.
+      const VOTE_REASONS = [
+        "incorrect",
+        "incomplete",
+        "unsupported",
+        "wrong_action",
+        "unclear",
+        "other",
+      ];
+      function voteBox(voteId) {
+        const box = el("div", { class: "votes" });
+        box.onclick = (e) => e.stopPropagation();
+        const draw = (mine) => {
+          const cast = async (vote, reason = null) => {
+            for (const c of box.children) c.disabled = true;
+            try {
+              draw(await api("/api/vote", { voteId, vote, reason }));
+            } catch (e) {
+              note(e.message, "error");
+              draw(mine);
+            }
+          };
+          box.replaceChildren();
+          for (const [vote, icon, label] of [
+            ["up", "👍", "goodAnswer"],
+            ["down", "👎", "badAnswer"],
+          ]) {
+            const b = el("button", { textContent: icon, title: t(label) });
+            b.setAttribute("aria-label", t(label));
+            b.setAttribute("aria-pressed", String(mine.vote === vote));
+            b.onclick = () => cast(mine.vote === vote ? null : vote);
+            box.append(b);
+          }
+          if (mine.vote !== "down") return;
+          const why = el(
+            "select",
+            { ariaLabel: t("reason") },
+            el("option", { value: "", textContent: t("reason") }),
+            ...VOTE_REASONS.map((r) =>
+              el("option", { value: r, textContent: t(r) }),
+            ),
+          );
+          why.value = mine.reason || "";
+          why.onchange = () => cast("down", why.value || null);
+          box.append(why);
+        };
+        draw({ vote: null, reason: null });
+        return box;
+      }
+
       function showAnswer(r) {
         const bubble = el(
           "div",
@@ -828,6 +916,7 @@
           );
         }
         if (r.pendingAction) bubble.append(confirmBox(r.pendingAction));
+        bubble.append(voteBox(r.voteId));
         bubble.onclick = () => showDetails(r, bubble);
         add(bubble);
         showDetails(r, bubble);

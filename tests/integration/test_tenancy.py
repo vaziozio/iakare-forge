@@ -46,6 +46,7 @@ RLS_MIGRATIONS = (
     "0020_app_keys.py",
     "0024_idempotency_keys.py",
     "0025_eval_feedback.py",
+    "0026_run_feedback.py",
 )
 APP_ROLE, APP_PASSWORD = "iakare_app_test", "app-role-test-password"
 # Unique constraints without tenant_id are allowed only on ids the platform generates (random UUIDs or keys built
@@ -99,6 +100,7 @@ def test_another_tenant_sees_nothing_through_the_api(db_url):
         assert b.get(path).status_code == 404, path
     assert b.delete(f"/api/v1/stacks/{sid}/knowledge/documents/{ids['doc']}").status_code == 404
     assert b.post(f"/runtime/v1/apps/{sid}/invoke", json={"question": "refunds?"}).status_code == 404
+    assert b.put(f"/runtime/v1/apps/{sid}/runs/{ids['run']}/feedback", json={"vote": "up"}).status_code == 404
     assert a.get(f"/api/v1/stacks/{sid}/knowledge").json()["items"][0]["id"] == ids["doc"]  # still there for A
     for c in (a, b):
         c.app.state.db.engine.dispose()  # type: ignore[attr-defined]

@@ -4,7 +4,8 @@ The browser talks only to this backend; this backend talks to the Forge, server 
 - lists the apps the Forge has released (`GET /runtime/v1/apps`), with the session values each one needs;
 - keeps one Forge session per conversation and sends who the user is and the session values the company knows
   (an employee id, a customer's phone): the model never chooses them;
-- relays the user's decision on an action the agent proposed (Confirm / Decline).
+- relays the user's decision on an action the agent proposed (Confirm / Decline);
+- relays the user's thumbs up or down on an answer (ADR-0062).
 
 Standard library only. Run: python examples/integration-app/server.py, then open http://127.0.0.1:8099.
 
@@ -23,6 +24,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -104,6 +106,28 @@ def _route(app_id: str) -> tuple[str | None, bool]:
     return _ROUTES[app_id]
 
 
+# vote id -> (app, run, user): the browser gets a random id for its own answer, never the Forge's run id, so it can
+# vote only on answers this backend gave it. The oldest go first; a restart forgets them (the vote is optional).
+_VOTES: dict[str, tuple[str, str, str]] = {}
+MAX_VOTES = 1000
+REASONS = {"incorrect", "incomplete", "unsupported", "wrong_action", "unclear", "other"}
+
+
+def vote(req: dict[str, Any]) -> dict[str, Any]:
+    known = _VOTES.get(str(req.get("voteId", "")))
+    if known is None:
+        raise ForgeError(404, "This answer can no longer be voted on", None)
+    choice, reason = req.get("vote"), req.get("reason")
+    if choice not in ("up", "down", None) or (reason is not None and reason not in REASONS):
+        raise ForgeError(400, "Vote up or down", None)
+    app_id, run_id, user = known
+    key, named = _route(app_id)
+    out = forge(
+        "PUT", f"/runtime/v1/apps/{app_id}/runs/{run_id}/feedback", {"vote": choice, "reason": reason}, user if named else None, key
+    )
+    return {"vote": out["vote"], "reason": out["reason"]}
+
+
 def chat(req: dict[str, Any]) -> dict[str, Any]:
     app_id, user = str(req.get("appId", "")), str(req.get("user", ""))
     if not APP_ID.match(app_id):
@@ -127,7 +151,12 @@ def chat(req: dict[str, Any]) -> dict[str, Any]:
     out = forge("POST", f"/runtime/v1/apps/{app_id}/invoke", body, user if named else None, key)
     # The browser gets what the chat and its details panel show; run ids, spans and token counts stay here.
     tools = out.get("toolCalls") or []
+    vote_id = secrets.token_urlsafe(16)
+    _VOTES[vote_id] = (app_id, out["runId"], user)
+    while len(_VOTES) > MAX_VOTES:
+        _VOTES.pop(next(iter(_VOTES)), None)
     return {
+        "voteId": vote_id,
         "sessionId": out["sessionId"],
         "revision": out["revision"],
         "answer": out["answer"],
@@ -196,6 +225,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/chat":
             self._run(chat, req)
+        elif self.path == "/api/vote":
+            self._run(vote, req)
         elif self.path == "/api/end":
             self._run(end, req)
         else:

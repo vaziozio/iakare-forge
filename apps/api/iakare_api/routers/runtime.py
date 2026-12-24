@@ -22,7 +22,7 @@ from iakare_api.deps import get_registry, get_session, get_settings_dep
 from iakare_api.errors import ProblemError
 from iakare_api.idempotency import Idempotent, IdempotentRoute
 from iakare_api.models import Document, EvalScore, Job, Run
-from iakare_api.runtime import catalog, dashboard, facts, knowledge, scoring, serving, sessions
+from iakare_api.runtime import catalog, dashboard, facts, feedback, knowledge, scoring, serving, sessions
 from iakare_api.runtime.deps import RuntimeDeps, get_runtime
 from iakare_api.runtime.local_models import local_info
 from iakare_api.runtime.secret_store import delete_secret, list_refs, make_lookup, put_secret
@@ -447,6 +447,23 @@ async def invoke_app(
     return _invoke_body(run_row, result, principal) | {"sessionId": session_id}
 
 
+@runtime.put("/apps/{stack_id}/runs/{run_id}/feedback")
+def vote_on_request(
+    auth: StackRun, stack_id: str, run_id: str, body: feedback.RunVoteIn, session: SessionDep, principal: PrincipalDep
+) -> dict[str, Any]:
+    """Thumbs up or down on the answer of one request, by the same credential and end user that made it (ADR-0062).
+    `vote: null` withdraws it. Earlier votes are kept; votes never change a gate."""
+    return feedback.vote_on_run(
+        session,
+        get_stack(session, auth.tenant, stack_id),
+        run_id,
+        body,
+        app_key_id=auth.app_key.key_id if auth.app_key else None,
+        principal=principal,
+        impersonated_by=asked_as(auth, principal),
+    )
+
+
 @runtime.delete("/apps/{stack_id}/sessions/{session_id}")
 def delete_app_session(auth: StackRun, stack_id: str, session_id: str, session: SessionDep, principal: PrincipalDep) -> dict[str, Any]:
     """Delete a conversation: its memory, session values and actions (pending or decided). Only the caller's own
@@ -608,6 +625,7 @@ def run_detail(auth: StackRead, stack_id: str, run_id: str, session: SessionDep)
         "impersonatedBy": row.impersonated_by,  # ADR-0052: Ask as
         "appKeyId": row.app_key_id,  # ADR-0051
         "scores": scoring.scores_of(session, row.id),  # judged scores, online or offline (ADR-0021)
+        "votes": feedback.votes_of(session, [row.id]).get(row.id, []),  # the caller's vote, oldest first (ADR-0062)
     }
 
 
@@ -658,6 +676,7 @@ def runs_list(
             scores.setdefault(s.run_id, []).append(
                 {"metric": s.metric, "source": s.source, "status": s.status, "score": s.score, "reason": s.reason}
             )
+    votes = feedback.votes_of(session, [r.id for r in rows])
     return {
         "nextBefore": rows[-1].created_at.isoformat() if len(rows) == limit else None,
         "traceUiUrl": settings.trace_ui_url,
@@ -667,6 +686,7 @@ def runs_list(
                 "traceId": trace_id_of(r.id),
                 "source": r.source,
                 "scores": scores.get(r.id, []),
+                "vote": feedback.current(votes.get(r.id)),
                 "revision": r.revision,
                 "principal": r.principal,
                 "impersonatedBy": r.impersonated_by,

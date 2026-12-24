@@ -315,7 +315,8 @@ Iakare Forge is software you run yourself, not a service: there is no Iakare ser
 - [x] Quality screen per project; golden-set versions set aside instead of deleted (ADR-0048).
 - [x] The server records who reviewed each golden-set case (ADR-0049).
 - [x] Evaluation answers kept per project, opt-in, redacted, sealed and expiring (ADR-0050).
-- [x] Votes from people on evaluation answers, compared with the checks and the judge (ADR-0061).
+- [x] Votes from people on evaluation answers, compared with the checks and the judge (ADR-0061), and on real requests
+  from the test chat and client apps (ADR-0062).
 - [x] Monthly cost budgets per tenant, project and design (ADR-0045).
 - [x] Langfuse export with scores; content only opt-in and redacted (ADR-0040).
 - [ ] Budget alerts delivered to a channel (webhook or e-mail); today they are shown in the studio only.

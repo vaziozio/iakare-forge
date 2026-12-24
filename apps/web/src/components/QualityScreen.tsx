@@ -5,7 +5,6 @@ import {
   type EvalCase,
   type EvalAnswerTurn,
   type EvalRun,
-  type FeedbackReason,
   type Project,
   type ProjectQuality,
   type QualityDataset,
@@ -21,7 +20,6 @@ import {
   caseRows,
   feedbackLine,
   passLine,
-  REASONS,
   redactionLine,
   releaseLine,
   reviewersLine,
@@ -30,6 +28,7 @@ import {
   voteLine,
   when,
 } from "./qualityFormat";
+import { VoteButtons } from "./VoteButtons";
 
 type Selected = { kind: "dataset"; stackId: string; name: string } | { kind: "runs" } | null;
 
@@ -467,60 +466,18 @@ function Vote({
   feedback: RunFeedback;
   onFeedback: (f: RunFeedback) => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const here = feedback.items.filter(
-    (v) => v.target === turn.target && v.caseId === turn.caseId && v.repetition === turn.repetition && v.turn === turn.turn,
-  );
-  const mine = here.find((v) => v.mine);
+  const { target, caseId, repetition, turn: n } = turn;
+  const here = feedback.items.filter((v) => v.target === target && v.caseId === caseId && v.repetition === repetition && v.turn === n);
   const others = here.filter((v) => !v.mine && v.vote);
-  const send = (vote: "up" | "down" | null, reason: FeedbackReason | null = null) => {
-    setBusy(true);
-    const { target, caseId, repetition, turn: n } = turn;
-    api
-      .voteOnAnswer(run.stackId, run.id, { target, caseId, repetition, turn: n, vote, reason })
-      .then(
-        (f) => {
-          setError(null);
-          onFeedback(f);
-        },
-        (e: unknown) => setError(e instanceof Error ? e.message : String(e)),
-      )
-      .finally(() => setBusy(false));
-  };
   return (
-    <div className="quality-vote small">
-      {(["up", "down"] as const).map((v) => (
-        <button
-          key={v}
-          type="button"
-          disabled={busy}
-          aria-pressed={mine?.vote === v}
-          aria-label={v === "up" ? "Good answer" : "Bad answer"}
-          title={mine?.vote === v ? "Withdraw your vote" : v === "up" ? "Good answer" : "Bad answer"}
-          onClick={() => send(mine?.vote === v ? null : v)}
-        >
-          {v === "up" ? "👍" : "👎"}
-        </button>
-      ))}
-      {mine?.vote === "down" && (
-        <select
-          aria-label="Reason"
-          disabled={busy}
-          value={mine.reason ?? ""}
-          onChange={(e) => send("down", (e.target.value || null) as FeedbackReason | null)}
-        >
-          <option value="">reason (optional)</option>
-          {Object.entries(REASONS).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      )}
+    <VoteButtons
+      mine={here.find((v) => v.mine) ?? null}
+      onVote={(vote, reason) =>
+        api.voteOnAnswer(run.stackId, run.id, { target, caseId, repetition, turn: n, vote, reason }).then(onFeedback)
+      }
+    >
       {others.length > 0 && <span className="muted">{others.map(voteLine).join(" · ")}</span>}
-      {error && <span className="error">{error}</span>}
-    </div>
+    </VoteButtons>
   );
 }
 

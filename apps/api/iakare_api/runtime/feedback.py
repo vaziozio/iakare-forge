@@ -1,13 +1,14 @@
-"""People's votes on evaluation answers (ADR-0061).
+"""People's votes on evaluation answers (ADR-0061) and on real requests (ADR-0062).
 
-A vote is one person's thumbs up or down on one turn of an evaluation run. The table is append-only: a change is a new
-version, and the highest version is the current vote. Votes hold no text and are never read by the report or the gate.
+A vote is a thumbs up or down on one turn of an evaluation run, by anyone who can read the kept answer, or on one real
+request, by the caller that made it. The tables are append-only: a change is a new version, and the highest version is
+the current vote. Votes hold no text and are never read by the report or the gate.
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-from typing import Any, Literal
+from datetime import UTC, datetime, timedelta
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
@@ -15,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from iakare_api.errors import ProblemError
-from iakare_api.models import EvalFeedback, EvalRun
+from iakare_api.models import EvalFeedback, EvalRun, Run, RunFeedback, Stack, utcnow
 from iakare_api.runtime import evaluation, transcripts
 from iakare_runtime.secrets import SecretCipher
 
@@ -23,22 +24,25 @@ Reason = Literal["incorrect", "incomplete", "unsupported", "wrong_action", "uncl
 Key = tuple[str, str, int, int]  # target, case, repetition, turn
 
 
-class VoteIn(BaseModel):
+class RunVoteIn(BaseModel):
     """`vote: null` withdraws the caller's vote."""
 
     model_config = ConfigDict(extra="forbid")
-    target: str = Field(min_length=1, max_length=40)
-    caseId: str = Field(min_length=1, max_length=80)
-    repetition: int = Field(default=1, ge=1)
-    turn: int = Field(ge=1)
     vote: Literal["up", "down"] | None
     reason: Reason | None = None
 
     @model_validator(mode="after")
-    def _reason_explains_a_thumbs_down(self) -> VoteIn:
+    def _reason_explains_a_thumbs_down(self) -> Self:
         if self.reason is not None and self.vote != "down":
             raise ValueError("a reason goes only with a thumbs down")
         return self
+
+
+class VoteIn(RunVoteIn):
+    target: str = Field(min_length=1, max_length=40)
+    caseId: str = Field(min_length=1, max_length=80)
+    repetition: int = Field(default=1, ge=1)
+    turn: int = Field(ge=1)
 
 
 def _iso(at: datetime) -> str:
@@ -149,3 +153,78 @@ def summary(session: Session, run: EvalRun, actor: str) -> dict[str, Any]:
         "down": sum(1 for _, v in current if v == "down"),
         "agreement": {source: _agreement(current, verdicts, source) for source in ("checks", "judge")},
     }
+
+
+# ---------------------------------------------------------------- real requests (ADR-0062)
+
+
+def _vote_out(row: RunFeedback) -> dict[str, Any]:
+    return {"vote": None if row.vote == "cleared" else row.vote, "reason": row.reason, "at": _iso(row.created_at)}
+
+
+def vote_on_run(
+    session: Session, stack: Stack, run_id: str, body: RunVoteIn, *, app_key_id: str | None, principal: str, impersonated_by: str | None
+) -> dict[str, Any]:
+    """Record the vote of the caller that made the request; for any other caller the run does not exist."""
+    run = session.scalars(
+        select(Run).where(
+            Run.stack_id == stack.id,
+            Run.id == run_id,
+            Run.source == "request",
+            Run.principal == principal,
+            Run.app_key_id == app_key_id if app_key_id else Run.app_key_id.is_(None),
+            Run.impersonated_by == impersonated_by if impersonated_by else Run.impersonated_by.is_(None),
+        )
+    ).first()
+    if run is None:
+        raise ProblemError(404, "Run not found")
+    if run.status != "succeeded":
+        raise ProblemError(409, "No answer to vote on", "This request failed: it gave no answer.")
+    last = session.scalars(select(RunFeedback).where(RunFeedback.run_id == run.id).order_by(RunFeedback.version.desc()).limit(1)).first()
+    new = body.vote or "cleared"
+    if last is None and new == "cleared":
+        return {"runId": run_id, "vote": None, "reason": None, "at": None}
+    if last is None or (last.vote, last.reason) != (new, body.reason):
+        last = RunFeedback(tenant_id=run.tenant_id, run_id=run.id, version=last.version + 1 if last else 1, vote=new, reason=body.reason)
+        session.add(last)
+        try:
+            session.commit()
+        except IntegrityError:  # two votes at once: the unique version lets one through
+            session.rollback()
+            raise ProblemError(409, "Vote changed meanwhile", "The vote on this request changed at the same time. Send it again.") from None
+    return {"runId": run_id} | _vote_out(last)
+
+
+def votes_of(session: Session, run_ids: list[str]) -> dict[str, list[dict[str, Any]]]:
+    """Every version of the vote on each of these requests, oldest first."""
+    out: dict[str, list[dict[str, Any]]] = {}
+    if run_ids:
+        for row in session.scalars(select(RunFeedback).where(RunFeedback.run_id.in_(run_ids)).order_by(RunFeedback.version)):
+            out.setdefault(row.run_id, []).append(_vote_out(row))
+    return out
+
+
+def current(versions: list[dict[str, Any]] | None) -> dict[str, Any] | None:
+    return versions[-1] if versions and versions[-1]["vote"] else None
+
+
+def online_votes(session: Session, stack: Stack, days: int, revision: int | None) -> dict[str, Any]:
+    """Current votes on the window's real requests: the studio's test chat and the applications counted apart."""
+    q = (
+        select(RunFeedback, Run.app_key_id)
+        .join(Run, Run.id == RunFeedback.run_id)
+        .where(Run.stack_id == stack.id, Run.source == "request", Run.created_at >= utcnow() - timedelta(days=days))
+        .order_by(RunFeedback.version)
+    )
+    if revision is not None:
+        q = q.where(Run.revision == revision)
+    last = {row.run_id: (row, key) for row, key in session.execute(q)}
+    out: dict[str, Any] = {"studio": {"up": 0, "down": 0}, "apps": {"up": 0, "down": 0}, "reasons": {}}
+    for row, key in last.values():
+        if row.vote == "cleared":
+            continue
+        out["apps" if key else "studio"][row.vote] += 1
+        if row.reason:
+            out["reasons"][row.reason] = out["reasons"].get(row.reason, 0) + 1
+    out["reasons"] = dict(sorted(out["reasons"].items()))
+    return out

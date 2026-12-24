@@ -148,9 +148,10 @@ Status as of 2026-12-15. M0–M3 are done; M4 (evaluation and release) and M5 (s
   - in `session_turns`, when the design includes `memory.session`, per conversation owner (ADR-0052);
   - as customer facts the customer confirmed, sealed, when the design includes `memory.longterm` (ADR-0041/0043);
   - as evaluation answers, redacted and sealed, for a few days, when a project admin opts in (ADR-0050).
-- **Votes on answers cover evaluations only (ADR-0061).** Real requests cannot be voted on yet (M4-19). The voter sees the
-  automatic verdict next to the answer, so votes are not blind. With sign-in, voters are shown by user id, as elsewhere in
-  Quality.
+- **Votes on evaluation answers are not blind (ADR-0061).** The voter sees the automatic verdict next to the answer. With
+  sign-in, voters are shown by user id, as elsewhere in Quality.
+- **A vote on a real request shows no text (ADR-0062).** It points to a run (version, model, steps), not to what was asked
+  or answered. An application key that does not name its users votes for all of them as `anonymous`.
 
 - **One parser per pipeline (ADR-0033).** A corpus that mixes PDFs and CSVs needs two stacks until a routing node
   exists. `parser.http` sends the document's bytes to the service you configure: it is egress to that endpoint.

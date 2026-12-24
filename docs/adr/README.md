@@ -62,3 +62,4 @@
 | [0059](0059-idempotency-key.md) | `Idempotency-Key` on the control plane's POST endpoints: reserved before running, first response replayed for 24 h, an unknown result never run again; other POSTs refuse the header |
 | [0060](0060-forge-mcp-server-read-and-validate.md) | MCP server of the Forge for coding agents (stdio): thirteen tools that read and validate; no write exists; what it returns is reduced because it goes to a model provider |
 | [0061](0061-human-feedback-on-evaluation-answers.md) | People vote (thumbs up or down) on kept evaluation answers: append-only, no free text, never read by the gate; agreement with the checks and the judge shown as counts |
+| [0062](0062-votes-on-real-requests.md) | The caller that made a real request votes on its answer (test chat, applications with their key): no text, append-only, counted apart for apps and studio, never read by the gate |

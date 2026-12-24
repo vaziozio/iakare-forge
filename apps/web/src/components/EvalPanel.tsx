@@ -25,6 +25,7 @@ import {
   rateText,
   runSize,
 } from "./evalFormat";
+import { onlineVotesLine } from "./qualityFormat";
 
 interface Props {
   stackId: string;
@@ -513,6 +514,7 @@ function OnlineSection({ stackId, evaluation }: { stackId: string; evaluation: E
               ))}
             </ul>
           )}
+          <p className="muted small">People: {onlineVotesLine(summary.votes, summary.runs.total - summary.runs.failed)}.</p>
           <p className="muted small">{summary.population}.</p>
           <button className="small" onClick={() => void load()}>
             Refresh

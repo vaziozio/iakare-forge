@@ -6,6 +6,7 @@ never talks to a model and holds no provider key: the Forge runs the apps.
 ```
 browser (index.html)  ──►  this backend (server.py, :8099)  ──►  Forge  GET  /runtime/v1/apps
    menu + chat                knows who is signed in               POST /runtime/v1/apps/{id}/invoke
+                                                                  PUT  /runtime/v1/apps/{id}/runs/{runId}/feedback
 ```
 
 - **The menu comes from the Forge.** The backend lists the released apps; the page refreshes the list every 5 s. A
@@ -21,7 +22,8 @@ browser (index.html)  ──►  this backend (server.py, :8099)  ──►  For
   citations are derived from them; hiding them is the channel's choice, and the Forge writes each marker after the
   claim so the sentence reads the same without it.
 - **Server to server.** The browser talks only to this backend. The backend keeps the conversation's `sessionId`,
-  names the signed-in user and relays Confirm/Decline on an action the agent proposed. The browser gets what the chat
+  names the signed-in user, and relays Confirm/Decline on an action the agent proposed and the user's 👍 or 👎 on an
+  answer (ADR-0062). For the vote the browser holds a random id of its own answer, not the run id. The browser gets what the chat
   and the details panel show, never run ids, spans or token counts. The log has method and path only,
   never message text.
 

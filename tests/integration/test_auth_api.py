@@ -99,6 +99,7 @@ EXPECTED: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/stacks/{stack_id}/dashboard"): "stack:read",
     ("GET", "/api/v1/stacks/{stack_id}/runs"): "stack:read",
     ("POST", "/runtime/v1/apps/{stack_id}/invoke"): "stack:run",
+    ("PUT", "/runtime/v1/apps/{stack_id}/runs/{run_id}/feedback"): "stack:run",
     ("DELETE", "/runtime/v1/apps/{stack_id}/sessions/{session_id}"): "stack:run",
     ("GET", "/runtime/v1/apps/{stack_id}/customers/{customer_id}/facts"): "stack:run",
     ("DELETE", "/runtime/v1/apps/{stack_id}/customers/{customer_id}/facts"): "stack:run",

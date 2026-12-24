@@ -2,10 +2,12 @@ import type {
   EvalCase,
   EvalResultRow,
   FeedbackReason,
+  OnlineVotes,
   QualityDatasetVersion,
   QualityRun,
   QualityStack,
   RunFeedback,
+  RunVote,
   TurnVote,
 } from "../api/client";
 
@@ -119,6 +121,22 @@ export const REASONS: Record<FeedbackReason, string> = {
   unclear: "unclear",
   other: "other",
 };
+
+/** ADR-0062: votes on real requests, always with how many requests could have one. */
+export function onlineVotesLine(v: OnlineVotes, answered: number): string {
+  const voted = v.studio.up + v.studio.down + v.apps.up + v.apps.down;
+  if (voted === 0) return "no votes yet";
+  const reasons = Object.entries(v.reasons).map(([r, n]) => `${REASONS[r as FeedbackReason]} ${n}`);
+  return (
+    `votes on ${voted} of ${answered} answered requests: apps 👍 ${v.apps.up} · 👎 ${v.apps.down}, ` +
+    `test chat 👍 ${v.studio.up} · 👎 ${v.studio.down}${reasons.length ? ` (${reasons.join(", ")})` : ""}`
+  );
+}
+
+/** One vote, or its withdrawal. */
+export function runVoteText(v: Pick<RunVote, "vote" | "reason">): string {
+  return v.vote ? `${v.vote === "up" ? "👍" : "👎"}${v.reason ? ` ${REASONS[v.reason]}` : ""}` : "withdrawn";
+}
 
 /** The votes of a run and how often they match the automatic verdicts (ADR-0061); counts, never a bare percentage. */
 export function feedbackLine(f: Pick<RunFeedback, "up" | "down" | "agreement">): string {
